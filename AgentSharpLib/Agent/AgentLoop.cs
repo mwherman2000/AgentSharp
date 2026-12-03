@@ -441,110 +441,135 @@ public class AgentLoop
             attemptCts?.CancelAfter(RetryAttemptTimeout);
             var attemptCt = attemptCts?.Token ?? ct;
 
+            var waiting = false;
+            void EndModelWait()
+            {
+                if (!waiting) return;
+                waiting = false;
+                _output.ModelWaitEnded();
+            }
+
             try
             {
-                await foreach (var evt in _llm.StreamAsync(request, attemptCt))
+                try
                 {
-                    switch (evt)
+                    waiting = true;
+                    _output.ModelWaitStarted();
+                    await foreach (var evt in _llm.StreamAsync(request, attemptCt))
                     {
-                        case TextDelta td:
-                            currentText.Append(td.Text);
-                            _output.Text(td.Text);
-                            llmActivity?.AddEvent(new ActivityEvent("text_delta",
-                                tags: new ActivityTagsCollection { { "text.length", td.Text.Length }, { "text.content", td.Text } }));
-                            break;
+                        // Usage and the like arrive before the answer does, so they don't end the wait.
+                        if (evt is ToolUseStart or StreamDone || evt is TextDelta { Text.Length: > 0 })
+                            EndModelWait();
 
-                        case ToolUseStart tus:
-                            // Flush any accumulated text
-                            if (currentText.Length > 0)
-                            {
-                                contentBlocks.Add(new TextBlock { Text = currentText.ToString() });
-                                AppendResponseSegment(fullResponseText, currentText.ToString());
-                                currentText.Clear();
-                            }
-                            currentToolId = tus.Id;
-                            currentToolName = tus.Name;
-                            currentToolInput.Clear();
-                            llmActivity?.AddEvent(new ActivityEvent("tool_use_start",
-                                tags: new ActivityTagsCollection { { "tool.id", tus.Id }, { "tool.name", tus.Name } }));
-                            break;
+                        switch (evt)
+                        {
+                            case TextDelta td:
+                                currentText.Append(td.Text);
+                                _output.Text(td.Text);
+                                llmActivity?.AddEvent(new ActivityEvent("text_delta",
+                                    tags: new ActivityTagsCollection { { "text.length", td.Text.Length }, { "text.content", td.Text } }));
+                                break;
 
-                        case ToolInputDelta tid:
-                            currentToolInput.Append(tid.PartialJson);
-                            break;
-
-                        case ToolUseEnd:
-                            if (currentToolId is not null && currentToolName is not null)
-                            {
-                                JsonElement inputJson;
-                                try
+                            case ToolUseStart tus:
+                                // Flush any accumulated text
+                                if (currentText.Length > 0)
                                 {
-                                    inputJson = currentToolInput.Length > 0
-                                        ? JsonDocument.Parse(currentToolInput.ToString()).RootElement.Clone()
-                                        : JsonDocument.Parse("{}").RootElement;
+                                    contentBlocks.Add(new TextBlock { Text = currentText.ToString() });
+                                    AppendResponseSegment(fullResponseText, currentText.ToString());
+                                    currentText.Clear();
                                 }
-                                catch (JsonException ex)
+                                currentToolId = tus.Id;
+                                currentToolName = tus.Name;
+                                currentToolInput.Clear();
+                                _output.ToolInputStarted(tus.Name);
+                                llmActivity?.AddEvent(new ActivityEvent("tool_use_start",
+                                    tags: new ActivityTagsCollection { { "tool.id", tus.Id }, { "tool.name", tus.Name } }));
+                                break;
+
+                            case ToolInputDelta tid:
+                                currentToolInput.Append(tid.PartialJson);
+                                _output.ToolInputReceived(currentToolInput.Length);
+                                break;
+
+                            case ToolUseEnd:
+                                _output.ToolInputEnded();
+                                if (currentToolId is not null && currentToolName is not null)
                                 {
-                                    // LLM sent malformed tool input — record a failing tool use
-                                    // so the error feeds back into the loop for self-correction
-                                    inputJson = JsonDocument.Parse("{}").RootElement;
+                                    JsonElement inputJson;
+                                    try
+                                    {
+                                        inputJson = currentToolInput.Length > 0
+                                            ? JsonDocument.Parse(currentToolInput.ToString()).RootElement.Clone()
+                                            : JsonDocument.Parse("{}").RootElement;
+                                    }
+                                    catch (JsonException ex)
+                                    {
+                                        // LLM sent malformed tool input — record a failing tool use
+                                        // so the error feeds back into the loop for self-correction
+                                        inputJson = JsonDocument.Parse("{}").RootElement;
+                                        contentBlocks.Add(new ToolUseBlock
+                                        {
+                                            Id = currentToolId,
+                                            Name = currentToolName,
+                                            Input = inputJson,
+                                            ParseError = $"Invalid JSON in tool input: {ex.Message}"
+                                        });
+                                        currentToolId = null;
+                                        currentToolName = null;
+                                        currentToolInput.Clear();
+                                        break;
+                                    }
+
                                     contentBlocks.Add(new ToolUseBlock
                                     {
                                         Id = currentToolId,
                                         Name = currentToolName,
-                                        Input = inputJson,
-                                        ParseError = $"Invalid JSON in tool input: {ex.Message}"
+                                        Input = inputJson
                                     });
-                                    currentToolId = null;
-                                    currentToolName = null;
-                                    currentToolInput.Clear();
-                                    break;
+                                    // ExecuteToolCallsAsync hasn't run yet for this iteration's tool
+                                    // calls -- _turnToolExecutions/_totalToolExecutions still reflect
+                                    // only prior iterations of this turn. Project what count this
+                                    // block will get once executed: prior count plus how many
+                                    // ToolUseBlocks this streamed response has produced so far
+                                    // (including this one, just added above).
+                                    var toolUseOrdinal = contentBlocks.Count(cb => cb is ToolUseBlock);
+                                    llmActivity?.AddEvent(new ActivityEvent("tool_use_end",
+                                        tags: new ActivityTagsCollection
+                                        {
+                                            { "tool.id", currentToolId },
+                                            { "tool.name", currentToolName },
+                                            { "tool.input", inputJson.GetRawText() },
+                                            { "tool.execution.turn_count", _turnToolExecutions + toolUseOrdinal },
+                                            { "tool.execution.total_count", _totalToolExecutions + toolUseOrdinal }
+                                        }));
                                 }
+                                currentToolId = null;
+                                currentToolName = null;
+                                currentToolInput.Clear();
+                                break;
 
-                                contentBlocks.Add(new ToolUseBlock
-                                {
-                                    Id = currentToolId,
-                                    Name = currentToolName,
-                                    Input = inputJson
-                                });
-                                // ExecuteToolCallsAsync hasn't run yet for this iteration's tool
-                                // calls -- _turnToolExecutions/_totalToolExecutions still reflect
-                                // only prior iterations of this turn. Project what count this
-                                // block will get once executed: prior count plus how many
-                                // ToolUseBlocks this streamed response has produced so far
-                                // (including this one, just added above).
-                                var toolUseOrdinal = contentBlocks.Count(cb => cb is ToolUseBlock);
-                                llmActivity?.AddEvent(new ActivityEvent("tool_use_end",
-                                    tags: new ActivityTagsCollection
-                                    {
-                                        { "tool.id", currentToolId },
-                                        { "tool.name", currentToolName },
-                                        { "tool.input", inputJson.GetRawText() },
-                                        { "tool.execution.turn_count", _turnToolExecutions + toolUseOrdinal },
-                                        { "tool.execution.total_count", _totalToolExecutions + toolUseOrdinal }
-                                    }));
-                            }
-                            currentToolId = null;
-                            currentToolName = null;
-                            currentToolInput.Clear();
-                            break;
+                            case StreamDone sd:
+                                stopReason = sd.StopReason;
+                                llmActivity?.SetTag("llm.stop_reason", stopReason);
+                                break;
 
-                        case StreamDone sd:
-                            stopReason = sd.StopReason;
-                            llmActivity?.SetTag("llm.stop_reason", stopReason);
-                            break;
-
-                        case UsageInfo ui:
-                            lastInputTokens = ui.InputTokens;
-                            lastOutputTokens = ui.OutputTokens;
-                            lastCacheCreationTokens = ui.CacheCreationInputTokens;
-                            lastCacheReadTokens = ui.CacheReadInputTokens;
-                            llmActivity?.SetTag("llm.usage.input_tokens", ui.InputTokens);
-                            llmActivity?.SetTag("llm.usage.output_tokens", ui.OutputTokens);
-                            llmActivity?.SetTag("llm.usage.cache_creation_tokens", ui.CacheCreationInputTokens);
-                            llmActivity?.SetTag("llm.usage.cache_read_tokens", ui.CacheReadInputTokens);
-                            break;
+                            case UsageInfo ui:
+                                lastInputTokens = ui.InputTokens;
+                                lastOutputTokens = ui.OutputTokens;
+                                lastCacheCreationTokens = ui.CacheCreationInputTokens;
+                                lastCacheReadTokens = ui.CacheReadInputTokens;
+                                llmActivity?.SetTag("llm.usage.input_tokens", ui.InputTokens);
+                                llmActivity?.SetTag("llm.usage.output_tokens", ui.OutputTokens);
+                                llmActivity?.SetTag("llm.usage.cache_creation_tokens", ui.CacheCreationInputTokens);
+                                llmActivity?.SetTag("llm.usage.cache_read_tokens", ui.CacheReadInputTokens);
+                                break;
+                        }
                     }
+                }
+                finally
+                {
+                    EndModelWait();
+                    _output.ToolInputEnded();
                 }
             }
             // Both AnthropicClient.SendAsync/StreamAsync enforce their own per-request

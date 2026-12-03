@@ -1,0 +1,99 @@
+using System.Diagnostics;
+
+namespace AgentSharpLib.Output;
+
+/// <summary>
+/// A console line, redrawn in place, shown during the two stretches of a model response with nothing else on
+/// screen, either of which can last minutes: before the model starts answering ("Waiting for model... 45s") and
+/// while it composes a tool call ("Preparing write_file... 42,180 characters received, 6m 10s").
+/// A timer redraws it, so the elapsed time keeps moving when nothing is arriving. It appears only if the stretch
+/// is still going after a short delay, and <see cref="Stop"/> erases it.
+/// </summary>
+public sealed class ToolInputStatusLine
+{
+    private readonly object _lock = new();
+    private readonly Action<string> _write;
+    private readonly Func<int> _width;
+    private readonly Func<bool> _atLineStart;
+    private readonly TimeSpan _interval;
+    private readonly Stopwatch _elapsed = new();
+    private Timer? _timer;
+    private Func<TimeSpan, string>? _format;
+    private int _characters;
+    private int _drawnLength;
+
+    /// <param name="write">Writes text to the console as it is, with no added line break.</param>
+    /// <param name="width">The console width; the line is cut to fit so it never wraps.</param>
+    /// <param name="atLineStart">True if the cursor is in the first column.</param>
+    /// <param name="interval">How long before the line first appears, and between redraws. Default one second.</param>
+    public ToolInputStatusLine(Action<string> write, Func<int> width, Func<bool> atLineStart, TimeSpan? interval = null)
+    {
+        _write = write;
+        _width = width;
+        _atLineStart = atLineStart;
+        _interval = interval ?? TimeSpan.FromSeconds(1);
+    }
+
+    /// <summary>Shows the line for a tool call being composed.</summary>
+    public void Start(string toolName) => Begin(elapsed => Format(toolName, _characters, elapsed));
+
+    /// <summary>Shows the line for a request the model has not started answering.</summary>
+    public void StartWaiting() => Begin(FormatWaiting);
+
+    private void Begin(Func<TimeSpan, string> format)
+    {
+        lock (_lock)
+        {
+            Stop();
+            _format = format;
+            _characters = 0;
+            _elapsed.Restart();
+            _timer = new Timer(_ => Draw(), null, _interval, _interval);
+        }
+    }
+
+    public void Received(int totalCharacters)
+    {
+        lock (_lock) _characters = totalCharacters;
+    }
+
+    public void Stop()
+    {
+        lock (_lock)
+        {
+            _timer?.Dispose();
+            _timer = null;
+            _format = null;
+            if (_drawnLength == 0) return;
+            _write("\r" + new string(' ', _drawnLength) + "\r");
+            _drawnLength = 0;
+        }
+    }
+
+    internal static string Format(string toolName, int characters, TimeSpan elapsed) =>
+        string.Create(System.Globalization.CultureInfo.InvariantCulture,
+            $"  Preparing {toolName}... {characters:N0} characters received, {Time(elapsed)}");
+
+    internal static string FormatWaiting(TimeSpan elapsed) => $"  Waiting for model... {Time(elapsed)}";
+
+    private static string Time(TimeSpan elapsed) =>
+        elapsed.TotalMinutes >= 1 ? $"{(int)elapsed.TotalMinutes}m {elapsed.Seconds:00}s" : $"{elapsed.Seconds}s";
+
+    private void Draw()
+    {
+        lock (_lock)
+        {
+            if (_format is null) return; // a tick that was already queued when Stop ran
+            try
+            {
+                var text = _format(_elapsed.Elapsed);
+                var max = Math.Max(1, _width() - 1);
+                if (text.Length > max) text = text[..max];
+                if (_drawnLength == 0 && !_atLineStart()) _write(Environment.NewLine);
+                _write("\r" + text.PadRight(Math.Min(_drawnLength, max)));
+                _drawnLength = text.Length;
+            }
+            catch (IOException) { } // no usable console; an exception on a timer thread would end the process
+        }
+    }
+}

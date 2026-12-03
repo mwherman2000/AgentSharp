@@ -56,6 +56,25 @@ public interface IAgentOutput
     /// shows it as <see cref="Info"/>.</summary>
     void Handoff(string message) => Info(message);
 
+    /// <summary>A streaming request was sent and nothing of the answer has arrived. The default does nothing.</summary>
+    void ModelWaitStarted() { }
+
+    /// <summary>The answer started (text or a tool call), or the request ended or failed. Follows every
+    /// <see cref="ModelWaitStarted"/> once, before any tool input is reported.</summary>
+    void ModelWaitEnded() { }
+
+    /// <summary>The model has started composing a call to a tool. Its input arrives silently, which can take
+    /// minutes for a large one, so a host may show progress. Only streaming turns report this; the default does
+    /// nothing, as for the two methods below.</summary>
+    void ToolInputStarted(string toolName) { }
+
+    /// <summary>More of the current tool call's input arrived; <paramref name="totalCharacters"/> so far.</summary>
+    void ToolInputReceived(int totalCharacters) { }
+
+    /// <summary>Tool input is no longer arriving: the call is complete, or the response ended or failed. May be
+    /// called when no call was started.</summary>
+    void ToolInputEnded() { }
+
     /// <summary>A Write-risk tool was run without prompting.</summary>
     void ToolAutoApproved(string toolName);
 

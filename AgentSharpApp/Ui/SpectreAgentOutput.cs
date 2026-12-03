@@ -66,6 +66,25 @@ public sealed class SpectreAgentOutput : IAgentOutput
         AnsiConsole.MarkupLine($"[dim]{Markup.Escape(ex.StackTrace ?? "")}[/]");
     }
 
+    // Redrawn in place with plain Console: Spectre's live displays would take over the whole console.
+    private readonly ToolInputStatusLine _toolInput = new(Console.Write, () => Console.WindowWidth, () => Console.CursorLeft == 0);
+
+    public void ModelWaitStarted()
+    {
+        if (!Console.IsOutputRedirected) _toolInput.StartWaiting();
+    }
+
+    public void ModelWaitEnded() => _toolInput.Stop();
+
+    public void ToolInputStarted(string toolName)
+    {
+        if (!Console.IsOutputRedirected) _toolInput.Start(toolName);
+    }
+
+    public void ToolInputReceived(int totalCharacters) => _toolInput.Received(totalCharacters);
+
+    public void ToolInputEnded() => _toolInput.Stop();
+
     public void ToolAutoApproved(string toolName) =>
         AnsiConsole.MarkupLine($"[dim]  [[pre-approved]] {Markup.Escape(toolName)}[/]");
 

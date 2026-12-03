@@ -37,6 +37,18 @@ internal sealed class ConsoleAgentOutput : IAgentOutput
     public void TransientError(Exception exception) =>
         WriteLine($"{Environment.NewLine}Error: {exception.GetType().Name}: {exception.Message}", ConsoleColor.Red);
 
+    private ToolInputStatusLine? _toolInput;
+
+    public void ModelWaitStarted() => StatusLine()?.StartWaiting();
+    public void ModelWaitEnded() => _toolInput?.Stop();
+    public void ToolInputStarted(string toolName) => StatusLine()?.Start(toolName);
+
+    public void ToolInputReceived(int totalCharacters) => _toolInput?.Received(totalCharacters);
+    public void ToolInputEnded() => _toolInput?.Stop();
+
+    private ToolInputStatusLine? StatusLine() => Console.IsOutputRedirected ? null :
+        _toolInput ??= new(text => Write(text, ConsoleColor.DarkGray), () => Console.WindowWidth, () => Console.CursorLeft == 0);
+
     public void ToolAutoApproved(string toolName) => WriteLine($"  [pre-approved] {toolName}", ConsoleColor.DarkGray);
     public void ToolSkipped(string toolTypeName, string reason) => WriteLine($"Skipped tool '{toolTypeName}': {reason}", ConsoleColor.DarkYellow);
 
