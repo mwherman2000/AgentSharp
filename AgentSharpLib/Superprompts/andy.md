@@ -356,6 +356,17 @@ $ use no vertical rules inside any table — every table in this design separate
   blue-mid 8pt text on tint-blue fill; row 2 holds the matching content, regular ink
   8pt text on tint-pale fill. Same horizontal-only border rule and ~4pt padding as
   §8. Column split ~50/50.
+  When a row-2 cell's content is a set of genuinely separable, enumerable items
+  (e.g., results from multiple distinct test queries, multiple distinct named data
+  points, multiple distinct sources each contributing one fact) rather than a
+  single continuous argument, render that cell as a numbered list — "1. ", "2. ",
+  "3. " etc., each item its own paragraph within the cell, number bold ink,
+  item text regular ink 8pt, same tint-pale fill, no bullet characters (numbers
+  only) — instead of one dense run-on paragraph. Use this only where the content
+  is naturally enumerable; a cell making one continuous argument stays a single
+  paragraph. This is the one sanctioned exception to the general no-bullet-point-
+  padding rule above, because it's structural clarity for genuinely separate
+  evidence items, not filler.
 
   ============================================================================
   12. SECTION HEADING BLOCK (opens "EXECUTIVE SUMMARY" and each of Sections I-VI)
@@ -422,7 +433,11 @@ $ use no vertical rules inside any table — every table in this design separate
   headline (no box, no number); one 8pt regular ink summary line; then a
   paired-column table (§11) whose two labels are either "EVIDENCE AND
   INTERPRETATION" / "COMMERCIAL IMPLICATION / MEANINGFUL UNKNOWN", or "EVIDENCE AND
-  INTERPRETATION" / "QUALIFICATION" for lighter themes.
+  INTERPRETATION" / "QUALIFICATION" for lighter themes. Where the EVIDENCE AND
+  INTERPRETATION cell holds several genuinely separate, enumerable evidence items
+  (e.g. the results of each query in the AI-discoverability test below, or several
+  distinct named sources each contributing one fact), render it as a numbered list
+  per §11, not one dense paragraph.
   Exactly one theme must address AI/answer-engine discoverability. Test it with
   ask_answer_engine, one query per call, using at least three category, problem and
   comparison queries a buyer would ask. Do not name [TARGET] or its products in

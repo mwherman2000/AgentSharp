@@ -148,6 +148,21 @@ model's `handoff` tool, hand conversations to it. Personas made with `create_dig
 Optional `tools:` (an allow-list) and `deny:` header lines, such as `tools: read_file, grep`, limit which tools
 a persona may use; with neither it has them all. `create_digital` itself is available to the alchemist only. See [docs/ALCHEMISTDESIGN.md](docs/ALCHEMISTDESIGN.md) for the format and rules.
 
+### When the system prompt is loaded
+
+A prompt you type does not re-read anything from disk: it reuses the system prompt built earlier. That
+prompt is rebuilt when the session starts, on `/clear`, when a saved session is loaded, and when the
+conversation is handed off or returned.
+
+- **Built-in personas** are compiled in. An edit to `AgentSharpLib/Superprompts/<name>.md` takes effect
+  only after a rebuild and restart.
+- **User and project persona files** are reloaded into memory when they change. A running conversation
+  gets the new text at its next rebuild, such as `/clear`. Changes to `tools:` and `deny:` apply at once.
+
+To try changes to a built-in persona without rebuilding, copy its file to `~/.agentsharp/superprompts/`
+under the same name, edit the copy, then `/clear`. `/personas` marks it `[user]`. Merge your changes back
+and delete the copy when done: while it exists, it hides later changes to the built-in.
+
 The **alchemist** persona designs a new persona with you and creates it with the `create_digital`
 tool, which is a Destructive tool: you are shown the whole persona and approve it every time ("always
 allow" does not apply to it). Debugging and a demo script are in
