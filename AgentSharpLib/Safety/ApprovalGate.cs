@@ -35,9 +35,10 @@ public class ApprovalGate
     /// <summary>
     /// Tools whose every call is shown to the user, whatever they answered before: an "always allow" answer
     /// is treated as "allow this once". create_digital makes a persona from a prompt the model wrote, and a
-    /// pre-approval would let injected text create personas without anyone seeing them.
+    /// pre-approval would let injected text create personas without anyone seeing them. ask_answer_engine sends
+    /// a query the model wrote to the AI provider (and, for Ollama, to ollama.com) and each use is billed.
     /// </summary>
-    private static readonly HashSet<string> AlwaysAsk = new(StringComparer.OrdinalIgnoreCase) { "create_digital" };
+    private static readonly HashSet<string> AlwaysAsk = new(StringComparer.OrdinalIgnoreCase) { "create_digital", "ask_answer_engine" };
 
     private readonly ShellCommandClassifier _shellClassifier = new();
     private readonly IApprovalPrompt? _prompt;

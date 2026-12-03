@@ -3,6 +3,7 @@ using System.Text.Json;
 using AgentSharp.Tests.Llm;
 using AgentSharpLib.Agent;
 using AgentSharpLib.Llm;
+using AgentSharpLib.Safety;
 using AgentSharpLib.Tools.Implementations;
 
 namespace AgentSharp.Tests.Tools;
@@ -65,18 +66,115 @@ public class AnswerEngineToolTests
         Assert.Contains("Mode: model knowledge only (web search failed: unavailable)", result.Output);
     }
 
-    [Fact]
-    public async Task ClientWithoutWebSearch_AnswersFromModelKnowledge_InAFreshContext()
+    private static (AnswerEngineTool Tool, StubHttpMessageHandler Handler) Compatible(
+        string body, string baseUrl, string provider, SessionUsage? usage = null)
     {
-        var client = new OpenAiCompatibleClient(new HttpClient(new StubHttpMessageHandler("""
-            { "choices": [{ "message": { "role": "assistant", "content": "Acme." }, "finish_reason": "stop" }],
+        var handler = new StubHttpMessageHandler(body);
+        var client = new OpenAiCompatibleClient(new HttpClient(handler), "fake-api-key", "some-model", baseUrl, provider);
+        return (new AnswerEngineTool(client, usage), handler);
+    }
+
+    private const string ChatReply = """
+        { "choices": [{ "message": { "role": "assistant", "content": "Acme." }, "finish_reason": "stop" }],
+          "usage": { "prompt_tokens": 3, "completion_tokens": 2 } }
+        """;
+
+    [Theory]
+    [InlineData("https://api.openai.com/v1", "OpenAI")]
+    [InlineData("https://api.x.ai/v1", "Grok")]
+    public async Task OpenAiAndXai_SearchThroughTheResponsesApi(string baseUrl, string provider)
+    {
+        var usage = new SessionUsage();
+        var (tool, handler) = Compatible("""
+            {
+              "status": "completed",
+              "output": [
+                { "type": "web_search_call", "status": "completed",
+                  "action": { "type": "search", "query": "widget vendors",
+                              "sources": [{ "type": "url", "url": "https://example.com/b" }] } },
+                { "type": "message", "content": [{ "type": "output_text", "text": "Acme leads.",
+                  "annotations": [{ "type": "url_citation", "url": "https://example.com/a", "title": "1" }] }] }
+              ],
+              "usage": { "input_tokens": 20, "output_tokens": 5, "input_tokens_details": { "cached_tokens": 8 } }
+            }
+            """, baseUrl, provider, usage);
+
+        var result = await tool.ExecuteAsync(Query("Who sells widgets?"));
+
+        Assert.Equal($"{baseUrl}/responses", handler.LastRequest!.RequestUri!.ToString());
+        Assert.Equal("fake-api-key", handler.LastRequest.Headers.Authorization!.Parameter);
+        Assert.Contains($"Provider: {provider} API", result.Output);
+        Assert.Contains("Mode: live web search", result.Output);
+        Assert.Contains("Acme leads.", result.Output);
+        Assert.Contains("widget vendors", result.Output);
+        Assert.Contains("<https://example.com/a>", result.Output);
+        Assert.Contains("<https://example.com/b>", result.Output);
+        Assert.Equal(25, usage.TotalTokens);
+    }
+
+    [Fact]
+    public async Task Gemini_UsesGoogleSearchOnTheNativeEndpoint_WithItsOwnKeyHeader()
+    {
+        var (tool, handler) = Compatible("""
+            {
+              "candidates": [{
+                "content": { "parts": [{ "text": "Acme leads." }] }, "finishReason": "STOP",
+                "groundingMetadata": {
+                  "webSearchQueries": ["widget vendors"],
+                  "groundingChunks": [{ "web": { "uri": "https://example.com/a", "title": "example.com" } }],
+                  "groundingSupports": [{ "groundingChunkIndices": [0] }]
+                }
+              }],
+              "usageMetadata": { "promptTokenCount": 4, "candidatesTokenCount": 3 }
+            }
+            """, "https://generativelanguage.googleapis.com/v1beta/openai", "Gemini");
+
+        var result = await tool.ExecuteAsync(Query("Who sells widgets?"));
+
+        Assert.Equal("https://generativelanguage.googleapis.com/v1beta/models/some-model:generateContent",
+            handler.LastRequest!.RequestUri!.ToString());
+        Assert.Null(handler.LastRequest.Headers.Authorization);
+        Assert.Equal("fake-api-key", handler.LastRequest.Headers.GetValues("x-goog-api-key").Single());
+        Assert.Contains("Mode: live web search", result.Output);
+        Assert.Contains("Sources cited", result.Output);
+        Assert.Contains("example.com <https://example.com/a>", result.Output);
+    }
+
+    [Fact]
+    public async Task Ollama_WithASearchKey_SearchesThenAsksTheLocalModel()
+    {
+        // One stub serves both calls: the search reads "results", the chat reads "choices".
+        var handler = new StubHttpMessageHandler("""
+            { "results": [{ "title": "Widget guide", "url": "https://example.com/a", "content": "Acme." }],
+              "choices": [{ "message": { "role": "assistant", "content": "Acme." }, "finish_reason": "stop" }],
               "usage": { "prompt_tokens": 3, "completion_tokens": 2 } }
-            """)), "fake-api-key", "gpt-4o");
+            """);
+        var client = new OpenAiCompatibleClient(new HttpClient(handler), "ollama", "local", "http://localhost:11434/v1", "Ollama")
+        {
+            OllamaSearchApiKey = "search-key"
+        };
 
         var result = await new AnswerEngineTool(client).ExecuteAsync(Query("Who sells widgets?"));
 
+        Assert.Contains("Mode: live web search (ollama.com search", result.Output);
+        Assert.Contains("Widget guide <https://example.com/a>", result.Output);
+        Assert.Equal("localhost", handler.LastRequest!.RequestUri!.Host);
+        Assert.Equal("ollama", handler.LastRequest.Headers.Authorization!.Parameter); // the search key stays at ollama.com
+    }
+
+    [Theory]
+    [InlineData("http://localhost:11434/v1", "Ollama", "OLLAMA_API_KEY")]
+    [InlineData("https://llm.example.com/v1", "custom", "this provider's client has no web search")]
+    public async Task WithoutWebSearch_AnswersFromModelKnowledge_AndSaysWhy(string baseUrl, string provider, string reason)
+    {
+        var (tool, handler) = Compatible(ChatReply, baseUrl, provider);
+
+        var result = await tool.ExecuteAsync(Query("Who sells widgets?"));
+
         Assert.False(result.IsError);
-        Assert.Contains("Mode: model knowledge only (this provider's client has no web search)", result.Output);
+        Assert.EndsWith("/chat/completions", handler.LastRequest!.RequestUri!.AbsolutePath);
+        Assert.Contains("Mode: model knowledge only (", result.Output);
+        Assert.Contains(reason, result.Output);
         Assert.Contains("Acme.", result.Output);
     }
 
@@ -95,6 +193,34 @@ public class AnswerEngineToolTests
     [InlineData("claude-haiku-4-5", "web_search_20250305")]
     public void SearchToolType_DependsOnTheModel(string model, string expected) =>
         Assert.Equal(expected, AnthropicClient.WebSearchToolType(model));
+
+    private sealed class CountingPrompt : IApprovalPrompt
+    {
+        public List<ApprovalRequest> Requests { get; } = [];
+        public Task<ApprovalResult> PromptAsync(ApprovalRequest request, CancellationToken ct)
+        {
+            Requests.Add(request);
+            return Task.FromResult(ApprovalResult.AlwaysAllow);
+        }
+    }
+
+    [Fact]
+    public async Task EveryUseIsApproved_EvenAfterAnAlwaysAnswer()
+    {
+        var prompt = new CountingPrompt();
+        var gate = new ApprovalGate(prompt);
+        var tool = Tool("{}");
+
+        Assert.True(await gate.CheckApprovalAsync(tool, "first"));
+        Assert.True(await gate.CheckApprovalAsync(tool, "second"));
+
+        Assert.Equal(2, prompt.Requests.Count);
+        Assert.All(prompt.Requests, r => Assert.False(r.OfferAlways));
+    }
+
+    [Fact]
+    public async Task WithNoOneToAsk_ItIsDenied() =>
+        Assert.False(await new ApprovalGate().CheckApprovalAsync(Tool("{}"), "query"));
 
     [Fact]
     public void OnlyAndyMayUseIt() => Assert.Equal(["andy"], Tool("{}").OnlyPersonas);

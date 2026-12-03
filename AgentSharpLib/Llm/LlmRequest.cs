@@ -33,6 +33,8 @@ public record WebSource(string Url, string Title);
 public record WebSearchAnswer
 {
     public required string Text { get; init; }
+    /// <summary>Set when the search did not work the usual way (the model searching for itself); says how it did.</summary>
+    public string? Method { get; init; }
     /// <summary>The searches the model ran. Empty when it answered without searching.</summary>
     public required IReadOnlyList<string> SearchQueries { get; init; }
     /// <summary>Pages the answer cites.</summary>

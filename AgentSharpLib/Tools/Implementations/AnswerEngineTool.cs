@@ -34,7 +34,8 @@ public class AnswerEngineTool : ToolBase
         "(live web search, or model knowledge only) and sources. Write the query as a buyer would; do not name the " +
         "company whose discoverability is being tested.";
 
-    public override ToolRiskLevel RiskLevel => ToolRiskLevel.ReadOnly;
+    /// <summary>Destructive so that the user is asked; ApprovalGate also asks before every use, never "always".</summary>
+    public override ToolRiskLevel RiskLevel => ToolRiskLevel.Destructive;
 
     public override IReadOnlyList<string>? OnlyPersonas { get; } = ["andy"];
 
@@ -55,7 +56,7 @@ public class AnswerEngineTool : ToolBase
             return ToolResult.Error("'query' must not be empty.");
 
         WebSearchAnswer? searched = null;
-        var noSearchReason = "this provider's client has no web search";
+        var noSearchReason = _llm.WebSearchUnavailableReason;
         try
         {
             searched = await _llm.AskWithWebSearchAsync(NeutralSystemPrompt, query, MaxAnswerTokens, ct);
@@ -73,7 +74,7 @@ public class AnswerEngineTool : ToolBase
             _usage?.Add(searched.InputTokens, searched.OutputTokens,
                 searched.CacheCreationInputTokens, searched.CacheReadInputTokens);
             var mode = searched.Retrieved.Count > 0 || searched.Cited.Count > 0
-                ? "live web search"
+                ? searched.Method is null ? "live web search" : $"live web search ({searched.Method})"
                 : searched.SearchErrors.Count > 0
                     ? $"model knowledge only (web search failed: {string.Join(", ", searched.SearchErrors.Distinct())})"
                     : "model knowledge only (web search was available but returned nothing or was not used)";

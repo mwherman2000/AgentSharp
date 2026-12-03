@@ -403,8 +403,8 @@ $ use no vertical rules inside any table — every table in this design separate
   live discoverability test. Describe it as an API test of that model, never as a
   test of a consumer product. Explicitly name what could not be established
   (ranking stability, share of voice, a second independently queried engine). Use
-  web_search as a proxy only if ask_answer_engine is unavailable or fails, and say
-  so.
+  web_search as a proxy only if ask_answer_engine is unavailable, fails or is declined, and say
+  so. The user approves each call; never repeat a call the user declined.
 
   ============================================================================
   17. SECTION IV — DETAILED ICP ANALYSIS

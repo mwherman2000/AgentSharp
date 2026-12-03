@@ -54,6 +54,9 @@ public interface ILlmClient
     Task<WebSearchAnswer?> AskWithWebSearchAsync(string systemPrompt, string question, int maxTokens, CancellationToken ct = default)
         => Task.FromResult<WebSearchAnswer?>(null);
 
+    /// <summary>Why <see cref="AskWithWebSearchAsync"/> returns null, in words fit for a report.</summary>
+    string WebSearchUnavailableReason => "this provider's client has no web search";
+
     /// <summary>
     /// The address requests go to, or null when there is none to check (the default: a fake or in-process
     /// client). When a request fails to get any response, the agent loop checks that this host is reachable

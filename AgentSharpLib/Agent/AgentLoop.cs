@@ -1393,6 +1393,7 @@ public class AgentLoop
                 "run_shell" => $"Run: {input.GetProperty("command").GetString()}",
                 "think" => input.GetProperty("thought").GetString() ?? "Thinking...",
                 "create_digital" => SummarizeCreateDigital(input),
+                "ask_answer_engine" => $"Ask the answer engine: {input.GetProperty("query").GetString()}",
                 _ => input.GetRawText()
             };
         }

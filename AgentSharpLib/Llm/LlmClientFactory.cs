@@ -23,7 +23,9 @@ public static class LlmClientFactory
 
         // Ollama runs locally and does not require an API key.
         if (providerKey == "ollama")
-            return OpenAiCompatibleClient.ForOllama(model, baseUrl ?? "http://localhost:11434/v1", timeout);
+            // The key is for ollama.com's hosted web search only; the local model needs none.
+            return OpenAiCompatibleClient.ForOllama(model, baseUrl ?? "http://localhost:11434/v1", timeout,
+                Environment.GetEnvironmentVariable("OLLAMA_API_KEY"));
 
         if (string.IsNullOrEmpty(apiKey))
             throw new InvalidOperationException(

@@ -18,12 +18,14 @@ namespace AgentSharpLib.Llm;
 ///
 /// We translate between OpenAI format and our internal domain types.
 /// </summary>
-public class OpenAiCompatibleClient : ILlmClient
+public partial class OpenAiCompatibleClient : ILlmClient
 {
     private readonly HttpClient _http;
     private readonly string _model;
     private readonly string _apiUrl;
     private readonly string _providerName;
+    private readonly string _apiKey;
+    private readonly string _baseUrl;
     private readonly TimeSpan _streamingTimeout;
 
     /// <summary>Non-streaming requests block until the full response body has arrived,
@@ -77,7 +79,9 @@ public class OpenAiCompatibleClient : ILlmClient
         string providerName = "OpenAI")
     {
         _model = model;
-        _apiUrl = $"{baseUrl.TrimEnd('/')}/chat/completions";
+        _apiKey = apiKey;
+        _baseUrl = baseUrl.TrimEnd('/');
+        _apiUrl = $"{_baseUrl}/chat/completions";
         _providerName = providerName;
         _http = httpClient;
 
@@ -90,7 +94,8 @@ public class OpenAiCompatibleClient : ILlmClient
         _streamingTimeout = _http.Timeout;
         _http.Timeout = System.Threading.Timeout.InfiniteTimeSpan;
 
-        _http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
+        // Authorization is set per request (see NewPost), not as a default header: web search can go to an
+        // endpoint that authenticates differently (Gemini) or to another host with another key (Ollama).
         // Shares the same identifier web_fetch/crawl_web use (Tools.SafeHttpClientFactory) --
         // see its doc comment for why a bare HttpClient sending no User-Agent at all
         // is worth fixing even for an authenticated, purpose-built API endpoint like this one.
@@ -139,13 +144,22 @@ public class OpenAiCompatibleClient : ILlmClient
     /// default -- otherwise long-running requests are silently cancelled mid-flight
     /// and surface as an unhelpful OperationCanceledException.
     /// </summary>
-    public static OpenAiCompatibleClient ForOllama(string model, string baseUrl = "http://localhost:11434/v1", TimeSpan? timeout = null)
+    public static OpenAiCompatibleClient ForOllama(
+        string model, string baseUrl = "http://localhost:11434/v1", TimeSpan? timeout = null, string? searchApiKey = null)
     {
         // Less impactful over loopback than for a hosted provider, but no downside
         // either -- kept consistent with the other constructors.
         var httpClient = new HttpClient(new SocketsHttpHandler { AutomaticDecompression = DecompressionMethods.All })
             { Timeout = timeout ?? DefaultOllamaTimeout };
-        return new OpenAiCompatibleClient(httpClient, "ollama", model, baseUrl, "Ollama");
+        return new OpenAiCompatibleClient(httpClient, "ollama", model, baseUrl, "Ollama") { OllamaSearchApiKey = searchApiKey };
+    }
+
+    /// <summary>A POST carrying the provider's API key as a bearer token.</summary>
+    private HttpRequestMessage NewPost(string url, HttpContent content)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Post, url) { Content = content };
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _apiKey);
+        return request;
     }
 
     public async Task<LlmResponse> SendAsync(LlmRequest request, CancellationToken ct = default)
@@ -156,7 +170,8 @@ public class OpenAiCompatibleClient : ILlmClient
 
         var body = BuildRequestBody(request, stream: false);
         var content = new StringContent(body, Encoding.UTF8, "application/json");
-        using var response = await _http.PostAsync(_apiUrl, content, ct);
+        using var httpRequest = NewPost(_apiUrl, content);
+        using var response = await _http.SendAsync(httpRequest, ct);
         await EnsureSuccessAsync(response, ct);
 
         var json = await response.Content.ReadAsStringAsync(ct);
@@ -199,7 +214,7 @@ public class OpenAiCompatibleClient : ILlmClient
         var body = BuildRequestBody(request, stream: true);
         var httpContent = new StringContent(body, Encoding.UTF8, "application/json");
 
-        using var httpRequest = new HttpRequestMessage(HttpMethod.Post, _apiUrl) { Content = httpContent };
+        using var httpRequest = NewPost(_apiUrl, httpContent);
         foreach (var header in _http.DefaultRequestHeaders)
             httpRequest.Headers.TryAddWithoutValidation(header.Key, header.Value);
 
