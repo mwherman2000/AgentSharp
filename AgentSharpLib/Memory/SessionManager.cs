@@ -193,6 +193,21 @@ public class SessionManager
     /// <summary>
     /// List all saved sessions, most recently saved first.
     /// </summary>
+    /// <summary>
+    /// Reads the optional argument of /sessions: nothing means no limit (null), otherwise a whole number of 1 or
+    /// more, the number of most recent sessions to show. False for anything else.
+    /// </summary>
+    public static bool TryParseListLimit(string? argument, out int? limit)
+    {
+        limit = null;
+        if (string.IsNullOrWhiteSpace(argument)) return true;
+        if (!int.TryParse(argument.Trim(), System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture, out var n) || n < 1)
+            return false;
+        limit = n;
+        return true;
+    }
+
     public IReadOnlyList<SessionInfo> ListSessions()
     {
         if (!Directory.Exists(_sessionsDir))

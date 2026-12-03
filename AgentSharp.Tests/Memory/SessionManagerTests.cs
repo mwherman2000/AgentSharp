@@ -117,6 +117,23 @@ public class SessionManagerTests : IDisposable
         Assert.Equal(history.QuestionCount, info.QuestionCount); // the same number /load and the prompt show
     }
 
+    [Theory]
+    [InlineData(null, true, null)]
+    [InlineData("  ", true, null)]
+    [InlineData("1", true, 1)]
+    [InlineData(" 25 ", true, 25)]
+    [InlineData("0", false, null)]
+    [InlineData("-3", false, null)]
+    [InlineData("2.5", false, null)]
+    [InlineData("all", false, null)]
+    [InlineData("5 6", false, null)]
+    [InlineData("99999999999", false, null)]
+    public void TryParseListLimit_AcceptsOnlyAPositiveWholeNumber(string? argument, bool ok, int? expected)
+    {
+        Assert.Equal(ok, SessionManager.TryParseListLimit(argument, out var limit));
+        Assert.Equal(expected, limit);
+    }
+
     [Fact]
     public async Task ListSessions_ReturnsAllSaved()
     {

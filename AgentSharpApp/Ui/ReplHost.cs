@@ -386,7 +386,10 @@ public class ReplHost
                 break;
 
             case CommandType.Sessions:
-                PrintSessions();
+                if (SessionManager.TryParseListLimit(command.Argument, out var sessionLimit))
+                    PrintSessions(sessionLimit);
+                else
+                    AnsiConsole.MarkupLine("[yellow]Usage: /sessions [[N]] (N is the number of most recent sessions to show)[/]");
                 break;
 
             case CommandType.Status:
@@ -552,7 +555,7 @@ public class ReplHost
     /// Lists saved sessions, same as the /sessions command. Also run once at
     /// startup, right after the welcome banner, so returning users see what's
     /// available to /load without having to ask. Startup shows only the most
-    /// recent <paramref name="limit"/>; /sessions shows them all.
+    /// recent <paramref name="limit"/>; /sessions shows them all, or the number it is given.
     /// </summary>
     private void PrintSessions(int? limit = null)
     {
@@ -598,7 +601,7 @@ public class ReplHost
             .AddRow("/return [[reason]]", "Hand the conversation back to the persona that handed it over (the same history continues); shows the handoff stack. The stack is saved with /save and restored by /load")
             .AddRow("/save [[id]] [[--tools]] [[--no-thinking]]", "Send a \"Checkpoint (/save)\" prompt, wait for the reply, then save the conversation (and a .docx transcript; without an id it is named <persona>-saved-<time>; the flags shape the transcript only)")
             .AddRow("/load, /resume <id>", "Continue a saved conversation (sends a \"Resumed (/load)\" prompt and shows the reply)")
-            .AddRow("/sessions, /ls", "List saved conversations")
+            .AddRow("/sessions, /ls [[N]]", "List saved conversations, or only the N most recent")
             .AddRow("/status", "Model, superprompts, handoff stack, tools, token usage, directory")
             .AddRow("/model", "Show the current provider and model")
             .AddRow("/memory, /mem [[clear]]", "Show MEMORY.md, or delete it")

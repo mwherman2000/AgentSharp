@@ -231,7 +231,10 @@ while (running)
                 await LoadAsync(argument);
                 break;
             case "/sessions" or "/ls":
-                PrintSessions();
+                if (SessionManager.TryParseListLimit(argument, out var sessionLimit))
+                    PrintSessions(sessionLimit);
+                else
+                    Console.WriteLine("Usage: /sessions [N] (N is the number of most recent sessions to show)");
                 break;
             case "/status":
                 await PrintStatusAsync();
@@ -439,9 +442,11 @@ async Task LoadAsync(string? id)
     await RunTurnAsync($"Resumed (/load) {LocalTime.Format(DateTimeOffset.Now, LocalTime.Seconds)}", kind: PromptKind.Chk);
 }
 
-void PrintSessions()
+void PrintSessions(int? limit = null)
 {
     var saved = sessions.ListSessions();
+    var total = saved.Count;
+    if (limit is { } max) saved = saved.Take(max).ToList();
     if (saved.Count == 0)
     {
         Console.WriteLine("No saved sessions.");
@@ -450,6 +455,8 @@ void PrintSessions()
     Console.WriteLine($"{"ID",-24} {"Created",-16} Questions");
     foreach (var s in saved)
         Console.WriteLine($"{s.Id,-24} {LocalTime.Format(s.CreatedAt, LocalTime.Minutes)} {s.QuestionCount,9}");
+    if (saved.Count < total)
+        Console.WriteLine($"Showing the {saved.Count} most recent of {total} saved sessions; /sessions lists all.");
 }
 
 async Task PrintStatusAsync()
@@ -510,7 +517,7 @@ static void PrintHelp(string agentName)
           /save [id] [--tools] [--no-thinking]
                                             Send a "Checkpoint (/save)" prompt, wait for the reply, then save (and a .docx transcript; the flags shape the transcript only)
           /load, /resume <id>               Continue a saved conversation (sends a "Resumed (/load)" prompt)
-          /sessions, /ls                    List saved conversations
+          /sessions, /ls [N]                List saved conversations, or only the N most recent
           /status                           Model, superprompts, handoff stack, tools, token usage, directory
           /model                            Show the current provider and model
           /memory, /mem [clear]             Show {agentName}'s MEMORY.md, or delete it

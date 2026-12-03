@@ -60,7 +60,7 @@ public static class CommandParser
             "compact" =>new ParsedCommand(CommandType.Compact, argument),
             "save" => new ParsedCommand(CommandType.Save, argument),
             "load" or "resume" => new ParsedCommand(CommandType.Load, argument),
-            "sessions" or "ls" => new ParsedCommand(CommandType.Sessions),
+            "sessions" or "ls" => new ParsedCommand(CommandType.Sessions, argument),
             "model" => new ParsedCommand(CommandType.Model, argument),
             "status" => new ParsedCommand(CommandType.Status),
             "memory" or "mem" => new ParsedCommand(CommandType.Memory, argument),

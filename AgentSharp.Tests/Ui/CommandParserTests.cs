@@ -42,6 +42,13 @@ public class CommandParserTests
         Assert.Equal("abc123", result.Argument);
     }
 
+    [Theory]
+    [InlineData("/sessions 5", "5")]
+    [InlineData("/ls 12", "12")]
+    [InlineData("/sessions", null)]
+    public void Parse_Sessions_KeepsTheCount(string input, string? argument) =>
+        Assert.Equal(new ParsedCommand(CommandType.Sessions, argument), CommandParser.Parse(input));
+
     [Fact]
     public void Parse_ReturnsNone_ForRegularText()
     {

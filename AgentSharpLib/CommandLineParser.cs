@@ -52,7 +52,7 @@ public static class CommandLineParser
         ("/compact -N | +N | N", "Drop the oldest turns (-N drops N%, +N keeps N%)"),
         ("/save [id]", "Save the session"),
         ("/load <id>", "Load a saved session"),
-        ("/sessions", "List saved sessions"),
+        ("/sessions [N]", "List saved sessions, or the N most recent"),
         ("/status", "Agent status"),
         ("/model", "Show the current provider and model"),
         ("/memory [clear]", "View or delete memory"),
