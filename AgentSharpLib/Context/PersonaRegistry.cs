@@ -23,7 +23,8 @@ public static class PersonaRegistry
 
     /// <summary>
     /// True if <paramref name="path"/> is inside a persona folder: any <c>.agentsharp/superprompts</c> directory, which
-    /// covers the user folder and every project folder. Relative paths are resolved against the current directory, as
+    /// covers the user folder and every project folder, or is a <c>.md</c> file under <c>AgentSharpLib/Superprompts</c>,
+    /// the source of the built-in personas (compiled in at the next build). Relative paths are resolved against the current directory, as
     /// the file tools do, and the comparison ignores case. The file tools use this to ask the user before they write
     /// a persona file, because a persona's prompt controls the conversation once it is used or handed to.
     /// </summary>
@@ -43,6 +44,10 @@ public static class PersonaRegistry
         for (var i = 0; i + 2 < parts.Length; i++)
             if (string.Equals(parts[i], ".agentsharp", StringComparison.OrdinalIgnoreCase)
                 && string.Equals(parts[i + 1], "superprompts", StringComparison.OrdinalIgnoreCase))
+                return full;
+            else if (string.Equals(parts[i], "AgentSharpLib", StringComparison.OrdinalIgnoreCase)
+                && string.Equals(parts[i + 1], "Superprompts", StringComparison.OrdinalIgnoreCase)
+                && full.EndsWith(".md", StringComparison.OrdinalIgnoreCase))
                 return full;
         return null;
     }

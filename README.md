@@ -153,6 +153,9 @@ tool, which is a Destructive tool: you are shown the whole persona and approve i
 allow" does not apply to it). Debugging and a demo script are in
 [docs/DEBUGALCHEMIST.md](docs/DEBUGALCHEMIST.md).
 
+The `write_file` and `edit_file` tools also ask before changing a persona file: anything in an
+`.agentsharp/superprompts` folder, or a `.md` file in `AgentSharpLib/Superprompts` (the built-in personas).
+
 ## Project structure
 
 ```

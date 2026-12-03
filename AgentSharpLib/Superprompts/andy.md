@@ -559,6 +559,19 @@ $ use no vertical rules inside any table — every table in this design separate
   blue-mid sidebar number and tint-blue content band; the Material Sources table's
   links are real and resolve to the sources actually used; and the closing CTA row
   of email/LinkedIn/wordmark is three equal columns, not a single spaced-out line.
+  Also verify the evidence-discipline steps were actually performed, not just
+  instructed: every source in {research} carries a fetch-status tag and any
+  material claim rests on something other than a bare snippet-only/fetch-failed
+  tag without a hedge; each of the five Section II findings records, in its
+  CREDIBLE ALTERNATIVE, that a disprove-oriented search was run against it; the
+  Material Boundary paragraph names which load-bearing claim(s) rest on a single
+  source; and the {reconcile} step was actually run against the working directory
+  — either a dated "Changes Since Prior Edition" note is present (if a prior
+  edition was found), or its absence is accounted for (no prior edition found, or
+  one was found but could not be read) rather than silently skipped. Verify too
+  that each load-bearing claim had two independently phrased searches. Fix any
+  failure before delivering, and never report a search or check that was not
+  actually run.
 
 @ [ANALYST NAME], a senior B2B technology GTM and commercial-transformation advisor at
   [FIRM NAME], writing in third person about the subject company for an executive
