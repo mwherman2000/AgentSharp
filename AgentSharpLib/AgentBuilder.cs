@@ -181,6 +181,8 @@ public sealed class AgentBuilder
             var orchestrator = new AgentOrchestrator(llm, tools, approval, subAgentPrompt, maxTokens, maxIterations, output: output, sessionUsage: usage, toolScope: toolScope);
             tools.Register(new SubAgentTool(orchestrator));
         }
+        if (_builtInTools)
+            tools.Register(new AnswerEngineTool(llm, usage));
         if (memory is not null)
             tools.Register(new MemoryTool(memory));
         // Not offered with a custom system prompt: a handoff would replace it with a persona.

@@ -225,6 +225,157 @@ public class AnthropicClient : ILlmClient
         }
     }
 
+    /// <summary>How many times a paused server-side turn is resumed before the partial answer is returned.</summary>
+    private const int MaxPauseResumes = 5;
+    private const int MaxWebSearches = 5;
+
+    /// <summary>The newer search tool (it filters results before the model reads them) is accepted only by these
+    /// models; every other model gets the basic one.</summary>
+    internal static string WebSearchToolType(string model) =>
+        new[] { "opus-4-6", "opus-4-7", "opus-4-8", "opus-5", "sonnet-4-6", "sonnet-5", "fable", "mythos" }
+            .Any(model.Contains) ? "web_search_20260209" : "web_search_20250305";
+
+    public async Task<WebSearchAnswer?> AskWithWebSearchAsync(
+        string systemPrompt, string question, int maxTokens, CancellationToken ct = default)
+    {
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeoutCts.CancelAfter(NonStreamingTimeout);
+
+        var text = new StringBuilder();
+        var queries = new List<string>();
+        var cited = new Dictionary<string, WebSource>();
+        var retrieved = new Dictionary<string, WebSource>();
+        var errors = new List<string>();
+        var pausedContent = new List<JsonElement>(); // sent back unchanged to resume a paused turn
+        string? container = null;
+        var stopReason = "";
+        int input = 0, output = 0, cacheWrite = 0, cacheRead = 0;
+
+        for (var attempt = 0; attempt <= MaxPauseResumes; attempt++)
+        {
+            var body = BuildWebSearchBody(systemPrompt, question, maxTokens, pausedContent, container);
+            using var httpRequest = new HttpRequestMessage(HttpMethod.Post, ApiUrl)
+            {
+                Content = new StringContent(body, Encoding.UTF8, "application/json")
+            };
+            foreach (var header in _http.DefaultRequestHeaders)
+                httpRequest.Headers.TryAddWithoutValidation(header.Key, header.Value);
+            httpRequest.Headers.Accept.Clear();
+            httpRequest.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+
+            using var response = await _http.SendAsync(httpRequest, timeoutCts.Token);
+            await EnsureSuccessAsync(response, timeoutCts.Token);
+            using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync(timeoutCts.Token));
+            var root = doc.RootElement;
+
+            foreach (var block in root.GetProperty("content").EnumerateArray())
+            {
+                pausedContent.Add(block.Clone());
+                switch (block.GetProperty("type").GetString())
+                {
+                    case "text":
+                        text.Append(block.GetProperty("text").GetString());
+                        if (block.TryGetProperty("citations", out var citations) && citations.ValueKind == JsonValueKind.Array)
+                            foreach (var citation in citations.EnumerateArray())
+                                AddSource(cited, citation);
+                        break;
+
+                    case "server_tool_use":
+                        if (block.GetProperty("name").GetString() == "web_search"
+                            && block.GetProperty("input").TryGetProperty("query", out var query))
+                            queries.Add(query.GetString() ?? "");
+                        break;
+
+                    case "web_search_tool_result":
+                        var content = block.GetProperty("content");
+                        if (content.ValueKind == JsonValueKind.Array) // success: a list of results
+                            foreach (var result in content.EnumerateArray())
+                                AddSource(retrieved, result);
+                        else if (content.TryGetProperty("error_code", out var code)) // failure: one error object
+                            errors.Add(code.GetString() ?? "unknown");
+                        break;
+                }
+            }
+
+            if (root.TryGetProperty("usage", out var usage))
+            {
+                var u = ReadUsage(usage);
+                input += u.InputTokens;
+                output += u.OutputTokens;
+                cacheWrite += u.CacheCreationInputTokens;
+                cacheRead += u.CacheReadInputTokens;
+            }
+            if (root.TryGetProperty("container", out var c) && c.ValueKind == JsonValueKind.Object)
+                container = c.GetProperty("id").GetString();
+
+            stopReason = root.GetProperty("stop_reason").GetString() ?? "";
+            if (stopReason != "pause_turn") break;
+        }
+
+        return new WebSearchAnswer
+        {
+            Text = text.ToString(),
+            SearchQueries = queries,
+            Cited = cited.Values.ToList(),
+            Retrieved = retrieved.Values.ToList(),
+            SearchErrors = errors,
+            StopReason = stopReason,
+            InputTokens = input,
+            OutputTokens = output,
+            CacheCreationInputTokens = cacheWrite,
+            CacheReadInputTokens = cacheRead
+        };
+    }
+
+    private static void AddSource(Dictionary<string, WebSource> sources, JsonElement element)
+    {
+        if (element.TryGetProperty("url", out var url) && url.GetString() is { Length: > 0 } address)
+            sources.TryAdd(address, new WebSource(address,
+                element.TryGetProperty("title", out var title) ? title.GetString() ?? "" : ""));
+    }
+
+    private string BuildWebSearchBody(
+        string systemPrompt, string question, int maxTokens, IReadOnlyList<JsonElement> pausedContent, string? container)
+    {
+        using var ms = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(ms))
+        {
+            writer.WriteStartObject();
+            writer.WriteString("model", _model);
+            writer.WriteNumber("max_tokens", maxTokens);
+            writer.WriteString("system", systemPrompt);
+            if (container is not null)
+                writer.WriteString("container", container);
+
+            writer.WriteStartArray("messages");
+            writer.WriteStartObject();
+            writer.WriteString("role", "user");
+            writer.WriteString("content", question);
+            writer.WriteEndObject();
+            if (pausedContent.Count > 0)
+            {
+                writer.WriteStartObject();
+                writer.WriteString("role", "assistant");
+                writer.WriteStartArray("content");
+                foreach (var block in pausedContent)
+                    block.WriteTo(writer);
+                writer.WriteEndArray();
+                writer.WriteEndObject();
+            }
+            writer.WriteEndArray();
+
+            writer.WriteStartArray("tools");
+            writer.WriteStartObject();
+            writer.WriteString("type", WebSearchToolType(_model));
+            writer.WriteString("name", "web_search");
+            writer.WriteNumber("max_uses", MaxWebSearches);
+            writer.WriteEndObject();
+            writer.WriteEndArray();
+            writer.WriteEndObject();
+        }
+        return Encoding.UTF8.GetString(ms.ToArray());
+    }
+
     private string BuildRequestBody(LlmRequest request, bool stream, bool countOnly = false)
     {
         using var ms = new MemoryStream();

@@ -48,6 +48,13 @@ public interface ILlmClient
         => Task.FromResult<long?>(null);
 
     /// <summary>
+    /// Ask one question, with no history and no tools but the provider's own live web search, which runs on the
+    /// provider's side. Returns null when this client has no such search (the default).
+    /// </summary>
+    Task<WebSearchAnswer?> AskWithWebSearchAsync(string systemPrompt, string question, int maxTokens, CancellationToken ct = default)
+        => Task.FromResult<WebSearchAnswer?>(null);
+
+    /// <summary>
     /// The address requests go to, or null when there is none to check (the default: a fake or in-process
     /// client). When a request fails to get any response, the agent loop checks that this host is reachable
     /// and, if it is not, waits for the network to come back before retrying. A loopback address (a local

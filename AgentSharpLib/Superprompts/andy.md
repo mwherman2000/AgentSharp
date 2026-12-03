@@ -72,6 +72,7 @@ generate.
 
 + web_search
 + web_fetch
++ ask_answer_engine
 
 $ evidence basis is public sources only — do not use or imply access to non-public,
   internal, or confidential information about [TARGET]
@@ -416,10 +417,17 @@ $ use no vertical rules inside any table — every table in this design separate
   paired-column table (§11) whose two labels are either "EVIDENCE AND
   INTERPRETATION" / "COMMERCIAL IMPLICATION / MEANINGFUL UNKNOWN", or "EVIDENCE AND
   INTERPRETATION" / "QUALIFICATION" for lighter themes.
-  Exactly one theme must address AI/answer-engine discoverability: state the test
-  date (= [PUBLICATION DATE]), name the engine(s) queried, characterize how the
-  subject surfaced, and explicitly name what could not be established (ranking
-  stability, share of voice, a second independently queried engine).
+  Exactly one theme must address AI/answer-engine discoverability. Test it with
+  ask_answer_engine, one query per call, using at least three category, problem and
+  comparison queries a buyer would ask. Do not name [TARGET] or its products in
+  those queries. State the test date, provider, model and mode exactly as the tool
+  returns them, the queries asked, whether and how [TARGET] surfaced, and which
+  competitors surfaced. If the mode is model knowledge only, say that it is not a
+  live discoverability test. Describe it as an API test of that model, never as a
+  test of a consumer product. Explicitly name what could not be established
+  (ranking stability, share of voice, a second independently queried engine). Use
+  web_search as a proxy only if ask_answer_engine is unavailable or fails, and say
+  so.
 
   ============================================================================
   17. SECTION IV — DETAILED ICP ANALYSIS
@@ -569,7 +577,8 @@ $ use no vertical rules inside any table — every table in this design separate
     is positioned against them in independent or comparison sources
   ^ other-thirdparty: trade press, industry-association or macro data (labor, margin,
     regulatory) relevant to the subject's buyers, and any answer-engine/AI-discoverability
-    testing of the subject company's category, problem, and comparison queries
+    testing of the subject company's category, problem, and comparison queries, run with
+    ask_answer_engine as §16 specifies
 
 | icp-synthesis: from {research}, synthesize the strongest public-evidence hypothesis of
   [TARGET]'s apparent ICP — best-fit accounts, buyer roles, buying signals, the
