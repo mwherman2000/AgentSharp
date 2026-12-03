@@ -19,7 +19,7 @@ Apply the guide's priorities in order:
 - [ ] Rules carry their reason (3)
 - [ ] Prohibitions rewritten as positive instructions where it matters (4)
 - [ ] Varied examples in `<example>` tags (5)
-- [ ] XML structure for long prompts (6)
+- [ ] CONSORT structure (6)
 - [ ] Long reference material first, question last (7)
 - [ ] Output format stated (9)
 - [ ] Emphatic language (ALL CAPS, NEVER) toned down (12)
@@ -75,9 +75,9 @@ limits of public evidence named), source rules that carry their reason, a staged
    `[FIRM-NAME-REMAINDER]` (section 6) are not in the placeholder table.
 
 **Medium priority**
-6. **No XML structure (6).** About 600 lines mix markdown, the Consort `! # + $ % @ * | ^`
-   symbols and ASCII rulers. Wrap in tags such as `<role>`, `<inputs>`, `<evidence_rules>`,
-   `<format_spec>`, `<process>`, `<self_check>`. The agent is never told what the Consort symbols
+6. **Inconsistent CONSORT structure (6).** About 600 lines mix markdown, the CONSORT `! # + $ % @ * | ^`
+   symbols and ASCII rulers. Structure the whole prompt with CONSORT, for example labeled `#` and `$`
+   blocks for inputs, evidence rules and format, and `|` stages for the process. The agent is never told what the CONSORT symbols
    mean (Connie is the interpreter); either add one line or say it need not interpret them.
 7. **Contradictions (13).** Section 12 says each section block sits "beneath the running header on
    whichever page it opens on"; section 21 lets sections flow beneath one another. Section 21's
@@ -248,4 +248,4 @@ Findings are tagged with the guide priority number in parentheses.
 2. Andy high-priority items (output format, voice, author).
 3. Shared blocks: real-person framing, untrusted-content rule, tool list per persona, one copyright location.
 4. Trim and de-duplicate: Lucy and Raquel shared text, Jeff/Ray/Jeff-Ray overlap, Connie example D.
-5. Add evals (3 to 5 inputs per prompt) before large rewrites, then rewrite long prompts with XML structure.
+5. Add evals (3 to 5 inputs per prompt) before large rewrites, then rewrite long prompts with CONSORT structure.

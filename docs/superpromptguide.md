@@ -16,15 +16,15 @@ Source: summarized from Anthropic's prompt engineering guidance. This is a worki
 2. **Give the role in the system prompt, and keep it brief.** A role focuses tone and domain. Put it first, then the details.
 3. **Explain why, not just what.** A rule with its reason generalizes better than a bare command.
 4. **Use positive instructions over prohibitions.** "Write in flowing prose" works better than "don't use bullets." Rewrite important "Do not..." lines as what to do.
-5. **Use examples (multishot).** Three to five varied examples in `<example>` tags. Vary them so the model doesn't copy a single pattern.
-6. **Structure with XML tags.** `<instructions>`, `<persona>`, `<examples>`, `<context>` separate parts unambiguously. Especially useful in the very long prompts (Lucy, Connie).
+5. **Use examples (multishot).** Three to five varied examples in `<examples>` tags. Vary them so the model doesn't copy a single pattern.
+6. **Structure with CONSORT.** Write new super prompts in pure [CONSORT (Markdown for Intelligent Coordination)](https://github.com/mwherman2000/Consort/blob/main/CONSORT%20Markdown%20for%20Intelligent%20Coordination.txt): its directives keep intent (`!`), context (`#`), constraints (`$`), format (`%`) and role (`@`) distinct. The only exception is `<examples>` tags around examples.
 
 ## Medium priority
 
 7. **Put long reference material first and the question last.** Queries placed after long documents improve quality.
 8. **Let the model think.** Ask for step-by-step reasoning, or use extended thinking, for complex tasks.
 9. **Constrain the output format.** State the format explicitly; describe the shape you want rather than only what to avoid.
-10. **Chain complex tasks into steps.** Split stages instead of one huge prompt (Consort's `|` is in line with this).
+10. **Chain complex tasks into steps.** Split stages instead of one huge prompt (CONSORT's `|` pipeline does this).
 11. **Match the prompt's style to the output you want.** A prompt full of bullets and bold tends to produce bullets and bold.
 
 ## Lower priority
@@ -36,6 +36,6 @@ Source: summarized from Anthropic's prompt engineering guidance. This is a worki
 
 ## Applying this to AgentSharp
 
-- Biggest wins for Lucy and Consort: trim contradictions and repetition (12, 13) and add XML structure (6), rather than adding more text.
+- Biggest wins for Lucy and Consort: trim contradictions and repetition (12, 13) and add CONSORT structure (6), rather than adding more text.
 - Andy's report prompt is one very large single prompt; consider staging it (10).
 - Persona prompts that lean on atmosphere (Lucy, Rosie, Jeff) should state concrete behavior alongside it (1).

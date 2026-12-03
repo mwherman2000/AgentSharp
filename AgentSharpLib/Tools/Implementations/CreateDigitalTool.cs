@@ -59,7 +59,7 @@ public class CreateDigitalTool : ToolBase
             nickname = new { type = "string", description = "Short name used to select the persona: lower case letters, digits, '-' and '_', at most 32 characters. It becomes the file name. Must not be in use." },
             name = new { type = "string", description = "Display name on one line, for example \"Tess Pando\"" },
             role = new { type = "string", description = "One line on what the persona is for. The other personas read this when deciding whether to hand over to it." },
-            prompt = new { type = "string", description = "The full persona prompt, starting with the role in the second person (\"You are ...\")" },
+            prompt = new { type = "string", description = "The full persona prompt, in CONSORT, starting with the role in the second person (\"@ You are ...\")" },
             aliases = new { type = "array", items = new { type = "string" }, description = "Optional other names that select the persona, with the same rules as the nickname" },
             handoff = new { type = "boolean", description = "Whether other personas (and the handoff tool) may hand a conversation to this persona. Default true; use false for a persona that should only be started by the user." },
             tools = new { type = "array", items = new { type = "string" }, description = "Optional allow-list: the only tools (by name, such as read_file) the persona may use, besides handoff. Omit it for every tool. An empty list means none." },
