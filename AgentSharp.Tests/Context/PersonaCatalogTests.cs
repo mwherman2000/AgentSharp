@@ -37,7 +37,7 @@ public class PersonaCatalogTests : IDisposable
 
         Assert.Empty(catalog.Warnings);
         Assert.Equal(["andy", "angie", "connie", "donald", "fed", "jeff", "lucy", "raquel", "ray", "jeff-ray", "rosie", "code", "alchemist",
-            "airia", "connor", "devman", "erica", "erica2", "keeper", "lesley", "maxine", "pope7", "robin", "stevesi", "tomasz", "tracey"], catalog.Keys);
+            "airia", "connor", "devman", "erica", "erica2", "expert-steven", "keeper", "lesley", "maxine", "pope7", "robin", "tomasz", "tracey"], catalog.Keys);
         Assert.Equal("Andy Pando", catalog.Personas[0].Name);
         Assert.StartsWith("**You are Andy Pando", catalog.Personas[0].Prompt);
     }
@@ -50,7 +50,7 @@ public class PersonaCatalogTests : IDisposable
         Assert.Equal("connie", catalog.Find("Consort")!.Key);
         Assert.Equal("code", catalog.Find("cody")!.Key);
         Assert.Equal("jeff-ray", catalog.Find("RJ")!.Key);
-        Assert.Equal(["andy", "connie", "donald", "lucy", "ray", "code", "alchemist", "airia", "devman", "erica2", "keeper", "lesley", "maxine", "pope7", "robin", "stevesi", "tomasz", "tracey"], catalog.HandoffKeys);
+        Assert.Equal(["andy", "connie", "donald", "lucy", "ray", "code", "alchemist", "airia", "devman", "erica2", "expert-steven", "keeper", "lesley", "maxine", "pope7", "robin", "tomasz", "tracey"], catalog.HandoffKeys);
     }
 
     [Fact]
