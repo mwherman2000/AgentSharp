@@ -42,6 +42,29 @@ public class WebSearchToolTests
         Assert.Equal(calls, handler.Calls);
     }
 
+    private sealed class Answers(System.Net.HttpStatusCode? status, string body) : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            if (status is null) await Task.Delay(Timeout.Infinite, ct);
+            return new HttpResponseMessage(status!.Value) { Content = new StringContent(body) };
+        }
+    }
+
+    [Theory]
+    [InlineData(System.Net.HttpStatusCode.OK, "<div class=\"result__body\"><a class=\"result__a\" href=\"https://example.com\">Time</a></div>", null)]
+    [InlineData(System.Net.HttpStatusCode.OK, "<html>home page</html>", "the test query returned no results")]
+    [InlineData(System.Net.HttpStatusCode.Forbidden, "", "it answered with HTTP 403")]
+    [InlineData(null, "", "no answer in 0.1s")]
+    public async Task TheStartupCheck_ReportsOnlyAProblem(System.Net.HttpStatusCode? status, string body, string? problem)
+    {
+        var http = new HttpClient(new Answers(status, body));
+
+        var result = await WebSearchTool.CheckSearchAsync(http, TimeSpan.FromSeconds(status is null ? 0.1 : 30), CancellationToken.None);
+
+        Assert.Equal(problem, result?.Replace(',', '.'));
+    }
+
     [Fact]
     public async Task OnlyAFewSearchesRunAtOnce()
     {

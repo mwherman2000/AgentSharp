@@ -36,6 +36,36 @@ public class WebSearchTool : ToolBase
         _retryDelay = retryDelay;
     }
 
+    /// <summary>
+    /// A quick test that DuckDuckGo searches, for the apps to run when a conversation starts. It runs a real query,
+    /// because a page that loads does not show that queries execute. Null if results came back; otherwise what went wrong.
+    /// </summary>
+    public static Task<string?> CheckSearchAsync(CancellationToken ct = default) =>
+        CheckSearchAsync(SharedHttp, TimeSpan.FromSeconds(15), ct);
+
+    internal static async Task<string?> CheckSearchAsync(HttpClient http, TimeSpan timeout, CancellationToken ct)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(timeout);
+        try
+        {
+            using var response = await http.GetAsync("https://html.duckduckgo.com/html/?q=what+time+is+it", limit.Token);
+            // 202, 403 and 429 are how it turns away automated traffic.
+            var status = (int)response.StatusCode;
+            if (status is not 200) return $"it answered with HTTP {status}";
+            var results = await ParseResultsAsync(await response.Content.ReadAsStringAsync(limit.Token), limit.Token);
+            return results.Count == 0 ? "the test query returned no results" : null;
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return $"no answer in {timeout.TotalSeconds:0.#}s";
+        }
+        catch (HttpRequestException ex)
+        {
+            return ex.Message;
+        }
+    }
+
     public override string Name => "web_search";
     public override string Description =>
         "Search the web and return a list of results (title, url, snippet). " +

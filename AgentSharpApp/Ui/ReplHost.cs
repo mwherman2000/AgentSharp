@@ -5,6 +5,7 @@ using AgentSharpLib.Llm;
 using AgentSharpLib.Memory;
 using AgentSharpLib.Telemetry;
 using AgentSharpLib.Transcripts;
+using AgentSharpLib.Tools.Implementations;
 using Spectre.Console;
 
 namespace AgentSharpApp.Ui;
@@ -38,6 +39,8 @@ public class ReplHost
         PrintSessions(StartupSessionLimit);
 
         Console.CancelKeyPress += OnCancelKeyPress;
+
+        await CheckWebSearchAsync(ct);
 
         while (!ct.IsCancellationRequested)
         {
@@ -88,6 +91,14 @@ public class ReplHost
 
         Console.CancelKeyPress -= OnCancelKeyPress;
         AnsiConsole.MarkupLine("[dim]Goodbye![/]");
+    }
+
+    // Warns before the first prompt of a conversation if web_search cannot work; silent otherwise.
+    private async Task CheckWebSearchAsync(CancellationToken ct)
+    {
+        if (_session.Tools.Get("web_search") is null) return;
+        if (await WebSearchTool.CheckSearchAsync(ct) is { } problem)
+            AnsiConsole.MarkupLine($"[yellow]Web search is unavailable: DuckDuckGo (https://html.duckduckgo.com) check failed ({Markup.Escape(problem)}).[/]");
     }
 
     /// <summary>
@@ -287,6 +298,7 @@ public class ReplHost
                 AnsiConsole.MarkupLine("[green]Conversation cleared.[/]");
                 if (clearParts.Length > 0)
                     AnsiConsole.MarkupLine($"[green]Superprompt switched to:[/] {Markup.Escape(SystemPromptBuilder.ResolveAgentName(_session.SuperPrompt))}");
+                await CheckWebSearchAsync(ct);
                 // Text after the persona is submitted as the first prompt of the new conversation.
                 if (clearParts.Length > 1)
                 {

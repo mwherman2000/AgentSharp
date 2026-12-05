@@ -5,6 +5,7 @@ using AgentSharpLib.Context;
 using AgentSharpLib.Llm;
 using AgentSharpLib.Memory;
 using AgentSharpLib.Telemetry;
+using AgentSharpLib.Tools.Implementations;
 using AgentSharpLib.Transcripts;
 
 // ============================================================================
@@ -100,6 +101,7 @@ if (commandLine.Prompt is { } oneShotPrompt)
 var running = true;
 object? lastSavedHistory = null; // history object and message count at the last successful /save; /exit skips its save if unchanged
 var lastSavedCount = -1;
+await CheckWebSearchAsync();
 while (running)
 {
     // Past 95% the warning precedes every prompt, not just the turn that crossed it.
@@ -159,6 +161,7 @@ while (running)
                 }
                 agentName = SystemPromptBuilder.ResolveAgentName(lucy.SuperPrompt);
                 Console.WriteLine(clearParts.Length == 0 ? "(new conversation)" : $"(new conversation with {agentName})");
+                await CheckWebSearchAsync();
                 // Text after the persona is submitted as the first prompt of the new conversation.
                 if (clearParts.Length > 1)
                 {
@@ -304,6 +307,16 @@ while (running)
 // Flush whichever trace exporter ended up active (console, or Jaeger via /jaeger).
 AgentTelemetry.Shutdown();
 return 0;
+
+// Warns before the first prompt of a conversation if web_search cannot work; silent otherwise.
+async Task CheckWebSearchAsync()
+{
+    if (lucy.Tools.Get("web_search") is null || await WebSearchTool.CheckSearchAsync() is not { } problem)
+        return;
+    Console.ForegroundColor = ConsoleColor.Yellow;
+    Console.WriteLine($"Web search is unavailable: DuckDuckGo (https://html.duckduckgo.com) check failed ({problem}).");
+    Console.ResetColor();
+}
 
 // Reads one prompt. A pasted multi-line block arrives as several Enter presses, which
 // Console.ReadLine() would turn into one prompt per line, so lines that are already
