@@ -8,7 +8,8 @@ namespace AgentSharpLib.Tools.Implementations;
 
 /// <summary>
 /// Puts one question to the session's own AI provider as a stranger would: no persona, no conversation, no project
-/// context. Andy uses it to test whether a company surfaces when a buyer asks an answer engine. It uses the
+/// context. Andy uses it to test whether a company surfaces when a buyer asks an answer engine; access is opened
+/// to other personas case by case (see <see cref="OnlyPersonas"/>). It uses the
 /// provider's live web search where the client has one; otherwise the answer is the model's knowledge only, and the
 /// result says which it was.
 /// </summary>
@@ -37,7 +38,7 @@ public class AnswerEngineTool : ToolBase
     /// <summary>Destructive so that the user is asked; ApprovalGate also asks before every use, never "always".</summary>
     public override ToolRiskLevel RiskLevel => ToolRiskLevel.Destructive;
 
-    public override IReadOnlyList<string>? OnlyPersonas { get; } = ["andy"];
+    public override IReadOnlyList<string>? OnlyPersonas { get; } = ["andy", "connie"];
 
     protected override JsonElement BuildInputSchema() => SchemaFrom(new
     {

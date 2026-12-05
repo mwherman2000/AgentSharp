@@ -52,7 +52,7 @@ AgentSharp resolves configuration in this order: CLI flags → environment varia
 | `OPENAI_API_KEY` | API key for OpenAI |
 | `XAI_API_KEY` | API key for xAI (Grok) |
 | `GEMINI_API_KEY` | API key for Google (Gemini) |
-| `OLLAMA_API_KEY` | Optional, Ollama only: key for ollama.com's web search, used by Andy's `ask_answer_engine` tool (the query is sent to ollama.com) |
+| `OLLAMA_API_KEY` | Optional, Ollama only: key for ollama.com's web search, used by the `ask_answer_engine` tool (Andy and Connie) (the query is sent to ollama.com) |
 | `AGENT_PROVIDER` | Default provider (`anthropic`, `openai`, `grok`, `gemini`, `ollama`) |
 | `AGENT_MODEL` | Default model |
 | `AGENT_API_KEY` | Generic API key (any provider) |
@@ -61,7 +61,7 @@ AgentSharp resolves configuration in this order: CLI flags → environment varia
 
 Ollama needs no API key — just run `ollama serve` locally (default `http://localhost:11434/v1`).
 
-Andy's `ask_answer_engine` tool puts a buyer's question to the configured provider in a fresh context, with live web search on Anthropic, OpenAI, xAI, Gemini and (with `OLLAMA_API_KEY`) Ollama. Custom endpoints answer from model knowledge only, and the result says so. You approve every call.
+The `ask_answer_engine` tool, available to Andy and Connie, puts a buyer's question to the configured provider in a fresh context, with live web search on Anthropic, OpenAI, xAI, Gemini and (with `OLLAMA_API_KEY`) Ollama. Custom endpoints answer from model knowledge only, and the result says so. You approve every call.
 
 ### CLI flags
 

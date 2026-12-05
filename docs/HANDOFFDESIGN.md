@@ -23,6 +23,29 @@ Handoff passes a running conversation, with its full history, from one persona (
 
 The tool rejects, with an error the model can read: a persona outside the target list, an unknown name, the persona already in charge, and a second handoff queued in the same turn.
 
+## Who should take the work
+
+**Hand off when the target is what the user needs, not merely able to follow the instructions.** CONSORT is the notation a superprompt is written in, not the expertise it holds: knowing the language well does not make a persona the owner of every job written in it.
+
+| Request | Owner |
+|---|---|
+| Write, debug or explain a CONSORT prompt, including Andy's | Connie |
+| Run a CONSORT prompt the user wrote or supplied, with no owning persona | Connie |
+| Carry out the job in another persona's superprompt | That persona |
+| Something only one persona can provide, such as the experience Maxine offers | That persona |
+
+**What prompted this.** Andy was asked for a GTM report and handed the work to Connie. A handoff is not supervised delegation: the target takes over as itself and the previous persona does not review the result. Connie also did not have `ask_answer_engine`, which was then Andy-only, so the report's AI-discoverability test fell back to `web_search` as a proxy. A likely cause of the handoff was Connie's role line, "understands and runs Consort Markdown super prompts" (an inference; the run's log was not examined).
+
+**How it is encouraged.** All three are prompt wording. They make such a handoff less likely but do not block it; nothing in code does.
+
+| Where | Rule |
+|---|---|
+| `Superprompts/connie.md`, `role` | Connie writes, reviews and explains CONSORT prompts, and runs ones the user supplies that no other persona owns. |
+| `HandoffTool` description (every persona with the tool) | Do not hand off work your own instructions define as your job unless the user asks for it. |
+| `Superprompts/andy.md`, `$` rule | The Comprehensive Outside-In GTM Perspective is Andy's from research to final document, unless the user asks otherwise. |
+
+**Tool access does not follow a handoff.** A tool limited by `ITool.OnlyPersonas` stays behind when the work moves. `ask_answer_engine` is available to Andy and Connie, and every call is still approved by the user. Access is opened to further personas case by case, by adding them to `AnswerEngineTool.OnlyPersonas`; all personas may get it eventually, but not yet.
+
 ## Return
 
 A handoff pushes the persona being left onto a stack (`AgentSession.HandoffStack`, most recent last). **Return** pops it and hands the conversation back, on the same history. The term is always "return".

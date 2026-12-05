@@ -63,6 +63,8 @@ public sealed class HandoffTool : ToolBase
         "and do not answer it yourself; just say briefly that you are handing over. " +
         "Use it when the user asks for a persona by name, or when another persona would clearly serve the " +
         "request better than you; otherwise just answer. " +
+        "Do not hand off work your own instructions define as your job unless the user asks for it: instructions " +
+        "being written in Consort Markdown is no reason to pass them to a persona who knows that language. " +
         $"The persona argument is one of {string.Join(", ", _catalog().HandoffKeys)}, or \"{SystemPromptBuilder.ReturnTarget}\" " +
         "(who they are: " + string.Join("; ", _catalog().Personas.Where(p => p.IsHandoffTarget).Select(p => $"{p.Key}: {p.Role}")) + "). " +
         "(only after the conversation was handed to you) to give it back when your part is done or you cannot help.";
