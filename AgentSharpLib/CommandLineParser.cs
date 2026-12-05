@@ -41,9 +41,20 @@ public static class CommandLineParser
     ];
 
     /// <summary>The slash commands both apps accept, as (command, description) pairs, for their --help text.</summary>
+    /// <summary>Expands "/? &lt;query&gt;" to the prompt "ask_answer_engine &lt;query&gt;". Anything else, including a bare
+    /// "/?" (help), comes back unchanged.</summary>
+    public static string ExpandAlias(string input)
+    {
+        var text = input.Trim();
+        return text.Length > 2 && text.StartsWith("/?", StringComparison.Ordinal) && char.IsWhiteSpace(text[2])
+            ? $"ask_answer_engine {text[2..].TrimStart()}"
+            : input;
+    }
+
     public static IReadOnlyList<(string Command, string Description)> ReplCommandHelp { get; } =
     [
         ("/help", "Show commands"),
+        ("/? <query>", "Ask the answer engine: sends the prompt \"ask_answer_engine <query>\""),
         ("/exit", "Exit the agent"),
         ("/clear [persona] [prompt]", "Start a new conversation, optionally as another persona and with a first prompt"),
         ("/personas", "List the personas, including ones created with create_digital"),

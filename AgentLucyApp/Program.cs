@@ -126,7 +126,7 @@ while (running)
     var input = ReadInput();
     if (input is null)
         break; // end of input
-    input = input.Trim();
+    input = CommandLineParser.ExpandAlias(input.Trim());
     if (input.Length == 0)
         continue;
 
@@ -546,6 +546,7 @@ static void PrintHelp(string agentName)
     Console.WriteLine($"""
         Commands:
           /help, /h, /?                     Show this help
+          /? <query>                        Ask the answer engine: sends the prompt "ask_answer_engine <query>"
           /clear, /cls [persona] [prompt]   Start a new conversation with {agentName}, or with another persona (for example alchemist)
           /personas                         List the personas, including ones created with create_digital
           /handoff <persona> [prompt]       Hand this conversation, with its history, to another persona, then submit the optional prompt to it

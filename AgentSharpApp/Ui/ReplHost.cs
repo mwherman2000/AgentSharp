@@ -58,6 +58,9 @@ public class ReplHost
             if (_inputHistory.Count == 0 || _inputHistory[^1] != input)
                 _inputHistory.Add(input);
 
+            // After recording, so Up recalls what was typed.
+            input = CommandLineParser.ExpandAlias(input);
+
             // Parse and dispatch slash commands. Unlike the regular-message path
             // below, this had no exception handling at all -- an exception from
             // parsing (a bare "/" used to throw IndexOutOfRangeException, now fixed
@@ -624,6 +627,7 @@ public class ReplHost
             .AddColumn(new TableColumn("Command").Width(CommandColumnWidth))
             .AddColumn("Description")
             .AddRow("/help, /h, /?", "Show this help")
+            .AddRow("/? <query>", "Ask the answer engine: sends the prompt \"ask_answer_engine <query>\"")
             .AddRow("/compact -N | +N | N", "Drop the oldest turns making up at least N% of the estimated tokens (-N), or keep only the most recent turns making up at least N% (+N or N). Saves the session first (with a .docx transcript) and again after, automatically, as <persona>-compact-before-<time> and -after-<time>")
             .AddRow("/clear, /cls [[persona]] [[prompt]]", $"Start a new conversation; optionally switch persona ({string.Join(", ", SystemPromptBuilder.AvailableSuperPrompts)})")
             .AddRow("/personas", "List the personas, including ones created with create_digital (the alchemist's tool)")

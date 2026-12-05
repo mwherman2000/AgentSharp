@@ -100,6 +100,7 @@ dotnet run --project AgentSharpApp
 | Command | Description |
 |---|---|
 | `/help` | Show commands |
+| `/? <query>` | Ask the answer engine: sends the prompt `ask_answer_engine <query>` |
 | `/exit` | Do a `/save` (checkpoint turn, session and .docx transcript), then exit |
 | `/clear [persona]` | Start a new conversation, optionally as another persona |
 | `/personas` | List the personas with their roles; created ones are tagged `[user]` or `[project]` |

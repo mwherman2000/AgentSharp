@@ -34,6 +34,17 @@ public class CommandParserTests
         Assert.Equal(expected, result.Type);
     }
 
+    [Theory]
+    [InlineData("/? best agent frameworks", "ask_answer_engine best agent frameworks")]
+    [InlineData("  /?   spaced out  ", "ask_answer_engine spaced out")]
+    [InlineData("/?", "/?")]
+    [InlineData("/?nospace", "/?nospace")]
+    [InlineData("/help", "/help")]
+    public void ExpandAlias_ExpandsOnlyAQuestionWithAQuery(string input, string expected)
+    {
+        Assert.Equal(expected, AgentSharpLib.CommandLineParser.ExpandAlias(input));
+    }
+
     [Fact]
     public void Parse_ExtractsArgument()
     {
