@@ -4,6 +4,56 @@ namespace AgentSharp.Tests.Tools;
 
 public class WebSearchToolTests
 {
+    private sealed class Handler(int timeouts) : HttpMessageHandler
+    {
+        private int _calls, _running;
+        public int Calls => _calls;
+        public int MostAtOnce { get; private set; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            var running = Interlocked.Increment(ref _running);
+            lock (this) MostAtOnce = Math.Max(MostAtOnce, running);
+            try
+            {
+                if (Interlocked.Increment(ref _calls) <= timeouts) throw new TaskCanceledException();
+                await Task.Delay(30, ct);
+                return new HttpResponseMessage { Content = new StringContent("<html></html>") };
+            }
+            finally { Interlocked.Decrement(ref _running); }
+        }
+    }
+
+    private static WebSearchTool Tool(Handler handler) => new(new HttpClient(handler), () => TimeSpan.Zero);
+
+    private static System.Text.Json.JsonElement Query() =>
+        System.Text.Json.JsonSerializer.SerializeToElement(new { query = "widgets" });
+
+    [Theory]
+    [InlineData(1, true, 2)]
+    [InlineData(2, false, 2)]
+    public async Task ATimedOutSearch_IsRetriedOnce(int timeouts, bool succeeds, int calls)
+    {
+        var handler = new Handler(timeouts);
+
+        var result = await Tool(handler).ExecuteAsync(Query());
+
+        Assert.Equal(succeeds, !result.IsError);
+        Assert.Equal(calls, handler.Calls);
+    }
+
+    [Fact]
+    public async Task OnlyAFewSearchesRunAtOnce()
+    {
+        var handler = new Handler(0);
+        var tool = Tool(handler);
+
+        await Task.WhenAll(Enumerable.Range(0, 10).Select(_ => tool.ExecuteAsync(Query())));
+
+        Assert.Equal(10, handler.Calls);
+        Assert.True(handler.MostAtOnce <= WebSearchTool.MaxConcurrentSearches);
+    }
+
     [Fact]
     public void ResolveRealUrl_UnwrapsDuckDuckGoRedirect()
     {

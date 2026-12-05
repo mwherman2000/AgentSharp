@@ -16,7 +16,25 @@ namespace AgentSharpLib.Tools.Implementations;
 /// </summary>
 public class WebSearchTool : ToolBase
 {
-    private static readonly HttpClient Http = SafeHttpClientFactory.Create(TimeSpan.FromSeconds(15));
+    private static readonly HttpClient SharedHttp = SafeHttpClientFactory.Create(TimeSpan.FromSeconds(15));
+
+    internal const int MaxConcurrentSearches = 3;
+
+    // Static, so the limit covers every agent: parallel sub-agents searching all at once get throttled.
+    private static readonly SemaphoreSlim Searches = new(MaxConcurrentSearches);
+
+    private readonly HttpClient _http;
+    private readonly Func<TimeSpan> _retryDelay;
+
+    // Random, so agents whose searches timed out together do not retry together.
+    public WebSearchTool() : this(SharedHttp, () => TimeSpan.FromMilliseconds(Random.Shared.Next(1000, 3001))) { }
+
+    /// <summary>For tests: another transport and delay.</summary>
+    internal WebSearchTool(HttpClient http, Func<TimeSpan> retryDelay)
+    {
+        _http = http;
+        _retryDelay = retryDelay;
+    }
 
     public override string Name => "web_search";
     public override string Description =>
@@ -52,17 +70,23 @@ public class WebSearchTool : ToolBase
         string html;
         try
         {
-            using var response = await Http.GetAsync(searchUrl, ct);
-            response.EnsureSuccessStatusCode();
-            html = await response.Content.ReadAsStringAsync(ct);
+            try
+            {
+                html = await FetchAsync(searchUrl, ct);
+            }
+            catch (TaskCanceledException) when (!ct.IsCancellationRequested)
+            {
+                await Task.Delay(_retryDelay(), ct); // outside the limit, so others can search meanwhile
+                html = await FetchAsync(searchUrl, ct);
+            }
         }
         catch (HttpRequestException ex)
         {
             return ToolResult.Error($"HTTP error: {ex.Message}");
         }
-        catch (TaskCanceledException)
+        catch (TaskCanceledException) when (!ct.IsCancellationRequested)
         {
-            return ToolResult.Error("Request timed out (15s).");
+            return ToolResult.Error("Request timed out (15s), twice.");
         }
 
         var results = await ParseResultsAsync(html, ct);
@@ -85,6 +109,22 @@ public class WebSearchTool : ToolBase
         }
 
         return ToolResult.Success(string.Join('\n', lines).TrimEnd());
+    }
+
+    // Waiting for a turn does not count against the request's 15s timeout.
+    private async Task<string> FetchAsync(string url, CancellationToken ct)
+    {
+        await Searches.WaitAsync(ct);
+        try
+        {
+            using var response = await _http.GetAsync(url, ct);
+            response.EnsureSuccessStatusCode();
+            return await response.Content.ReadAsStringAsync(ct);
+        }
+        finally
+        {
+            Searches.Release();
+        }
     }
 
     internal static async Task<List<(string Title, string Url, string Snippet)>> ParseResultsAsync(
