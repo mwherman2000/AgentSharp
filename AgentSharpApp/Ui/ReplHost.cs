@@ -369,7 +369,7 @@ public class ReplHost
                     break;
                 }
                 AnsiConsole.MarkupLine(compacted.TurnsDropped == 0
-                    ? "[yellow]Nothing to drop.[/]"
+                    ? $"[yellow]{Markup.Escape(compacted.DescribeNothingDropped())}[/]"
                     : $"[yellow]Compacted:[/] dropped the {compacted.TurnsDropped} oldest turns, kept {compacted.TurnsKept}; {(compacted.Calibrated ? "calibrated" : "estimated")} tokens {compacted.TokensBefore:N0} -> {compacted.TokensAfter:N0}. The next request re-writes the prompt cache (~{compacted.TokensAfter:N0} tokens at the cache-write price), so compact less often rather than more. The dropped turns are in the session saved before the compact.");
                 if (outcome.After is { } savedAfter)
                     AnsiConsole.MarkupLine(savedAfter.Error is null ? $"[green]{Markup.Escape(savedAfter.Describe())}[/]" : $"[yellow]{Markup.Escape(savedAfter.Describe())}[/]");

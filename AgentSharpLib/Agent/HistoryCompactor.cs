@@ -3,7 +3,20 @@ using AgentSharpLib.Llm;
 namespace AgentSharpLib.Agent;
 
 /// <summary>What a /compact did: turns dropped and kept, and the estimated tokens before and after.</summary>
-public sealed record CompactResult(int TurnsDropped, int TurnsKept, long TokensBefore, long TokensAfter, bool Calibrated = false);
+public sealed record CompactResult(int TurnsDropped, int TurnsKept, long TokensBefore, long TokensAfter, bool Calibrated = false)
+{
+    /// <summary>When nothing was dropped: the oldest turn's share of the conversation's estimated tokens, in percent.</summary>
+    public int OldestTurnPercent { get; init; }
+
+    /// <summary>What to tell the user when nothing was dropped: why, and what would drop something.</summary>
+    public string DescribeNothingDropped() => TurnsKept switch
+    {
+        0 => "Nothing to drop: the conversation is empty.",
+        1 => "Nothing to drop: there is only one turn, and the newest turn is always kept.",
+        _ => $"Nothing to drop: the oldest turn is about {OldestTurnPercent}% of the conversation, and the newer turns " +
+             "alone are less than you asked to keep. /compact -1 drops just that oldest turn.",
+    };
+}
 
 /// <summary>
 /// Shrinks a conversation by dropping its oldest turns. A turn is a typed or checkpoint prompt
@@ -78,7 +91,11 @@ public static class HistoryCompactor
         // both are the message estimate.
         var tokensBefore = calibrated ? history.ContextTokens().Tokens : (long)total;
         var tokensAfter = calibrated ? Math.Max(0, tokensBefore - (long)((total - after) * factor)) : (long)after;
-        if (dropped == 0) return new CompactResult(0, starts.Count, tokensBefore, tokensBefore, calibrated);
+        if (dropped == 0)
+            return new CompactResult(0, starts.Count, tokensBefore, tokensBefore, calibrated)
+            {
+                OldestTurnPercent = total > 0 ? (int)Math.Round(sizes[0] * 100 / total) : 0,
+            };
 
         var firstDroppedPrompt = history.PromptOffset + 1;
         history.DropFirst(starts[dropped]);

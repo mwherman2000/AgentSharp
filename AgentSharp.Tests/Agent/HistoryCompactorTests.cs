@@ -302,6 +302,20 @@ public class HistoryCompactorTests
     }
 
     [Fact]
+    public void NothingDropped_SaysWhy_AndMinusOneDropsTheLargeOldestTurn()
+    {
+        var h = new ConversationHistory();
+        h.AddUserMessage(new string('a', 800));
+        h.AddUserMessage(new string('b', 200));
+
+        var kept = HistoryCompactor.Compact(h, 50, dropOldest: false);
+
+        Assert.Equal(0, kept.TurnsDropped);
+        Assert.Contains("oldest turn is about 80%", kept.DescribeNothingDropped());
+        Assert.Equal(1, HistoryCompactor.Compact(h, 1, dropOldest: true).TurnsDropped);
+    }
+
+    [Fact]
     public void EmptyHistory_IsANoOp()
     {
         var result = HistoryCompactor.Compact(new ConversationHistory(), 50, dropOldest: true);
