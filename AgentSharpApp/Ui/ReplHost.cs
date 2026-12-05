@@ -101,8 +101,20 @@ public class ReplHost
         var bar = new ToolInputStatusLine(Console.Write, () => Console.WindowWidth, () => Console.CursorLeft == 0);
         if (!Console.IsOutputRedirected) bar.StartTimed("Checking web search", WebSearchTool.CheckTimeout);
         string? problem;
-        try { problem = await WebSearchTool.CheckSearchAsync(ct); }
-        finally { bar.Stop(); }
+        using var skip = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        _turnCts = skip; // so Ctrl+C skips the check instead of closing the app
+        try { problem = await WebSearchTool.CheckSearchAsync(skip.Token); }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            bar.Stop();
+            AnsiConsole.MarkupLine("[dim]Web search check skipped.[/]");
+            return;
+        }
+        finally
+        {
+            _turnCts = null;
+            bar.Stop();
+        }
         if (problem is not null)
             AnsiConsole.MarkupLine($"[yellow]Web search is unavailable: DuckDuckGo (https://html.duckduckgo.com) check failed ({Markup.Escape(problem)}).[/]");
     }

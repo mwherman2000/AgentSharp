@@ -317,8 +317,20 @@ async Task CheckWebSearchAsync()
     var bar = new ToolInputStatusLine(Console.Write, () => Console.WindowWidth, () => Console.CursorLeft == 0);
     if (!Console.IsOutputRedirected) bar.StartTimed("Checking web search", WebSearchTool.CheckTimeout);
     string? problem;
-    try { problem = await WebSearchTool.CheckSearchAsync(); }
-    finally { bar.Stop(); }
+    using var skip = new CancellationTokenSource();
+    turnCts = skip; // so Ctrl+C skips the check instead of closing the app
+    try { problem = await WebSearchTool.CheckSearchAsync(skip.Token); }
+    catch (OperationCanceledException)
+    {
+        bar.Stop();
+        Console.WriteLine("Web search check skipped.");
+        return;
+    }
+    finally
+    {
+        turnCts = null;
+        bar.Stop();
+    }
     if (problem is null)
         return;
     Console.ForegroundColor = ConsoleColor.Yellow;

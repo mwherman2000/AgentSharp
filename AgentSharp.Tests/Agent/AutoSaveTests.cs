@@ -189,16 +189,17 @@ public class AutoSaveTests : IDisposable
     }
 
     [Fact]
-    public async Task Compact_WithNothingToDrop_SavesOnlyBefore()
+    public async Task Compact_WithNothingToDrop_SavesNothing()
     {
         var session = await BuildAsync(new FakeStreamingLlmClient());
 
         var outcome = session.Compact(50, dropOldest: true);
 
         Assert.Equal(0, outcome.Result!.TurnsDropped);
-        Assert.NotNull(outcome.Before);
+        Assert.Null(outcome.Before);
         Assert.Null(outcome.After);
-        Assert.Empty(SessionFiles("ray-compact-after-*.json"));
+        Assert.Empty(SessionFiles("ray-compact-*.json"));
+        Assert.Empty(Transcripts("ray-compact-*.docx"));
     }
 
     [Fact]

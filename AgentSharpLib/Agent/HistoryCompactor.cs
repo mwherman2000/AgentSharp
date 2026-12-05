@@ -49,6 +49,13 @@ public static class HistoryCompactor
     /// kept turns are the most recent ones making up at least that share. Either way the most recent turn is kept.
     /// </summary>
     public static CompactResult Compact(ConversationHistory history, int percent, bool dropOldest)
+        => Run(history, percent, dropOldest, apply: true);
+
+    /// <summary>What <see cref="Compact"/> would do, leaving <paramref name="history"/> as it is.</summary>
+    public static CompactResult Preview(ConversationHistory history, int percent, bool dropOldest)
+        => Run(history, percent, dropOldest, apply: false);
+
+    private static CompactResult Run(ConversationHistory history, int percent, bool dropOldest, bool apply)
     {
         var starts = TurnStarts(history.Messages);
         if (starts.Count == 0) return new CompactResult(0, 0, 0, 0);
@@ -96,6 +103,8 @@ public static class HistoryCompactor
             {
                 OldestTurnPercent = total > 0 ? (int)Math.Round(sizes[0] * 100 / total) : 0,
             };
+
+        if (!apply) return new CompactResult(dropped, starts.Count - dropped, tokensBefore, tokensAfter, calibrated);
 
         var firstDroppedPrompt = history.PromptOffset + 1;
         history.DropFirst(starts[dropped]);

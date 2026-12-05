@@ -313,17 +313,21 @@ public sealed class AgentSession
     /// /compact with the safety net: the conversation is saved, with a transcript, before anything is
     /// dropped ("{persona}-compact-before-..."), and saved again, without a transcript, after it
     /// ("{persona}-compact-after-..."), so the dropped turns are never lost. If the first save fails nothing is
-    /// dropped. If nothing needed dropping the second save is skipped, as nothing changed. See
+    /// dropped. If there is nothing to drop, that is found out first and nothing is saved. See
     /// <see cref="HistoryCompactor.Compact"/> for the arguments.
     /// </summary>
     public CompactOutcome Compact(int percent, bool dropOldest)
     {
+        var preview = HistoryCompactor.Preview(History, percent, dropOldest);
+        if (preview.TurnsDropped == 0)
+            return new CompactOutcome(preview, null, null);
+
         var before = AutoSave("compact-before", withTranscript: true);
         if (before is { Saved: false })
             return new CompactOutcome(null, before, null);
 
         var result = HistoryCompactor.Compact(History, percent, dropOldest);
-        var after = result.TurnsDropped == 0 ? null : AutoSave("compact-after", withTranscript: false);
+        var after = AutoSave("compact-after", withTranscript: false);
         return new CompactOutcome(result, before, after);
     }
 
