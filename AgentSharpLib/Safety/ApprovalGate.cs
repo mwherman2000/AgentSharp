@@ -54,6 +54,9 @@ public class ApprovalGate
     // command from the other.
     private readonly SemaphoreSlim _promptLock = new(1, 1);
 
+    /// <summary>Parallel sub-agents write through this; it holds their output while the user is being asked.</summary>
+    internal OutputHold Hold { get; } = new();
+
     /// <param name="prompt">Asks a human about Destructive tool calls. Null means no
     /// one can answer, so every Destructive call is denied.</param>
     /// <param name="output">Where auto-approval/denial notices go.</param>
@@ -97,7 +100,7 @@ public class ApprovalGate
         // Write tools: auto-approve but log
         if (tool.RiskLevel == ToolRiskLevel.Write)
         {
-            _output.ToolAutoApproved(tool.Name);
+            Hold.Write(() => _output.ToolAutoApproved(tool.Name));
             return true;
         }
 
@@ -157,6 +160,7 @@ public class ApprovalGate
             if (!askEveryTime && _alwaysAllowed.ContainsKey(tool.Name))
                 return true;
 
+            Hold.Begin();
             var answer = await _prompt.PromptAsync(
                 new ApprovalRequest(tool.Name, tool.RiskLevel, inputSummary, dangerReason,
                     OfferAlways: fileGrantKey is not null || (!askEveryTime && !AlwaysAsk.Contains(tool.Name)),
@@ -176,6 +180,7 @@ public class ApprovalGate
         }
         finally
         {
+            Hold.End();
             _promptLock.Release();
         }
     }

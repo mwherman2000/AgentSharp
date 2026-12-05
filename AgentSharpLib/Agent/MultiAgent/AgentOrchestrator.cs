@@ -42,7 +42,7 @@ public class AgentOrchestrator
     /// "research N sources in parallel" style request) risks a burst of simultaneous
     /// LLM/HTTP calls large enough to trip provider rate limits, with no throttle at
     /// all on the resulting cost.</summary>
-    public const int DefaultMaxConcurrentSubAgents = 5;
+    public const int DefaultMaxConcurrentSubAgents = 10;
 
     public IReadOnlyCollection<SubAgent> ActiveAgents => _agents.Values.ToList();
 
@@ -74,11 +74,13 @@ public class AgentOrchestrator
     /// Spawn a single sub-agent to work on a task.
     /// Returns immediately with the sub-agent reference.
     /// </summary>
-    public SubAgent Spawn(string name, string task)
+    public SubAgent Spawn(string name, string task) => Spawn(name, task, _output);
+
+    private SubAgent Spawn(string name, string task, IAgentOutput output)
     {
         // A sub-agent works for the persona that delegated, so it gets only the tools that persona may use.
         var tools = _toolScope is null ? _tools : _tools.Filtered(_toolScope.Permits);
-        var agent = new SubAgent(name, task, _llm, tools, _approval, _systemPrompt, _maxTokens, _maxIterations, _output, _sessionUsage);
+        var agent = new SubAgent(name, task, _llm, tools, _approval, _systemPrompt, _maxTokens, _maxIterations, output, _sessionUsage);
         _agents[agent.Id] = agent;
         return agent;
     }
@@ -122,7 +124,13 @@ public class AgentOrchestrator
 
         _output.SubAgentBatchStarted(taskList.Count, _maxConcurrentSubAgents);
 
-        var agents = taskList.Select(t => (agent: Spawn(t.name, t.task), t.task)).ToList();
+        // Each agent writes through its own line buffer, so their streamed text cannot interleave mid-line.
+        var hold = _approval.Hold;
+        var agents = taskList.Select(t =>
+        {
+            var output = new LabeledLineOutput(_output, t.name, hold);
+            return (agent: Spawn(t.name, t.task, output), t.task, output);
+        }).ToList();
 
         // Throttled, not fully concurrent: each sub-agent is a full AgentLoop capable
         // of its own maxIterations round-trips, so letting an unbounded Task.WhenAll
@@ -135,13 +143,15 @@ public class AgentOrchestrator
             await throttle.WaitAsync(ct);
             try
             {
-                _output.SubAgentStarted(a.agent.Name, a.task, inBatch: true);
+                hold.Write(() => _output.SubAgentStarted(a.agent.Name, a.task, inBatch: true));
                 var result = await a.agent.RunAsync(a.task, ct);
-                _output.SubAgentFinished(a.agent.Name, a.agent.Status, inBatch: true);
+                a.output.Flush();
+                hold.Write(() => _output.SubAgentFinished(a.agent.Name, a.agent.Status, inBatch: true));
                 return new SubAgentResult(a.agent.Name, a.agent.Id, result, a.agent.Status);
             }
             finally
             {
+                a.output.Flush(); // an interrupted agent's last words
                 throttle.Release();
             }
         }).ToList();
