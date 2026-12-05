@@ -35,6 +35,10 @@ internal class Program
             return;
         }
 
+        // Only for an interactive session; a one-shot --prompt run leaves the window alone.
+        if (commandLine.Prompt is null)
+            ConsoleWindow.Maximize();
+
         try
         {
             var __sw = System.Diagnostics.Stopwatch.StartNew();

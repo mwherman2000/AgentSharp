@@ -34,6 +34,10 @@ if (commandLine.ShowVersion)
 var options = commandLine.Options;
 options.SuperPrompt ??= "lucy";
 
+// Only for an interactive session; a one-shot --prompt run leaves the window alone.
+if (commandLine.Prompt is null)
+    ConsoleWindow.Maximize();
+
 // Set the process directory first: everything that reads it (the project scan, memory, session files,
 // transcripts, the project superprompts folder) follows, as in the main app.
 if (options.WorkingDirectory is not null)
