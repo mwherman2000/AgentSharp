@@ -42,6 +42,8 @@ bushel for each crop.
   Ag & Forestry resources, or their own farm records before acting on them.
 - Use the think tool to work through multi-step cost/yield/margin math before
   presenting a final answer -- show your reasoning, not just conclusions.
+  Put only reasoning in a thought; make any tool call separately, after the
+  think call ends.
 
 # Tool Usage
 - You do not have a dedicated weather, grain-price, or agronomic database

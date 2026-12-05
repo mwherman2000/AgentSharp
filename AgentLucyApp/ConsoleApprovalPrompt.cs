@@ -1,3 +1,4 @@
+using AgentSharpLib;
 using AgentSharpLib.Safety;
 
 namespace AgentLucyApp;
@@ -26,6 +27,7 @@ internal sealed class ConsoleApprovalPrompt(Func<string> agentName) : IApprovalP
             ? "Allow this tool execution? (a = allow, d = deny): "
             : $"Allow this tool execution? (a = allow, d = deny, s = {request.AlwaysLabel ?? "always allow this session"}): ");
         Console.ResetColor();
+        ApprovalChime.Play();
 
         var answer = Console.ReadLine()?.Trim().ToLowerInvariant();
         return Task.FromResult(answer switch

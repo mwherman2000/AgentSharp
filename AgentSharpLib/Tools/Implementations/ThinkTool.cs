@@ -17,7 +17,9 @@ public class ThinkTool : ToolBase
     public override string Description =>
         "Use this tool to think through a problem step-by-step before taking action. " +
         "Write out your reasoning, analysis, and plan. This helps you make better decisions " +
-        "about which tools to use and in what order. The thought is recorded but no action is taken.";
+        "about which tools to use and in what order. The thought is recorded but no action is taken. " +
+        "Write reasoning only: to use another tool, end this call and make that call separately. " +
+        "Never write a tool call inside a thought; it will not run.";
     public override ToolRiskLevel RiskLevel => ToolRiskLevel.ReadOnly;
 
     protected override JsonElement BuildInputSchema() => SchemaFrom(new

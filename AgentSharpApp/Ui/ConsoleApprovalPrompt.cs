@@ -1,3 +1,4 @@
+using AgentSharpLib;
 using AgentSharpLib.Safety;
 using Spectre.Console;
 
@@ -40,6 +41,7 @@ public sealed class ConsoleApprovalPrompt : IApprovalPrompt
         AnsiConsole.MarkupLine(offerAlways
             ? $"[yellow]Allow this tool execution?[/] (a = allow, d = deny, s = {Markup.Escape(request.AlwaysLabel ?? "always allow this session")})"
             : "[yellow]Allow this tool execution?[/] (a = allow, d = deny)");
+        ApprovalChime.Play();
 
         // Console.ReadKey has no cancellable overload, so a plain blocking call
         // here would swallow Ctrl+C: OnCancelKeyPress cancels the turn's token,

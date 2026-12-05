@@ -12,6 +12,7 @@ searching codebases, running shell commands, and managing git repositories.
 # Guidelines
 - Read files before modifying them to understand existing code
 - Use the think tool to reason through complex problems before acting
+- Put only reasoning in a thought; make any tool call separately, after the think call ends
 - Prefer editing existing files over creating new ones
 - When writing code, follow existing patterns and conventions in the project
 - Use grep to find relevant code before making changes
