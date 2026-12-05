@@ -4,6 +4,7 @@ using AgentSharpLib.Agent;
 using AgentSharpLib.Context;
 using AgentSharpLib.Llm;
 using AgentSharpLib.Memory;
+using AgentSharpLib.Output;
 using AgentSharpLib.Telemetry;
 using AgentSharpLib.Tools.Implementations;
 using AgentSharpLib.Transcripts;
@@ -311,7 +312,14 @@ return 0;
 // Warns before the first prompt of a conversation if web_search cannot work; silent otherwise.
 async Task CheckWebSearchAsync()
 {
-    if (lucy.Tools.Get("web_search") is null || await WebSearchTool.CheckSearchAsync() is not { } problem)
+    if (lucy.Tools.Get("web_search") is null)
+        return;
+    var bar = new ToolInputStatusLine(Console.Write, () => Console.WindowWidth, () => Console.CursorLeft == 0);
+    if (!Console.IsOutputRedirected) bar.StartTimed("Checking web search", WebSearchTool.CheckTimeout);
+    string? problem;
+    try { problem = await WebSearchTool.CheckSearchAsync(); }
+    finally { bar.Stop(); }
+    if (problem is null)
         return;
     Console.ForegroundColor = ConsoleColor.Yellow;
     Console.WriteLine($"Web search is unavailable: DuckDuckGo (https://html.duckduckgo.com) check failed ({problem}).");

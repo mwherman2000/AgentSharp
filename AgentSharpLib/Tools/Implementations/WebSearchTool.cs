@@ -41,7 +41,10 @@ public class WebSearchTool : ToolBase
     /// because a page that loads does not show that queries execute. Null if results came back; otherwise what went wrong.
     /// </summary>
     public static Task<string?> CheckSearchAsync(CancellationToken ct = default) =>
-        CheckSearchAsync(SharedHttp, TimeSpan.FromSeconds(15), ct);
+        CheckSearchAsync(SharedHttp, CheckTimeout, ct);
+
+    /// <summary>How long <see cref="CheckSearchAsync(CancellationToken)"/> waits before giving up.</summary>
+    public static TimeSpan CheckTimeout { get; } = TimeSpan.FromSeconds(15);
 
     internal static async Task<string?> CheckSearchAsync(HttpClient http, TimeSpan timeout, CancellationToken ct)
     {

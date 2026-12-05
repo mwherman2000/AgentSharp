@@ -120,4 +120,11 @@ public class ToolInputStatusTests
 
         Assert.Empty(written);
     }
+
+    [Theory]
+    [InlineData(0, "  Check [------------------------------] 0s of 15s")]
+    [InlineData(5, "  Check [##########--------------------] 5s of 15s")]
+    [InlineData(20, "  Check [##############################] 20s of 15s")]
+    public void TheTimeBar_FillsUpToTheLimit(int seconds, string expected) => Assert.Equal(expected,
+        AgentSharpLib.Output.ToolInputStatusLine.FormatTimed("Check", TimeSpan.FromSeconds(seconds), TimeSpan.FromSeconds(15)));
 }

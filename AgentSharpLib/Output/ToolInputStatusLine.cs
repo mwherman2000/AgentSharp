@@ -40,6 +40,9 @@ public sealed class ToolInputStatusLine
     /// <summary>Shows the line for a request the model has not started answering.</summary>
     public void StartWaiting() => Begin(FormatWaiting);
 
+    /// <summary>Shows a time bar for a wait that gives up after <paramref name="limit"/>.</summary>
+    public void StartTimed(string label, TimeSpan limit) => Begin(elapsed => FormatTimed(label, elapsed, limit));
+
     private void Begin(Func<TimeSpan, string> format)
     {
         lock (_lock)
@@ -75,6 +78,13 @@ public sealed class ToolInputStatusLine
             $"  Preparing {toolName}... {characters:N0} characters received, {Time(elapsed)}");
 
     internal static string FormatWaiting(TimeSpan elapsed) => $"  Waiting for model... {Time(elapsed)}";
+
+    internal static string FormatTimed(string label, TimeSpan elapsed, TimeSpan limit)
+    {
+        const int width = 30;
+        var filled = (int)Math.Clamp(elapsed / limit * width, 0, width);
+        return $"  {label} [{new string('#', filled)}{new string('-', width - filled)}] {Time(elapsed)} of {Time(limit)}";
+    }
 
     private static string Time(TimeSpan elapsed) =>
         elapsed.TotalMinutes >= 1 ? $"{(int)elapsed.TotalMinutes}m {elapsed.Seconds:00}s" : $"{elapsed.Seconds}s";

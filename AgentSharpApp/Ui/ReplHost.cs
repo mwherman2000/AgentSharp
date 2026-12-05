@@ -3,6 +3,7 @@ using AgentSharpLib.Agent;
 using AgentSharpLib.Context;
 using AgentSharpLib.Llm;
 using AgentSharpLib.Memory;
+using AgentSharpLib.Output;
 using AgentSharpLib.Telemetry;
 using AgentSharpLib.Transcripts;
 using AgentSharpLib.Tools.Implementations;
@@ -97,7 +98,12 @@ public class ReplHost
     private async Task CheckWebSearchAsync(CancellationToken ct)
     {
         if (_session.Tools.Get("web_search") is null) return;
-        if (await WebSearchTool.CheckSearchAsync(ct) is { } problem)
+        var bar = new ToolInputStatusLine(Console.Write, () => Console.WindowWidth, () => Console.CursorLeft == 0);
+        if (!Console.IsOutputRedirected) bar.StartTimed("Checking web search", WebSearchTool.CheckTimeout);
+        string? problem;
+        try { problem = await WebSearchTool.CheckSearchAsync(ct); }
+        finally { bar.Stop(); }
+        if (problem is not null)
             AnsiConsole.MarkupLine($"[yellow]Web search is unavailable: DuckDuckGo (https://html.duckduckgo.com) check failed ({Markup.Escape(problem)}).[/]");
     }
 
