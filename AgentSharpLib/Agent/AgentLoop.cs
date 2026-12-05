@@ -390,6 +390,7 @@ public class AgentLoop
         _turnNumber++;
         _turnToolExecutions = 0;
         ResetStallTracking();
+        _unreadFailures = [];
         using var turnActivity = AgentTelemetry.Source.StartActivity("agent.turn");
         turnActivity?.SetTag("turn.number", _turnNumber);
         turnActivity?.SetTag("turn.mode", "streaming");
@@ -588,17 +589,7 @@ public class AgentLoop
             {
                 // Non-retryable auth/client errors — don't loop, just report
                 llmActivity?.SetStatus(ActivityStatusCode.Error, ex.Message);
-                _output.Error(ex.Message);
-                _output.Info(AuthOrConfigHint(ex.Message));
-                RecordTooLongPrompt(ex.Message);
-                if (ex.Message.Contains("prompt is too long", StringComparison.OrdinalIgnoreCase))
-                {
-                    var breakdown = DescribeRequestBreakdown();
-                    _output.Info(breakdown);
-                    _history.AddAssistantError($"Error: {ex.Message}" + "\n" + AuthOrConfigHint(ex.Message) + "\n" + breakdown);
-                    break;
-                }
-                _history.AddAssistantError($"Error: {ex.Message}\n{AuthOrConfigHint(ex.Message)}");
+                ReportRejectedRequest(ex);
                 break;
             }
             catch (Exception ex)
@@ -679,6 +670,7 @@ public class AgentLoop
             }
 
             // --- DECIDE: Append assistant message to history ---
+            _unreadFailures = [];
             _history.AddAssistantMessage(contentBlocks);
 
             // If no tool calls, we're done. Every tool_use block requires a matching
@@ -712,6 +704,7 @@ public class AgentLoop
 
             // --- OBSERVE: Feed results back to the LLM ---
             _history.AddToolResults(toolResults);
+            _unreadFailures = FailedCalls(toolUses, toolResults);
 
             if (ShouldBreakForRepeatedToolCalls(toolUses, turnActivity))
                 break;
@@ -745,6 +738,7 @@ public class AgentLoop
         _turnNumber++;
         _turnToolExecutions = 0;
         ResetStallTracking();
+        _unreadFailures = [];
         using var turnActivity = AgentTelemetry.Source.StartActivity("agent.turn");
         turnActivity?.SetTag("turn.number", _turnNumber);
         turnActivity?.SetTag("turn.mode", "non-streaming");
@@ -800,17 +794,7 @@ public class AgentLoop
             {
                 // Non-retryable auth/client errors — don't loop, just report
                 llmActivity?.SetStatus(ActivityStatusCode.Error, ex.Message);
-                _output.Error(ex.Message);
-                _output.Info(AuthOrConfigHint(ex.Message));
-                RecordTooLongPrompt(ex.Message);
-                if (ex.Message.Contains("prompt is too long", StringComparison.OrdinalIgnoreCase))
-                {
-                    var breakdown = DescribeRequestBreakdown();
-                    _output.Info(breakdown);
-                    _history.AddAssistantError($"Error: {ex.Message}" + "\n" + AuthOrConfigHint(ex.Message) + "\n" + breakdown);
-                    break;
-                }
-                _history.AddAssistantError($"Error: {ex.Message}\n{AuthOrConfigHint(ex.Message)}");
+                ReportRejectedRequest(ex);
                 break;
             }
             catch (Exception ex)
@@ -893,6 +877,7 @@ public class AgentLoop
             }
 
             // --- DECIDE: Append assistant message to history ---
+            _unreadFailures = [];
             _history.AddAssistantMessage(response.Message);
 
             var toolUses = response.Message.GetToolUses().ToList();
@@ -916,6 +901,7 @@ public class AgentLoop
 
             // --- OBSERVE: Feed results back to the LLM ---
             _history.AddToolResults(toolResults);
+            _unreadFailures = FailedCalls(toolUses, toolResults);
 
             if (ShouldBreakForRepeatedToolCalls(toolUses, turnActivity))
                 break;
@@ -1167,6 +1153,68 @@ public class AgentLoop
         return true;
     }
 
+    private const string DeniedMessage = "User denied this tool execution.";
+
+    // Failed tool calls whose results the model has not answered yet: if the next request is rejected, only the
+    // user knows to ask for them again.
+    private List<string> _unreadFailures = [];
+
+    private static List<string> FailedCalls(IReadOnlyList<ToolUseBlock> calls, IEnumerable<ToolResultBlock> results)
+    {
+        var failed = results.Where(r => r.IsError && r.Content != DeniedMessage).Select(r => r.ToolUseId).ToHashSet();
+        return calls.Where(c => failed.Contains(c.Id)).Select(c =>
+        {
+            var summary = SummarizeInput(c.Name, c.Input).ReplaceLineEndings(" ");
+            return $"{c.Name} failed and has not been run again: {(summary.Length > 120 ? summary[..120] + "..." : summary)}";
+        }).ToList();
+    }
+
+    /// <summary>
+    /// Reports a request the provider rejected outright (400, 401, 403), which ends the turn. When the user can fix
+    /// the cause, it says what failed and how to carry on; the history keeps the provider's full error.
+    /// </summary>
+    private void ReportRejectedRequest(HttpRequestException ex)
+    {
+        RecordTooLongPrompt(ex.Message);
+
+        string headline, next;
+        if (IsInsufficientCreditError(ex.Message))
+        {
+            headline = "Turn stopped: your account is out of API credit.";
+            var billing = _llm.ProviderName == "Anthropic"
+                ? "console.anthropic.com -> Plans & Billing"
+                : "your provider's billing page";
+            next = $"Your work so far is kept. Add credit ({billing}), then type: resume";
+        }
+        else if (ex.StatusCode is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden)
+        {
+            headline = $"Turn stopped: the provider refused your API key or its access (HTTP {(int)ex.StatusCode}).";
+            // The key is read at startup, so a changed one needs a restart.
+            next = "Your work so far is kept. If you change the key: /save, restart, /load, then type: resume\n" +
+                   "If you fix access on the provider's side, just type: resume";
+        }
+        else
+        {
+            // Resuming would send the same rejected request again, so don't suggest it.
+            var hint = AuthOrConfigHint(ex.Message);
+            _output.Error(ex.Message);
+            _output.Info(hint);
+            if (ex.Message.Contains("prompt is too long", StringComparison.OrdinalIgnoreCase))
+            {
+                var breakdown = DescribeRequestBreakdown();
+                _output.Info(breakdown);
+                hint += "\n" + breakdown;
+            }
+            _history.AddAssistantError($"Error: {ex.Message}\n{hint}");
+            return;
+        }
+
+        var advice = string.Join("\n", _unreadFailures.Append(next));
+        _output.Error(headline);
+        _output.Info(advice);
+        _history.AddAssistantError($"Error: {ex.Message}\n{headline}\n{advice}");
+    }
+
     /// <summary>
     /// Anthropic and OpenAI both report a too-long conversation as a plain 400 --
     /// the same status this catch already treats as "non-retryable client error" --
@@ -1218,9 +1266,8 @@ public class AgentLoop
 
     /// <summary>
     /// Follow-up hint for a non-retryable 4xx from the LLM: a context-length overflow
-    /// or an out-of-credit account each get specific recovery guidance instead of the
-    /// generic "check your API key" hint, which is actively wrong for both -- neither
-    /// is an API key or config problem. (There's no compaction for the context-length
+    /// gets specific recovery guidance instead of the
+    /// generic "check your API key" hint, which is actively wrong for it. (There's no compaction for the context-length
     /// case -- ConversationHistory is a flat append-only list, so /clear or a fresh
     /// session are the only ways out.)
     /// </summary>
@@ -1231,12 +1278,6 @@ public class AgentLoop
             return "This conversation has grown too large for the model's context window -- " +
                 "not an API key or config problem. Use /clear to start fresh (this discards history), or continue " +
                 "the remaining work in a new session.";
-        }
-        if (IsInsufficientCreditError(exceptionMessage))
-        {
-            return "Your account has run out of credit/quota -- not an API key or config " +
-                "problem. Add credits or check your plan at your provider's billing page (e.g. " +
-                "console.anthropic.com -> Plans & Billing for Anthropic), then retry.";
         }
         return "Check your API key and provider configuration.";
     }
@@ -1349,8 +1390,8 @@ public class AgentLoop
                 var approved = await _approval.CheckApprovalAsync(tool, inputSummary, toolUse.Input, ct);
                 if (!approved)
                 {
-                    var deniedResult = ToolResult.Error("User denied this tool execution.");
-                    toolActivity?.SetStatus(ActivityStatusCode.Error, "User denied this tool execution.");
+                    var deniedResult = ToolResult.Error(DeniedMessage);
+                    toolActivity?.SetStatus(ActivityStatusCode.Error, DeniedMessage);
                     toolResults.Add(new ToolResultBlock
                     {
                         ToolUseId = toolUse.Id,
