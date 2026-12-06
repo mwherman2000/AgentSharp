@@ -397,21 +397,39 @@ public class ReplHost
             case CommandType.Load:
                 if (command.Argument is null)
                 {
-                    AnsiConsole.MarkupLine("[yellow]Usage: /load <session-id>[/]");
+                    AnsiConsole.MarkupLine("[yellow]Usage: /load <session-id> | /load <n> (n-th most recent, 1 or more)[/]");
                     break;
                 }
-                var history = await _sessions.LoadAsync(command.Argument);
+                var loadId = command.Argument.Trim();
+                // An integer is the n-th most recent saved session (1 = newest); 0 or negative is an error.
+                if (int.TryParse(loadId, System.Globalization.NumberStyles.AllowLeadingSign,
+                        System.Globalization.CultureInfo.InvariantCulture, out var nth))
+                {
+                    if (nth < 1)
+                    {
+                        AnsiConsole.MarkupLine("[red]/load <n>: n must be 1 or more (1 is the most recent session).[/]");
+                        break;
+                    }
+                    var recent = _sessions.ListSessions();
+                    if (nth > recent.Count)
+                    {
+                        AnsiConsole.MarkupLine($"[red]/load {nth}:[/] only {recent.Count} saved session(s).");
+                        break;
+                    }
+                    loadId = recent[nth - 1].Id;
+                }
+                var history = await _sessions.LoadAsync(loadId);
                 if (history is null)
                 {
-                    AnsiConsole.MarkupLine($"[red]Session not found:[/] {command.Argument}");
+                    AnsiConsole.MarkupLine($"[red]Session not found:[/] {Markup.Escape(loadId)}");
                     break;
                 }
                 // Like /clear <persona>: the persona in effect when the session was saved takes over (and the
                 // handoff stack, if it was handed over). Sessions saved before the persona was recorded keep the current one.
-                _session.Restore(history, await _sessions.LoadHandoffAsync(command.Argument));
+                _session.Restore(history, await _sessions.LoadHandoffAsync(loadId));
                 AnsiConsole.MarkupLine($"[green]Superprompt switched to:[/] {Markup.Escape(SystemPromptBuilder.ResolveAgentName(_session.SuperPrompt))}");
                 await _session.Loop.RefreshTokenCountAsync(ct); // the provider's own count, when it will say
-                AnsiConsole.MarkupLine($"[green]Session loaded:[/] {command.Argument} ({history.Count} messages, {history.QuestionCount} questions, {_session.Loop.DescribeTokenCount()})");
+                AnsiConsole.MarkupLine($"[green]Session loaded:[/] {Markup.Escape(loadId)} ({history.Count} messages, {history.QuestionCount} questions, {_session.Loop.DescribeTokenCount()})");
                 if (_session.HandoffStack.Count > 0)
                     AnsiConsole.MarkupLine($"[bold]Handoff stack:[/] {Markup.Escape(_session.DescribeHandoffStack())}");
                 // A normal turn, so the marker and the agent's reply become part of the conversation.
@@ -634,7 +652,7 @@ public class ReplHost
             .AddRow("/handoff <persona> [[prompt]]", "Hand the conversation, with its history, to another persona, then submit the optional prompt to it; shows the handoff stack")
             .AddRow("/return [[reason]]", "Hand the conversation back to the persona that handed it over (the same history continues); shows the handoff stack. The stack is saved with /save and restored by /load")
             .AddRow("/save [[id]] [[--tools]] [[--no-thinking]]", "Send a \"Checkpoint (/save)\" prompt, wait for the reply, then save the conversation (and a .docx transcript; without an id it is named <persona>-saved-<time>; the flags shape the transcript only)")
-            .AddRow("/load, /resume <id>", "Continue a saved conversation (sends a \"Resumed (/load)\" prompt and shows the reply)")
+            .AddRow("/load, /resume <id|n>", "Continue a saved conversation, by id or as the n-th most recent (1 = newest) (sends a \"Resumed (/load)\" prompt and shows the reply)")
             .AddRow("/sessions, /ls [[N]]", "List saved conversations, or only the N most recent")
             .AddRow("/status", "Model, superprompts, handoff stack, tools, token usage, directory")
             .AddRow("/model", "Show the current provider and model")
