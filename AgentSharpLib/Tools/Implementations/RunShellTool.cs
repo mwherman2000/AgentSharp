@@ -14,6 +14,7 @@ public partial class RunShellTool : ToolBase
     public override string Name => "run_shell";
     public override string Description =>
         "Execute a shell command and return its stdout and stderr. " +
+        ShellGuidance(FindShell()) + " " +
         "Commands run in the current working directory. " +
         "Use timeout_ms to limit execution time (default: 30 seconds). " +
         "This tool requires user approval before execution.";
@@ -72,9 +73,12 @@ public partial class RunShellTool : ToolBase
 
             process.Start();
 
-            // Read stdout and stderr concurrently
-            var stdoutTask = process.StandardOutput.ReadToEndAsync(ct);
-            var stderrTask = process.StandardError.ReadToEndAsync(ct);
+            // Read stdout and stderr concurrently, into buffers that can still be
+            // read if the command times out before either stream closes.
+            var stdoutBuffer = new System.Text.StringBuilder();
+            var stderrBuffer = new System.Text.StringBuilder();
+            var stdoutTask = PumpAsync(process.StandardOutput, stdoutBuffer, ct);
+            var stderrTask = PumpAsync(process.StandardError, stderrBuffer, ct);
 
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             cts.CancelAfter(timeoutMs);
@@ -93,32 +97,28 @@ public partial class RunShellTool : ToolBase
                 if (ct.IsCancellationRequested)
                     throw;
 
-                return ToolResult.Error(
-                    $"Working directory: {workingDirDisplay}\nCommand timed out after {timeoutMs}ms");
+                // Let the pipes drain, but don't wait forever: a grandchild that
+                // survived the kill can hold them open.
+                await Task.WhenAny(Task.WhenAll(stdoutTask, stderrTask), Task.Delay(1_000, ct));
+
+                return ToolResult.Error(FormatResult(
+                    workingDirDisplay,
+                    $"Command timed out after {timeoutMs}ms (any output below is partial)",
+                    Snapshot(stdoutBuffer),
+                    Snapshot(stderrBuffer)));
             }
 
-            var stdout = await stdoutTask;
-            var stderr = await stderrTask;
+            await Task.WhenAll(stdoutTask, stderrTask);
 
-            var output = new System.Text.StringBuilder();
-            output.AppendLine($"Working directory: {workingDirDisplay}");
-            output.AppendLine($"Exit code: {process.ExitCode}");
-
-            if (!string.IsNullOrWhiteSpace(stdout))
-            {
-                output.AppendLine("\n--- stdout ---");
-                output.AppendLine(TruncateOutput(stdout));
-            }
-
-            if (!string.IsNullOrWhiteSpace(stderr))
-            {
-                output.AppendLine("\n--- stderr ---");
-                output.AppendLine(TruncateOutput(stderr));
-            }
+            var output = FormatResult(
+                workingDirDisplay,
+                $"Exit code: {process.ExitCode}",
+                Snapshot(stdoutBuffer),
+                Snapshot(stderrBuffer));
 
             return process.ExitCode == 0
-                ? ToolResult.Success(output.ToString())
-                : ToolResult.Error(output.ToString());
+                ? ToolResult.Success(output)
+                : ToolResult.Error(output);
         }
         catch (OperationCanceledException)
         {
@@ -145,59 +145,131 @@ public partial class RunShellTool : ToolBase
         }
     }
 
-    /// <summary>
-    /// Determine the appropriate shell and arguments for the current OS.
-    /// Windows: prefers bash (Git Bash, WSL) then falls back to cmd.exe
-    /// macOS: uses /bin/zsh (default shell since Catalina)
-    /// Linux: uses /bin/bash
-    /// </summary>
-    internal static (string shell, string args) GetShellCommand(string command)
+    private static async Task PumpAsync(StreamReader reader, System.Text.StringBuilder buffer, CancellationToken ct)
     {
-        if (OperatingSystem.IsWindows())
+        var chunk = new char[4096];
+        int read;
+        while ((read = await reader.ReadAsync(chunk.AsMemory(), ct)) > 0)
         {
-            var bashPath = FindBashOnWindows();
-            if (bashPath is not null)
-            {
-                var escaped = NormalizeNullDevice(command, usesPosixShell: true).Replace("\"", "\\\"");
-                return (bashPath, $"-c \"{escaped}\"");
-            }
-            return ("cmd.exe", $"/c {NormalizeNullDevice(command, usesPosixShell: false)}");
+            lock (buffer) buffer.Append(chunk, 0, read);
+        }
+    }
+
+    private static string Snapshot(System.Text.StringBuilder buffer)
+    {
+        lock (buffer) return buffer.ToString();
+    }
+
+    private static string FormatResult(string workingDir, string status, string stdout, string stderr)
+    {
+        var output = new System.Text.StringBuilder();
+        output.AppendLine($"Working directory: {workingDir}");
+        output.AppendLine(status);
+
+        if (!string.IsNullOrWhiteSpace(stdout))
+        {
+            output.AppendLine("\n--- stdout ---");
+            output.AppendLine(TruncateOutput(stdout));
         }
 
-        // macOS/Linux shells only understand /dev/null; cmd.exe's "nul" would
-        // otherwise be created as a literal file if the model emits Windows syntax.
-        var posixCommand = NormalizeNullDevice(command, usesPosixShell: true).Replace("\"", "\\\"");
-
-        if (OperatingSystem.IsMacOS())
+        if (!string.IsNullOrWhiteSpace(stderr))
         {
-            // macOS default shell is zsh since Catalina (10.15)
-            if (File.Exists("/bin/zsh"))
-                return ("/bin/zsh", $"-c \"{posixCommand}\"");
-            return ("/bin/bash", $"-c \"{posixCommand}\"");
+            output.AppendLine("\n--- stderr ---");
+            output.AppendLine(TruncateOutput(stderr));
         }
 
-        // Linux and others
-        return ("/bin/bash", $"-c \"{posixCommand}\"");
+        return output.ToString();
     }
 
     /// <summary>
+    /// Tells the model which shell its command will run in. Without this a model
+    /// on Windows tends to write cmd.exe syntax, which Git Bash misreads -- e.g.
+    /// "find /c" searches the whole C: drive instead of counting lines.
+    /// </summary>
+    internal static string ShellGuidance(string? shell)
+    {
+        if (shell is null)
+            return NoShellMessage;
+
+        if (IsPowerShell(shell))
+            return "The shell is PowerShell 7 (pwsh), not cmd.exe or bash: use PowerShell commands and syntax.";
+
+        if (shell.EndsWith(@"System32\bash.exe", StringComparison.OrdinalIgnoreCase))
+            return "The shell is bash under WSL, not cmd.exe or PowerShell: use Unix commands and syntax. " +
+                   "Windows drives are mounted as /mnt/c/...";
+
+        if (shell.EndsWith("bash.exe", StringComparison.OrdinalIgnoreCase))
+            return "The shell is Git Bash on Windows, not cmd.exe or PowerShell: use Unix commands and syntax, " +
+                   "with forward slashes in paths (C:/dir/file). Do not use cmd.exe commands such as " +
+                   "dir /b, findstr or find /c (here find is Unix find, and /c is the whole C: drive).";
+
+        return "The shell is bash: use Unix commands and syntax.";
+    }
+
+    private const string NoShellMessage =
+        "No shell is available: install Git for Windows (for bash) or PowerShell 7 (pwsh).";
+
+    /// <summary>
+    /// The shell commands run in, or null if there is none. bash everywhere; on
+    /// Windows, PowerShell 7 if no bash is installed. cmd.exe is never used.
+    /// </summary>
+    internal static string? FindShell() =>
+        OperatingSystem.IsWindows() ? FindBashOnWindows() ?? FindPwshOnWindows() : "/bin/bash";
+
+    internal static (string shell, string args) GetShellCommand(string command)
+    {
+        var shell = FindShell() ?? throw new InvalidOperationException(NoShellMessage);
+        return (shell, BuildArguments(shell, command));
+    }
+
+    internal static string BuildArguments(string shell, string command)
+    {
+        var isPowerShell = IsPowerShell(shell);
+        var quoted = QuoteArgument(NormalizeNullDevice(command, usesPosixShell: !isPowerShell));
+        return isPowerShell
+            ? $"-NoLogo -NoProfile -NonInteractive -Command {quoted}"
+            : $"-c {quoted}";
+    }
+
+    private static bool IsPowerShell(string shell) =>
+        shell.EndsWith("pwsh.exe", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Quotes one argument for ProcessStartInfo.Arguments: backslashes are literal
+    /// except in front of a quote, where each one has to be doubled.
+    /// </summary>
+    private static string QuoteArgument(string value)
+    {
+        var escaped = BackslashesBeforeQuote().Replace(value, "$1$1\\\"");
+        escaped = TrailingBackslashes().Replace(escaped, "$1$1");
+        return $"\"{escaped}\"";
+    }
+
+    [GeneratedRegex("(\\\\*)\"")]
+    private static partial Regex BackslashesBeforeQuote();
+
+    [GeneratedRegex(@"(\\+)$")]
+    private static partial Regex TrailingBackslashes();
+
+    /// <summary>
     /// Rewrites the null-device target of a redirection (e.g. "&gt; nul" or "&gt; /dev/null")
-    /// to match the device name understood by the shell that will actually run the command.
+    /// to match the name understood by the shell that will actually run the command:
+    /// /dev/null for bash, $null for PowerShell.
     /// Only touches redirection targets (preceded by '&gt;' or '&amp;'), so a literal file
     /// named "nul" referenced elsewhere in the command (e.g. "rm nul") is left alone.
     /// </summary>
     internal static string NormalizeNullDevice(string command, bool usesPosixShell)
     {
         return usesPosixShell
-            ? NullDeviceRedirectToNul().Replace(command, "$1/dev/null")
-            : NullDeviceRedirectToDevNull().Replace(command, "$1nul");
+            ? NulRedirect().Replace(command, "$1/dev/null")
+            : AnyNullRedirect().Replace(command, "$1$$null");
     }
 
     [GeneratedRegex(@"([>&]\s*)nul\b", RegexOptions.IgnoreCase)]
-    private static partial Regex NullDeviceRedirectToNul();
+    private static partial Regex NulRedirect();
 
-    [GeneratedRegex(@"([>&]\s*)/dev/null\b", RegexOptions.IgnoreCase)]
-    private static partial Regex NullDeviceRedirectToDevNull();
+    [GeneratedRegex(@"(>\s*)(?:nul|/dev/null)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex AnyNullRedirect();
 
     private static string? FindBashOnWindows()
     {
@@ -210,6 +282,17 @@ public partial class RunShellTool : ToolBase
         };
 
         return candidates.FirstOrDefault(File.Exists);
+    }
+
+    private static string? FindPwshOnWindows()
+    {
+        var onPath = (Environment.GetEnvironmentVariable("PATH") ?? "")
+            .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
+            .Select(dir => Path.Combine(dir, "pwsh.exe"));
+
+        return onPath
+            .Prepend(Environment.ExpandEnvironmentVariables(@"%ProgramFiles%\PowerShell\7\pwsh.exe"))
+            .FirstOrDefault(File.Exists);
     }
 
     /// <summary>

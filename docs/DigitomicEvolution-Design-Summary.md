@@ -65,7 +65,7 @@ requirements (§1.1, Appendix B). Examples:
 3. **Tools first.** New behaviour is implemented as LLM-callable tools. The existing agent
    loop is not modified.
 4. **Separate databases per persona.** Each digital person owns her own files.
-5. **No PowerShell and no LOBE architecture** anywhere in this solution.
+5. **No PowerShell and no LOBE architecture** anywhere in this solution (one exception: `run_shell` falls back to `pwsh` on Windows when no bash is installed).
 
 ---
 
