@@ -293,6 +293,14 @@ public sealed class AgentSession
         if (Sessions is null) return null;
 
         var name = SaveName(kind);
+        // Names are only unique to the second. A second compact within it must not overwrite the first one's
+        // "before" file, which holds turns no other file may have and is a link in the chain.
+        if (kind == "compact-before")
+        {
+            var stamped = name;
+            for (var n = 2; Sessions.Exists(name); n++)
+                name = $"{stamped}-{n}";
+        }
         var id = Sessions.Save(History, name, HandoffState);
         if (id is null)
             return new AutoSaveResult(null, null, $"Could not auto-save session '{name}'.");
@@ -312,7 +320,8 @@ public sealed class AgentSession
     /// <summary>
     /// /compact with the safety net: the conversation is saved, with a transcript, before anything is
     /// dropped ("{persona}-compact-before-..."), and saved again, without a transcript, after it
-    /// ("{persona}-compact-after-..."), so the dropped turns are never lost. If the first save fails nothing is
+    /// ("{persona}-compact-after-..."), so the dropped turns are never lost. The shortened conversation points back
+    /// to the first of these (<see cref="ConversationHistory.PreviousSessionId"/>). If the first save fails nothing is
     /// dropped. If there is nothing to drop, that is found out first and nothing is saved. See
     /// <see cref="HistoryCompactor.Compact"/> for the arguments.
     /// </summary>
@@ -326,7 +335,7 @@ public sealed class AgentSession
         if (before is { Saved: false })
             return new CompactOutcome(null, before, null);
 
-        var result = HistoryCompactor.Compact(History, percent, dropOldest);
+        var result = HistoryCompactor.Compact(History, percent, dropOldest, before?.SessionId);
         var after = AutoSave("compact-after", withTranscript: false);
         return new CompactOutcome(result, before, after);
     }

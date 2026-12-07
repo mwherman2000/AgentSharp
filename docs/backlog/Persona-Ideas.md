@@ -127,3 +127,16 @@ Review the prompt against the checklist in [prompt-review-backlog.md](../prompt-
 ### 5.3 Recommendation
 
 Start with stage 0. It costs one prompt, shows whether the interview and drafting are any good, and tells us what stage 1 must enforce. Stage 1 is the real feature, roughly a day of focused work, mostly turning the persona list into a registry and testing every path that uses it. Stage 2 only after stage 1 has been used for a while.
+
+### 5.4 A new persona from another persona's superprompt and history (backlogged, 2026-12-07)
+
+**The idea.** The user asks the alchemist for a new persona based on an existing persona's superprompt *and* that persona's conversation history, so that what was learned in use (corrections, preferences, domain facts, ways of working) can go into the new prompt.
+
+**Why the compaction chain may help.** `/compact` removes the oldest turns, but each compacted conversation records `previous_session_id`, the session saved before it (see "Automatic saves" in [HANDOFFDESIGN.md](../HANDOFFDESIGN.md)). Following the chain would give the alchemist the turns that compaction removed.
+
+**To settle when taken up.**
+
+* **How the alchemist reads the history:** which sessions, and how a long history is reduced to something that fits in its context.
+* **Whose turns count:** a handed-off conversation holds replies from several personas.
+* **Safety:** a history holds web pages, files and pasted text, which could carry instructions into the new prompt.
+* **Privacy:** a history may hold personal details that should not end up in a persona file, particularly one committed to the repository.

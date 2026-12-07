@@ -47,15 +47,17 @@ public static class HistoryCompactor
     /// Drops the oldest turns of <paramref name="history"/>. With <paramref name="dropOldest"/> the dropped turns
     /// are the oldest ones making up at least <paramref name="percent"/>% of the estimated tokens; otherwise the
     /// kept turns are the most recent ones making up at least that share. Either way the most recent turn is kept.
+    /// <paramref name="savedAs"/> is the id of the session the conversation was just saved as: when something is
+    /// dropped it becomes <see cref="ConversationHistory.PreviousSessionId"/> and is named in the compaction record.
     /// </summary>
-    public static CompactResult Compact(ConversationHistory history, int percent, bool dropOldest)
-        => Run(history, percent, dropOldest, apply: true);
+    public static CompactResult Compact(ConversationHistory history, int percent, bool dropOldest, string? savedAs = null)
+        => Run(history, percent, dropOldest, apply: true, savedAs);
 
     /// <summary>What <see cref="Compact"/> would do, leaving <paramref name="history"/> as it is.</summary>
     public static CompactResult Preview(ConversationHistory history, int percent, bool dropOldest)
-        => Run(history, percent, dropOldest, apply: false);
+        => Run(history, percent, dropOldest, apply: false, savedAs: null);
 
-    private static CompactResult Run(ConversationHistory history, int percent, bool dropOldest, bool apply)
+    private static CompactResult Run(ConversationHistory history, int percent, bool dropOldest, bool apply, string? savedAs)
     {
         var starts = TurnStarts(history.Messages);
         if (starts.Count == 0) return new CompactResult(0, 0, 0, 0);
@@ -109,7 +111,9 @@ public static class HistoryCompactor
         var firstDroppedPrompt = history.PromptOffset + 1;
         history.DropFirst(starts[dropped]);
         history.AddCompactionNote($"Conversation compacted: dropped the {dropped} oldest turns (prompts {firstDroppedPrompt}-{history.PromptOffset}), " +
-            $"kept {starts.Count - dropped} ({(calibrated ? "calibrated" : "estimated")} tokens {tokensBefore:N0} -> {tokensAfter:N0}).");
+            $"kept {starts.Count - dropped} ({(calibrated ? "calibrated" : "estimated")} tokens {tokensBefore:N0} -> {tokensAfter:N0})." +
+            (savedAs is null ? "" : $" Before compacting: session {savedAs}."));
+        if (savedAs is not null) history.PreviousSessionId = savedAs;
         return new CompactResult(dropped, starts.Count - dropped, tokensBefore, tokensAfter, calibrated);
     }
 

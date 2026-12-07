@@ -98,6 +98,7 @@ public class SessionManager
             MessageCount = history.Count,
             PromptOffset = history.PromptOffset,
             TurnOffset = history.TurnOffset,
+            PreviousSessionId = history.PreviousSessionId,
             HandoffStack = handoff?.Stack.ToList(),
             HandoffPersona = handoff?.Persona,
             Messages = history.Messages.Select(SerializeMessage).ToList()
@@ -122,6 +123,7 @@ public class SessionManager
 
         List<ChatMessage> chatMessages;
         int promptOffset, turnOffset;
+        string? previousSessionId;
         try
         {
             var json = await File.ReadAllTextAsync(path);
@@ -138,6 +140,7 @@ public class SessionManager
             chatMessages = session.Messages.Select(DeserializeMessage).ToList();
             promptOffset = session.PromptOffset;
             turnOffset = session.TurnOffset;
+            previousSessionId = session.PreviousSessionId;
         }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException
             or KeyNotFoundException or InvalidOperationException)
@@ -159,6 +162,7 @@ public class SessionManager
         }
 
         history.RestoreOffsets(promptOffset, turnOffset);
+        history.PreviousSessionId = previousSessionId;
         return history;
     }
 
@@ -330,6 +334,8 @@ public record SessionData
     /// <summary>Prompts and turns /compact dropped from the front; absent (0) in a session never compacted.</summary>
     public int PromptOffset { get; init; }
     public int TurnOffset { get; init; }
+    /// <summary>The session saved before the latest /compact (see <see cref="ConversationHistory.PreviousSessionId"/>); absent if never compacted.</summary>
+    public string? PreviousSessionId { get; init; }
     /// <summary>Personas that handed the conversation over, most recent last; absent if it was never handed over.</summary>
     public List<string>? HandoffStack { get; init; }
     /// <summary>The persona in charge when saved; present only with <see cref="HandoffStack"/>.</summary>

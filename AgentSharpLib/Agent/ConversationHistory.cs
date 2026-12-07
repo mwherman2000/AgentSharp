@@ -33,6 +33,13 @@ public class ConversationHistory
     /// <summary>Turns that /compact has dropped from the front of this history.</summary>
     public int TurnOffset { get; private set; }
 
+    /// <summary>
+    /// The id of the saved session holding this conversation as it was before its latest /compact, or null if
+    /// it was never compacted (or was compacted with nowhere to save). That session carries the pointer from
+    /// the compact before, so the saved sessions chain backwards. Nothing checks that the file still exists.
+    /// </summary>
+    public string? PreviousSessionId { get; set; }
+
     private static bool IsPrompt(ChatMessage m)
         => m.Role == MessageRole.User && m.Content.OfType<TextBlock>().Any(b => b.Text.Length > 0);
 
@@ -153,6 +160,7 @@ public class ConversationHistory
     {
         _messages.Clear();
         PromptOffset = TurnOffset = 0;
+        PreviousSessionId = null;
         _realPromptTokens = _estimatedTokensThen = 0;
         _countAtRecord = -1;
     }

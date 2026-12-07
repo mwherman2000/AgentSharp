@@ -189,6 +189,47 @@ public class AutoSaveTests : IDisposable
     }
 
     [Fact]
+    public async Task Compact_Twice_ChainsTheSavedSessionsBackwards()
+    {
+        var llm = new FakeStreamingLlmClient();
+        for (var i = 0; i < 8; i++) llm.Enqueue(Reply($"answer {i}"));
+        var session = await BuildAsync(llm);
+        for (var i = 0; i < 4; i++) await session.SendAsync($"question {i}");
+        var first = session.Compact(50, dropOldest: true);
+        for (var i = 4; i < 8; i++) await session.SendAsync($"question {i}");
+        var second = session.Compact(50, dropOldest: true); // usually within the same second as the first
+
+        var firstId = first.Before!.SessionId!;
+        var secondId = second.Before!.SessionId!;
+        Assert.NotEqual(firstId, secondId);
+        Assert.Equal(secondId, session.History.PreviousSessionId);
+
+        var sessions = new SessionManager(_dir);
+        Assert.Equal(secondId, (await sessions.LoadAsync(second.After!.SessionId!))!.PreviousSessionId);
+        Assert.Equal(firstId, (await sessions.LoadAsync(secondId))!.PreviousSessionId);
+        Assert.Null((await sessions.LoadAsync(firstId))!.PreviousSessionId);
+        Assert.Contains($"Before compacting: session {secondId}.", session.History.Messages[^1].GetText());
+    }
+
+    [Fact]
+    public async Task PreviousSession_FollowsALoadedConversation_AndIsDroppedByReset()
+    {
+        var llm = new FakeStreamingLlmClient();
+        for (var i = 0; i < 4; i++) llm.Enqueue(Reply($"answer {i}"));
+        var session = await BuildAsync(llm);
+        for (var i = 0; i < 4; i++) await session.SendAsync($"question {i}");
+        var outcome = session.Compact(50, dropOldest: true);
+        var sessions = new SessionManager(_dir);
+
+        session.Reset();
+        Assert.Null(session.History.PreviousSessionId);
+
+        session.Restore((await sessions.LoadAsync(outcome.After!.SessionId!))!);
+        var resaved = session.AutoSave("again", withTranscript: false)!;
+        Assert.Equal(outcome.Before!.SessionId, (await sessions.LoadAsync(resaved.SessionId!))!.PreviousSessionId);
+    }
+
+    [Fact]
     public async Task Compact_WithNothingToDrop_SavesNothing()
     {
         var session = await BuildAsync(new FakeStreamingLlmClient());
@@ -215,5 +256,7 @@ public class AutoSaveTests : IDisposable
         Assert.True(outcome.Result!.TurnsDropped > 0);
         Assert.Null(outcome.Before);
         Assert.Null(outcome.After);
+        Assert.Null(session.History.PreviousSessionId); // nothing was saved, so there is nothing to point to
+        Assert.DoesNotContain("Before compacting", session.History.Messages[^1].GetText());
     }
 }
