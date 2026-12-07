@@ -543,6 +543,8 @@ public class ReplHost
         _session.OnToolStart += (name, summary) =>
         {
             AnsiConsole.Write(new Rule($"[cyan]{Markup.Escape(name)}[/]").RuleStyle("dim"));
+            if (name == "run_shell")
+                AnsiConsole.MarkupLine($"[dim]Shell: {Markup.Escape(AgentSharpLib.Tools.Implementations.RunShellTool.ShellLabel)}[/]");
             AnsiConsole.MarkupLine($"[dim]{Markup.Escape(summary)}[/]");
         };
 

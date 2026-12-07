@@ -69,6 +69,16 @@ public class RunShellToolTests
         Assert.Contains("""a \"b\" c\d "e\\" f\""", result.Output);
     }
 
+    [Theory]
+    [InlineData(@"C:\Program Files\Git\bin\bash.exe", @"Git Bash (C:\Program Files\Git\bin\bash.exe)")]
+    [InlineData(@"C:\Windows\System32\bash.exe", @"WSL bash (C:\Windows\System32\bash.exe)")]
+    [InlineData("/bin/bash", "bash (/bin/bash)")]
+    [InlineData(null, "none found")]
+    public void LabelFor_GivesNameAndPath(string? shell, string expected)
+    {
+        Assert.Equal(expected, RunShellTool.LabelFor(shell));
+    }
+
     [Fact]
     public async Task ExecuteAsync_Timeout_ReturnsPartialOutput()
     {

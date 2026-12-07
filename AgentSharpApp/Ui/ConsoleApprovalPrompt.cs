@@ -33,6 +33,8 @@ public sealed class ConsoleApprovalPrompt : IApprovalPrompt
         AnsiConsole.MarkupLine($"[yellow]Risk:[/] [red]{request.RiskLevel}[/]");
         if (request.DangerReason is not null)
             AnsiConsole.MarkupLine($"[red]Warning:[/] {Markup.Escape(request.DangerReason)}");
+        if (request.ToolName == "run_shell")
+            AnsiConsole.MarkupLine($"[yellow]Shell:[/] {Markup.Escape(AgentSharpLib.Tools.Implementations.RunShellTool.ShellLabel)}");
         AnsiConsole.MarkupLine($"[yellow]Action:[/] {Markup.Escape(request.InputSummary)}");
         AnsiConsole.WriteLine();
 

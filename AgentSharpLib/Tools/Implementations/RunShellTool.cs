@@ -213,6 +213,20 @@ public partial class RunShellTool : ToolBase
     internal static string? FindShell() =>
         OperatingSystem.IsWindows() ? FindBashOnWindows() : "/bin/bash";
 
+    /// <summary>The shell's name and path, for a host to show beside a run_shell call.</summary>
+    public static string ShellLabel => LabelFor(FindShell());
+
+    internal static string LabelFor(string? shell)
+    {
+        if (shell is null)
+            return "none found";
+
+        var name = shell.EndsWith(@"System32\bash.exe", StringComparison.OrdinalIgnoreCase) ? "WSL bash"
+            : shell.EndsWith("bash.exe", StringComparison.OrdinalIgnoreCase) ? "Git Bash"
+            : "bash";
+        return $"{name} ({shell})";
+    }
+
     internal static (string shell, string args) GetShellCommand(string command)
     {
         var shell = FindShell() ?? throw new InvalidOperationException(NoShellMessage);
