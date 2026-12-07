@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Text.Json;
 using AgentSharpLib.Tools.Implementations;
 
@@ -11,20 +10,9 @@ public class RunShellToolTests
     [InlineData("dotnet build >nul", "dotnet build >/dev/null")]
     [InlineData("dotnet build 2>nul", "dotnet build 2>/dev/null")]
     [InlineData("rm nul", "rm nul")]
-    public void NormalizeNullDevice_RewritesNulToDevNull_ForPosixShells(string command, string expected)
+    public void NormalizeNullDevice_RewritesNulToDevNull(string command, string expected)
     {
-        var result = RunShellTool.NormalizeNullDevice(command, usesPosixShell: true);
-
-        Assert.Equal(expected, result);
-    }
-
-    [Theory]
-    [InlineData("dotnet build > /dev/null 2>&1", "dotnet build > $null 2>&1")]
-    [InlineData("dotnet build 2>nul", "dotnet build 2>$null")]
-    [InlineData("rm /dev/null", "rm /dev/null")]
-    public void NormalizeNullDevice_RewritesToDollarNull_ForPowerShell(string command, string expected)
-    {
-        var result = RunShellTool.NormalizeNullDevice(command, usesPosixShell: false);
+        var result = RunShellTool.NormalizeNullDevice(command);
 
         Assert.Equal(expected, result);
     }
@@ -53,18 +41,17 @@ public class RunShellToolTests
     }
 
     [Fact]
-    public void GetShellCommand_NeverSelectsCmd()
+    public void GetShellCommand_SelectsBash()
     {
         var (shell, args) = RunShellTool.GetShellCommand("dotnet build > nul 2>&1");
 
-        Assert.DoesNotContain("cmd.exe", shell, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains(shell.EndsWith("pwsh.exe", StringComparison.OrdinalIgnoreCase) ? "$null" : "/dev/null", args);
+        Assert.Contains("bash", shell);
+        Assert.Contains("> /dev/null 2>&1", args);
     }
 
     [Theory]
     [InlineData(@"C:\Program Files\Git\bin\bash.exe", "Git Bash")]
     [InlineData(@"C:\Windows\System32\bash.exe", "WSL")]
-    [InlineData(@"C:\Program Files\PowerShell\7\pwsh.exe", "PowerShell 7")]
     [InlineData("/bin/bash", "bash")]
     [InlineData(null, "No shell")]
     public void ShellGuidance_NamesTheShell(string? shell, string expected)
@@ -75,7 +62,6 @@ public class RunShellToolTests
     [Fact]
     public async Task ExecuteAsync_PassesQuotesAndBackslashesThroughUnchanged()
     {
-        if (RunShellTool.FindShell()!.EndsWith("pwsh.exe", StringComparison.OrdinalIgnoreCase)) return;
         var input = JsonSerializer.SerializeToElement(new { command = """printf '%s' 'a \"b\" c\d "e\\" f\'""" });
 
         var result = await new RunShellTool().ExecuteAsync(input);
@@ -84,27 +70,9 @@ public class RunShellToolTests
     }
 
     [Fact]
-    public async Task BuildArguments_PowerShell_RunsQuotedCommand()
-    {
-        const string pwsh = @"C:\Program Files\PowerShell\7\pwsh.exe";
-        if (!File.Exists(pwsh)) return;
-
-        var args = RunShellTool.BuildArguments(pwsh, """Write-Output "two  words C:\dir\"; Get-Date > nul""");
-        using var process = Process.Start(new ProcessStartInfo(pwsh, args) { RedirectStandardOutput = true })!;
-        var output = await process.StandardOutput.ReadToEndAsync();
-        await process.WaitForExitAsync();
-
-        Assert.Equal(@"two  words C:\dir\", output.Trim());
-        Assert.Equal(0, process.ExitCode);
-    }
-
-    [Fact]
     public async Task ExecuteAsync_Timeout_ReturnsPartialOutput()
     {
-        var command = RunShellTool.FindShell()!.EndsWith("pwsh.exe", StringComparison.OrdinalIgnoreCase)
-            ? "Write-Output before-the-stall; Start-Sleep 20"
-            : "echo before-the-stall; sleep 20";
-        var input = JsonSerializer.SerializeToElement(new { command, timeout_ms = 5_000 });
+        var input = JsonSerializer.SerializeToElement(new { command = "echo before-the-stall; sleep 20", timeout_ms = 5_000 });
 
         var result = await new RunShellTool().ExecuteAsync(input);
 

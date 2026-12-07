@@ -86,9 +86,6 @@ These principles bind every part of the design, and later sections apply them.
    DigitomicEvolutionLib and their hosts must not use PowerShell (runspaces, cmdlets,
    scripts as an execution layer) or SVRN7's LOBE architecture. Anything reused from SVRN7
    is limited to plain .NET libraries with no PowerShell or LOBE dependency (§10.4.1).
-   * **Exception (2026-12-07):** on Windows, when no bash is installed, the `run_shell`
-     tool starts PowerShell 7 (`pwsh`) as a child process to run the command. This adds no
-     PowerShell package or assembly dependency.
 
 ---
 

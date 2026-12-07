@@ -191,9 +191,6 @@ public partial class RunShellTool : ToolBase
         if (shell is null)
             return NoShellMessage;
 
-        if (IsPowerShell(shell))
-            return "The shell is PowerShell 7 (pwsh), not cmd.exe or bash: use PowerShell commands and syntax.";
-
         if (shell.EndsWith(@"System32\bash.exe", StringComparison.OrdinalIgnoreCase))
             return "The shell is bash under WSL, not cmd.exe or PowerShell: use Unix commands and syntax. " +
                    "Windows drives are mounted as /mnt/c/...";
@@ -207,32 +204,20 @@ public partial class RunShellTool : ToolBase
     }
 
     private const string NoShellMessage =
-        "No shell is available: install Git for Windows (for bash) or PowerShell 7 (pwsh).";
+        "No shell is available: install Git for Windows, which provides bash.";
 
     /// <summary>
-    /// The shell commands run in, or null if there is none. bash everywhere; on
-    /// Windows, PowerShell 7 if no bash is installed. cmd.exe is never used.
+    /// The shell commands run in, or null if there is none. Always bash: cmd.exe
+    /// and PowerShell are never used.
     /// </summary>
     internal static string? FindShell() =>
-        OperatingSystem.IsWindows() ? FindBashOnWindows() ?? FindPwshOnWindows() : "/bin/bash";
+        OperatingSystem.IsWindows() ? FindBashOnWindows() : "/bin/bash";
 
     internal static (string shell, string args) GetShellCommand(string command)
     {
         var shell = FindShell() ?? throw new InvalidOperationException(NoShellMessage);
-        return (shell, BuildArguments(shell, command));
+        return (shell, $"-c {QuoteArgument(NormalizeNullDevice(command))}");
     }
-
-    internal static string BuildArguments(string shell, string command)
-    {
-        var isPowerShell = IsPowerShell(shell);
-        var quoted = QuoteArgument(NormalizeNullDevice(command, usesPosixShell: !isPowerShell));
-        return isPowerShell
-            ? $"-NoLogo -NoProfile -NonInteractive -Command {quoted}"
-            : $"-c {quoted}";
-    }
-
-    private static bool IsPowerShell(string shell) =>
-        shell.EndsWith("pwsh.exe", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// Quotes one argument for ProcessStartInfo.Arguments: backslashes are literal
@@ -252,24 +237,16 @@ public partial class RunShellTool : ToolBase
     private static partial Regex TrailingBackslashes();
 
     /// <summary>
-    /// Rewrites the null-device target of a redirection (e.g. "&gt; nul" or "&gt; /dev/null")
-    /// to match the name understood by the shell that will actually run the command:
-    /// /dev/null for bash, $null for PowerShell.
+    /// Rewrites a redirection to cmd.exe's null device ("&gt; nul") to /dev/null,
+    /// so bash doesn't create a literal file named "nul" if the model emits Windows syntax.
     /// Only touches redirection targets (preceded by '&gt;' or '&amp;'), so a literal file
     /// named "nul" referenced elsewhere in the command (e.g. "rm nul") is left alone.
     /// </summary>
-    internal static string NormalizeNullDevice(string command, bool usesPosixShell)
-    {
-        return usesPosixShell
-            ? NulRedirect().Replace(command, "$1/dev/null")
-            : AnyNullRedirect().Replace(command, "$1$$null");
-    }
+    internal static string NormalizeNullDevice(string command) =>
+        NulRedirect().Replace(command, "$1/dev/null");
 
     [GeneratedRegex(@"([>&]\s*)nul\b", RegexOptions.IgnoreCase)]
     private static partial Regex NulRedirect();
-
-    [GeneratedRegex(@"(>\s*)(?:nul|/dev/null)\b", RegexOptions.IgnoreCase)]
-    private static partial Regex AnyNullRedirect();
 
     private static string? FindBashOnWindows()
     {
@@ -282,17 +259,6 @@ public partial class RunShellTool : ToolBase
         };
 
         return candidates.FirstOrDefault(File.Exists);
-    }
-
-    private static string? FindPwshOnWindows()
-    {
-        var onPath = (Environment.GetEnvironmentVariable("PATH") ?? "")
-            .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
-            .Select(dir => Path.Combine(dir, "pwsh.exe"));
-
-        return onPath
-            .Prepend(Environment.ExpandEnvironmentVariables(@"%ProgramFiles%\PowerShell\7\pwsh.exe"))
-            .FirstOrDefault(File.Exists);
     }
 
     /// <summary>
