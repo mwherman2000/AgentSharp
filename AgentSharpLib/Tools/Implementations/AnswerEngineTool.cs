@@ -38,7 +38,7 @@ public class AnswerEngineTool : ToolBase
     /// <summary>Destructive so that the user is asked; ApprovalGate also asks before every use, never "always".</summary>
     public override ToolRiskLevel RiskLevel => ToolRiskLevel.Destructive;
 
-    public override IReadOnlyList<string>? OnlyPersonas { get; } = ["andy", "connie"];
+    public override IReadOnlyList<string>? OnlyPersonas { get; } = ["andy", "connie", "fr-chow"];
 
     protected override JsonElement BuildInputSchema() => SchemaFrom(new
     {
