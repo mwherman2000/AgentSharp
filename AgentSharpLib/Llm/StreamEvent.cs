@@ -34,6 +34,12 @@ public record ToolUseEnd : StreamEvent;
 public record StreamDone(string StopReason) : StreamEvent;
 
 /// <summary>
+/// Something arrived on the stream, whether or not it carried any of the answer. IsPing is true for a
+/// keep-alive (an Anthropic "ping" event, or an SSE comment line).
+/// </summary>
+public record StreamHeartbeat(bool IsPing = false) : StreamEvent;
+
+/// <summary>
 /// Usage information from the response. CacheCreationInputTokens and
 /// CacheReadInputTokens are 0 when the provider doesn't report them or no
 /// cache_control breakpoints were set.

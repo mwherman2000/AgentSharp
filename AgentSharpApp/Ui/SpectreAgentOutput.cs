@@ -76,6 +76,8 @@ public sealed class SpectreAgentOutput : IAgentOutput
 
     public void ModelWaitEnded() => _toolInput.Stop();
 
+    public void Heartbeat(bool isPing) => _toolInput.Heartbeat(isPing);
+
     public void ToolInputStarted(string toolName)
     {
         if (!Console.IsOutputRedirected) _toolInput.Start(toolName);

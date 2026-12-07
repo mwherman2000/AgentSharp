@@ -63,6 +63,10 @@ public interface IAgentOutput
     /// <see cref="ModelWaitStarted"/> once, before any tool input is reported.</summary>
     void ModelWaitEnded() { }
 
+    /// <summary>Something arrived on a streaming response; <paramref name="isPing"/> is true for a keep-alive.
+    /// Only streaming turns report this; the default does nothing.</summary>
+    void Heartbeat(bool isPing) { }
+
     /// <summary>The model has started composing a call to a tool. Its input arrives silently, which can take
     /// minutes for a large one, so a host may show progress. Only streaming turns report this; the default does
     /// nothing, as for the two methods below.</summary>

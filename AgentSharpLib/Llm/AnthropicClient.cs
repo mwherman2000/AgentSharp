@@ -172,6 +172,9 @@ public class AnthropicClient : ILlmClient
             if (line is null) break;
             idleCts.CancelAfter(_streamingTimeout); // data arrived -- push the idle deadline back out
 
+            if (line.Length > 0)
+                yield return new StreamHeartbeat(line == "event: ping" || line.StartsWith(':'));
+
             if (line.StartsWith("event: "))
             {
                 eventType = line[7..];

@@ -14,6 +14,7 @@ public class ToolInputStatusTests
     {
         public List<string> Events { get; } = [];
         public void ModelWaitStarted() => Events.Add("wait");
+        public void Heartbeat(bool isPing) => Events.Add(isPing ? "ping" : "data");
         public void ModelWaitEnded() => Events.Add("answering");
         public void ToolInputStarted(string toolName) => Events.Add($"start {toolName}");
         public void ToolInputReceived(int totalCharacters) => Events.Add($"received {totalCharacters}");
@@ -77,6 +78,25 @@ public class ToolInputStatusTests
         Assert.Equal(2, output.Events.Count(e => e == "wait"));
         Assert.Equal(2, output.Events.Count(e => e == "answering"));
     }
+
+    [Fact]
+    public async Task Heartbeats_AreReported_WithoutEndingTheWait()
+    {
+        var llm = new FakeStreamingLlmClient();
+        llm.Enqueue(new StreamHeartbeat(), new StreamHeartbeat(IsPing: true), new TextDelta("Done."), new StreamDone("end_turn"));
+        var output = new Recorder();
+
+        await NewLoop(llm, output).RunTurnStreamingAsync("hi");
+
+        Assert.Equal(["wait", "data", "ping", "answering"], output.Events.Take(4));
+    }
+
+    [Theory]
+    [InlineData(null, 0, " (nothing received yet)")]
+    [InlineData(3, 1, " (last data 3s ago, 1 ping)")]
+    [InlineData(65, 2, " (last data 1m 05s ago, 2 pings)")]
+    public void HeartbeatText_ShowsTheLastDataAndPings(int? seconds, int pings, string expected) => Assert.Equal(expected,
+        ToolInputStatusLine.FormatHeartbeat(seconds is { } s ? TimeSpan.FromSeconds(s) : null, pings));
 
     [Fact]
     public void WaitingText_ShowsElapsedTime() =>

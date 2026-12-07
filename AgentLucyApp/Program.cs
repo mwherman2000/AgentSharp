@@ -254,6 +254,13 @@ while (running)
             case "/memory" or "/mem":
                 HandleMemory(argument);
                 break;
+            case "/heartbeat":
+                AgentFlags.Heartbeat = !AgentFlags.Heartbeat;
+                Console.WriteLine(AgentFlags.Heartbeat
+                    ? "Heartbeat: on (the waiting line shows the last data and ping count)"
+                    : "Heartbeat: off");
+                break;
+
             case "/sync":
                 AgentFlags.SyncMode = !AgentFlags.SyncMode;
                 Console.WriteLine(AgentFlags.SyncMode
@@ -567,6 +574,7 @@ static void PrintHelp(string agentName)
 
         Diagnostics:
           /sync                             Toggle streaming vs. non-streaming replies
+          /heartbeat                        Toggle last-data and ping details on the waiting line
           /request                          Toggle dumping each request sent to the model
           /history                          Toggle dumping the conversation history with each request
           /tools                            Toggle dumping the tool definitions with each request

@@ -464,6 +464,10 @@ public class AgentLoop
 
                         switch (evt)
                         {
+                            case StreamHeartbeat hb:
+                                _output.Heartbeat(hb.IsPing);
+                                break;
+
                             case TextDelta td:
                                 currentText.Append(td.Text);
                                 _output.Text(td.Text);

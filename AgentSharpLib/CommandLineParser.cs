@@ -72,6 +72,7 @@ public static class CommandLineParser
         ("/history", "Toggle history trace"),
         ("/tools", "Toggle tools trace"),
         ("/sync", "Toggle SendAsync (non-streaming) vs StreamAsync (default)"),
+        ("/heartbeat", "Toggle last-data and ping details on the waiting line"),
         ("/jaeger [endpoint]", "Switch OTel export to Jaeger"),
     ];
 

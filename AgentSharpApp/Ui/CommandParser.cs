@@ -24,6 +24,7 @@ public enum CommandType
     Tools,
     Request,
     Sync,
+    Heartbeat,
     Transcript,
     Jaeger,
     Unknown
@@ -68,6 +69,7 @@ public static class CommandParser
             "tools" => new ParsedCommand(CommandType.Tools, argument),
             "request" => new ParsedCommand(CommandType.Request),
             "sync" => new ParsedCommand(CommandType.Sync),
+            "heartbeat" => new ParsedCommand(CommandType.Heartbeat),
             "transcribe" => new ParsedCommand(CommandType.Transcript, argument),
             "jaeger" => new ParsedCommand(CommandType.Jaeger, argument),
             _ => new ParsedCommand(CommandType.Unknown, command)

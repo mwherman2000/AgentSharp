@@ -21,6 +21,8 @@ public sealed class ToolInputStatusLine
     private Func<TimeSpan, string>? _format;
     private int _characters;
     private int _drawnLength;
+    private readonly Stopwatch _sinceData = new(); // not running until the request has received something
+    private int _pings;
 
     /// <param name="write">Writes text to the console as it is, with no added line break.</param>
     /// <param name="width">The console width; the line is cut to fit so it never wraps.</param>
@@ -35,10 +37,19 @@ public sealed class ToolInputStatusLine
     }
 
     /// <summary>Shows the line for a tool call being composed.</summary>
-    public void Start(string toolName) => Begin(elapsed => Format(toolName, _characters, elapsed));
+    public void Start(string toolName) => Begin(elapsed => Format(toolName, _characters, elapsed) + HeartbeatSuffix());
 
     /// <summary>Shows the line for a request the model has not started answering.</summary>
-    public void StartWaiting() => Begin(FormatWaiting);
+    public void StartWaiting()
+    {
+        lock (_lock)
+        {
+            // A new request: a tool call later in the same response keeps these.
+            _sinceData.Reset();
+            _pings = 0;
+            Begin(elapsed => FormatWaiting(elapsed) + HeartbeatSuffix());
+        }
+    }
 
     /// <summary>Shows a time bar for a wait that gives up after <paramref name="limit"/>.</summary>
     public void StartTimed(string label, TimeSpan limit) => Begin(elapsed => FormatTimed(label, elapsed, limit));
@@ -59,6 +70,23 @@ public sealed class ToolInputStatusLine
     {
         lock (_lock) _characters = totalCharacters;
     }
+
+    /// <summary>Records that the stream sent something; shown while <see cref="AgentFlags.Heartbeat"/> is on.</summary>
+    public void Heartbeat(bool isPing)
+    {
+        lock (_lock)
+        {
+            _sinceData.Restart();
+            if (isPing) _pings++;
+        }
+    }
+
+    private string HeartbeatSuffix() =>
+        AgentFlags.Heartbeat ? FormatHeartbeat(_sinceData.IsRunning ? _sinceData.Elapsed : null, _pings) : "";
+
+    internal static string FormatHeartbeat(TimeSpan? sinceData, int pings) => sinceData is { } since
+        ? $" (last data {Time(since)} ago, {pings} {(pings == 1 ? "ping" : "pings")})"
+        : " (nothing received yet)";
 
     public void Stop()
     {

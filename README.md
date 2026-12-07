@@ -118,6 +118,7 @@ dotnet run --project AgentSharpApp
 | `/history` | Toggle history trace |
 | `/tools` | Toggle tools trace |
 | `/sync` | Toggle non-streaming vs streaming responses |
+| `/heartbeat` | Toggle last-data and ping details on the "Waiting for model" line (streaming only) |
 | `/jaeger [endpoint]` | Switch OTel export to Jaeger (OTLP, default `http://localhost:4317`) |
 
 ## Personas (superprompts)

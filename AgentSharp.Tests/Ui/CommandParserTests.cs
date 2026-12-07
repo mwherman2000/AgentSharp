@@ -27,6 +27,7 @@ public class CommandParserTests
     [InlineData("/mem", CommandType.Memory)]
     [InlineData("/request", CommandType.Request)]
     [InlineData("/sync", CommandType.Sync)]
+    [InlineData("/heartbeat", CommandType.Heartbeat)]
     [InlineData("/transcribe", CommandType.Transcript)]
     public void Parse_RecognizesCommands(string input, CommandType expected)
     {

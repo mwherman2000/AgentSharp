@@ -238,6 +238,7 @@ public partial class OpenAiCompatibleClient : ILlmClient
             var line = await reader.ReadLineAsync(ct);
             if (line is not null) idleCts.CancelAfter(_streamingTimeout); // data arrived (even a blank keep-alive line) -- push the idle deadline back out
             if (line is null || string.IsNullOrWhiteSpace(line)) continue;
+            yield return new StreamHeartbeat(line.StartsWith(':'));
             if (!line.StartsWith("data: ")) continue;
 
             var data = line[6..];

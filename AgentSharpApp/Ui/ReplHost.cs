@@ -291,6 +291,13 @@ public class ReplHost
                 Console.WriteLine($"RequestTrace: {AgentFlags.RequestTrace.ToString()}");
                 break;
 
+            case CommandType.Heartbeat:
+                AgentFlags.Heartbeat = !AgentFlags.Heartbeat;
+                AnsiConsole.MarkupLine(AgentFlags.Heartbeat
+                    ? "[bold]Heartbeat:[/] on (the waiting line shows the last data and ping count)"
+                    : "[bold]Heartbeat:[/] off");
+                break;
+
             case CommandType.Sync:
                 AgentFlags.SyncMode = !AgentFlags.SyncMode;
                 AnsiConsole.MarkupLine(AgentFlags.SyncMode
@@ -705,6 +712,7 @@ public class ReplHost
             .AddColumn(new TableColumn("Command").Width(CommandColumnWidth))
             .AddColumn("Description")
             .AddRow("/sync", "Toggle streaming vs. non-streaming replies")
+            .AddRow("/heartbeat", "Toggle last-data and ping details on the waiting line")
             .AddRow("/request", "Toggle dumping each request sent to the model")
             .AddRow("/history", "Toggle dumping the conversation history with each request")
             .AddRow("/tools", "Toggle dumping the tool definitions with each request")

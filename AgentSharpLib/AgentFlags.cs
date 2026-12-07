@@ -14,4 +14,8 @@ public static class AgentFlags
     /// <summary>When true, use AgentLoop.RunTurnNonStreamingAsync (SendAsync) instead
     /// of the default RunTurnAsync (StreamAsync). Toggled via the /sync REPL command.</summary>
     public static bool SyncMode;
+
+    /// <summary>When true, the status line also says how long ago the stream last sent anything, and how many
+    /// pings it has sent. Toggled via the /heartbeat REPL command.</summary>
+    public static bool Heartbeat;
 }
