@@ -230,6 +230,24 @@ public class AutoSaveTests : IDisposable
     }
 
     [Fact]
+    public async Task Status_ShowsThePreCompactSession_AndSaysWhenItsFileIsGone()
+    {
+        var llm = new FakeStreamingLlmClient();
+        for (var i = 0; i < 4; i++) llm.Enqueue(Reply($"answer {i}"));
+        var session = await BuildAsync(llm);
+        for (var i = 0; i < 4; i++) await session.SendAsync($"question {i}");
+        async Task<string> Row() => (await StatusReport.BuildAsync(session)).Single(r => r.Label == "Pre-compact session").ToString();
+
+        Assert.Equal("Pre-compact session: (none)", await Row());
+
+        var id = session.Compact(50, dropOldest: true).Before!.SessionId!;
+        Assert.Equal($"Pre-compact session: {id}", await Row());
+
+        File.Delete(Path.Combine(_dir, "sessions", $"{id}.json"));
+        Assert.Equal($"Pre-compact session: {id} (not found)", await Row());
+    }
+
+    [Fact]
     public async Task Compact_WithNothingToDrop_SavesNothing()
     {
         var session = await BuildAsync(new FakeStreamingLlmClient());

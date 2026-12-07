@@ -303,7 +303,8 @@ public class AgentBuilderTests
 
         Assert.Equal(
             ["Provider", "Model", "Superprompt", "Superprompts", "Handoff stack", "Sync mode", "Timeout (streaming)",
-             "Timeout (non-streaming)", "Max tokens", "Max iterations", "Tools", "Turns", "Messages", "Context", "Tokens",
+             "Timeout (non-streaming)", "Max tokens", "Max iterations", "Tools", "Turns", "Messages", "Pre-compact session",
+             "Context", "Tokens",
              "Cache", "Session", "Directory", "Git branch", "Memory"],
             rows.Select(r => r.Label));
         Assert.Equal("Handoff stack: (empty)", rows.Single(r => r.Label == "Handoff stack").ToString());

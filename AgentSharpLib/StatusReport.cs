@@ -29,6 +29,10 @@ public static class StatusReport
         if (loop.EstimateContextTokens().Kind != TokenCountKind.Actual)
             await loop.RefreshTokenCountAsync(ct);
 
+        // The session saved before the latest /compact. Say so if its file has since been deleted or renamed.
+        var previous = session.History.PreviousSessionId;
+        var previousNote = previous is not null && session.Sessions?.Exists(previous) == false ? "(not found)" : null;
+
         return
         [
             new("Provider", session.Llm.ProviderName),
@@ -44,6 +48,7 @@ public static class StatusReport
             new("Tools", session.Tools.All.Count.ToString(), $"({toolNames})"),
             new("Turns", session.History.TurnCount.ToString()),
             new("Messages", session.History.Count.ToString()),
+            new("Pre-compact session", previous ?? "(none)", previousNote),
             new("Context", loop.DescribeContextUsage()),
             new("Tokens", $"{loop.TotalInputTokens} in / {loop.TotalOutputTokens} out"),
             new("Cache", $"{loop.TotalCacheCreationTokens} written / {loop.TotalCacheReadTokens} read{FormatCacheHitRate(loop)}"),
