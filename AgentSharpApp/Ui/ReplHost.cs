@@ -246,6 +246,15 @@ public class ReplHost
 
     private async Task<bool> HandleCommandAsync(ParsedCommand command, CancellationToken ct)
     {
+        // "/clear <saved-session-id>" is "/load <saved-session-id>": an argument that names a saved session
+        // (and nothing else follows it) loads that session instead of clearing. Session ids carry a persona
+        // and a timestamp, so they do not collide with persona names.
+        if (command.Type == CommandType.Clear
+            && command.Argument?.Trim() is { Length: > 0 } clearArg
+            && !clearArg.Contains(' ')
+            && _sessions.Exists(clearArg))
+            command = new ParsedCommand(CommandType.Load, clearArg);
+
         switch (command.Type)
         {
             case CommandType.Help:
@@ -307,6 +316,19 @@ public class ReplHost
                 var clearParts = (command.Argument ?? "").Split(' ', 2, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
                 try
                 {
+                    if (clearParts.Length > 0)
+                        SystemPromptBuilder.ResolveSuperPrompt(clearParts[0]); // validate before saving anything
+                    // Keep the conversation being cleared, with a transcript, automatically: no checkpoint prompt, no model call.
+                    // Skipped when there is nothing to keep. A failed save stops the clear, which would otherwise lose the history.
+                    if (_session.History.Count > 0 && _session.AutoSave("clear", withTranscript: true) is { } clearSaved)
+                    {
+                        AnsiConsole.MarkupLine(clearSaved.Error is null ? $"[green]{Markup.Escape(clearSaved.Describe())}[/]" : $"[yellow]{Markup.Escape(clearSaved.Describe())}[/]");
+                        if (!clearSaved.Saved)
+                        {
+                            AnsiConsole.MarkupLine("[yellow]Not cleared: the conversation was not saved. Use /save, then /clear.[/]");
+                            break;
+                        }
+                    }
                     _session.Reset(clearParts.Length == 0 ? null : clearParts[0]);
                 }
                 catch (ArgumentException ex)
@@ -423,6 +445,19 @@ public class ReplHost
                 {
                     AnsiConsole.MarkupLine($"[red]Session not found:[/] {Markup.Escape(loadId)}");
                     break;
+                }
+                // Keep the conversation being replaced, with a transcript, automatically: no checkpoint prompt, no model call.
+                // Skipped when it is empty or a /save just ran and nothing has been added since. A failed save stops the load.
+                if (_session.History.Count > 0
+                    && !(ReferenceEquals(_lastSavedHistory, _session.History) && _lastSavedCount == _session.History.Count)
+                    && _session.AutoSave("load", withTranscript: true) is { } loadSaved)
+                {
+                    AnsiConsole.MarkupLine(loadSaved.Error is null ? $"[green]{Markup.Escape(loadSaved.Describe())}[/]" : $"[yellow]{Markup.Escape(loadSaved.Describe())}[/]");
+                    if (!loadSaved.Saved)
+                    {
+                        AnsiConsole.MarkupLine("[yellow]Not loaded: the current conversation was not saved. Use /save, then /load.[/]");
+                        break;
+                    }
                 }
                 // Like /clear <persona>: the persona in effect when the session was saved takes over (and the
                 // handoff stack, if it was handed over). Sessions saved before the persona was recorded keep the current one.
@@ -622,8 +657,10 @@ public class ReplHost
             .AddColumn("ID")
             .AddColumn("Created")
             .AddColumn("Questions");
+        // Numbered newest first, so the number is what /load <n> takes.
+        var number = 0;
         foreach (var s in sessions)
-            table.AddRow(s.Id, LocalTime.Format(s.CreatedAt, LocalTime.Minutes), s.QuestionCount.ToString());
+            table.AddRow($"{++number}. {Markup.Escape(s.Id)}",LocalTime.Format(s.CreatedAt, LocalTime.Minutes), s.QuestionCount.ToString());
         AnsiConsole.Write(table);
         if (sessions.Count < total)
             AnsiConsole.MarkupLine($"[dim]Showing the {sessions.Count} most recent of {total} saved sessions; /sessions lists all.[/]");
@@ -647,7 +684,7 @@ public class ReplHost
             .AddRow("/help, /h, /?", "Show this help")
             .AddRow("/? <query>", "Ask the answer engine: sends the prompt \"ask_answer_engine <query>\"")
             .AddRow("/compact -N | +N | N", "Drop the oldest turns making up at least N% of the estimated tokens (-N), or keep only the most recent turns making up at least N% (+N or N). Saves the session first (with a .docx transcript) and again after, automatically, as <persona>-compact-before-<time> and -after-<time>")
-            .AddRow("/clear, /cls [[persona]] [[prompt]]", $"Start a new conversation; optionally switch persona ({string.Join(", ", SystemPromptBuilder.AvailableSuperPrompts)})")
+            .AddRow("/clear, /cls [[persona]] [[prompt]]", $"Start a new conversation; optionally switch persona ({string.Join(", ", SystemPromptBuilder.AvailableSuperPrompts)}); /clear <saved-session-id> is /load <saved-session-id>")
             .AddRow("/personas", "List the personas, including ones created with create_digital (the alchemist's tool)")
             .AddRow("/handoff <persona> [[prompt]]", "Hand the conversation, with its history, to another persona, then submit the optional prompt to it; shows the handoff stack")
             .AddRow("/return [[reason]]", "Hand the conversation back to the persona that handed it over (the same history continues); shows the handoff stack. The stack is saved with /save and restored by /load")

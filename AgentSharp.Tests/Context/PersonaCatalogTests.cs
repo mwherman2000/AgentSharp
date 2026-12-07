@@ -31,13 +31,13 @@ public class PersonaCatalogTests : IDisposable
     }
 
     [Fact]
-    public void BuiltIn_LoadsAllTwentySixPersonas_WithoutWarnings_AndAndyIsTheDefault()
+    public void BuiltIn_LoadsAllTwentySevenPersonas_WithoutWarnings_AndAndyIsTheDefault()
     {
         var catalog = PersonaCatalog.BuiltIn;
 
         Assert.Empty(catalog.Warnings);
         Assert.Equal(["andy", "angie", "connie", "donald", "fed", "jeff", "lucy", "raquel", "ray", "jeff-ray", "rosie", "code", "alchemist",
-            "airia", "connor", "devman", "erica", "erica2", "expert-steven", "keeper", "lesley", "maxine", "pope7", "robin", "tomasz", "tracey"], catalog.Keys);
+            "airia", "connor", "devman", "erica", "erica2", "expert-steven", "fr-chin", "keeper", "lesley", "maxine", "pope7", "robin", "tomasz", "tracey"], catalog.Keys);
         Assert.Equal("Andy Pando", catalog.Personas[0].Name);
         Assert.StartsWith("**You are Andy Pando", catalog.Personas[0].Prompt);
     }
@@ -50,7 +50,7 @@ public class PersonaCatalogTests : IDisposable
         Assert.Equal("connie", catalog.Find("Consort")!.Key);
         Assert.Equal("code", catalog.Find("cody")!.Key);
         Assert.Equal("jeff-ray", catalog.Find("RJ")!.Key);
-        Assert.Equal(["andy", "connie", "donald", "lucy", "ray", "code", "alchemist", "airia", "devman", "erica2", "expert-steven", "keeper", "lesley", "maxine", "pope7", "robin", "tomasz", "tracey"], catalog.HandoffKeys);
+        Assert.Equal(["andy", "connie", "donald", "lucy", "ray", "code", "alchemist", "airia", "devman", "erica2", "expert-steven", "fr-chin", "keeper", "lesley", "maxine", "pope7", "robin", "tomasz", "tracey"], catalog.HandoffKeys);
     }
 
     [Fact]
@@ -219,7 +219,7 @@ public class PersonaCatalogTests : IDisposable
 
         var text = PersonaCatalog.Load(_user, _project).DescribeList();
 
-        Assert.StartsWith("28 (andy, angie,", text);
+        Assert.StartsWith("29 (andy, angie,", text);
         Assert.Contains("tutor [user]", text);
         Assert.Contains("scribe [project]", text);
         Assert.Contains(", tracey", text);
