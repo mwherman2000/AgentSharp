@@ -285,6 +285,15 @@ public class AgentLoop
     private readonly Dictionary<string, int> _fileWriteCounts = new(StringComparer.OrdinalIgnoreCase);
     private bool _fileWriteNudged;
 
+    /// <summary>Says so when a turn ran out of iterations. The count passes the limit only then: a turn that
+    /// finished on its last allowed iteration ends with it equal to the limit.</summary>
+    private void WarnIfOutOfIterations(int iterations)
+    {
+        if (iterations <= _maxIterations) return;
+        _output.Warning($"Warning: Agent loop reached maximum iterations ({_maxIterations}). Stopping. " +
+            "Send \"continue\" to carry on, or raise the limit with --max-iterations <n> or the AGENT_MAX_ITERATIONS environment variable.");
+    }
+
     public AgentLoop(
         ILlmClient llm,
         ToolRegistry tools,
@@ -728,10 +737,7 @@ public class AgentLoop
             // Loop continues -- the LLM will see the tool results and decide next steps
         }
 
-        if (iterations >= _maxIterations)
-        {
-            _output.Warning("Warning: Agent loop reached maximum iterations. Stopping.");
-        }
+        WarnIfOutOfIterations(iterations);
 
         return fullResponseText.ToString();
     }
@@ -925,10 +931,7 @@ public class AgentLoop
             // Loop continues -- the LLM will see the tool results and decide next steps
         }
 
-        if (iterations >= _maxIterations)
-        {
-            _output.Warning("Warning: Agent loop reached maximum iterations. Stopping.");
-        }
+        WarnIfOutOfIterations(iterations);
 
         return fullResponseText.ToString();
     }
