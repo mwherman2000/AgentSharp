@@ -32,6 +32,36 @@ public class MemoryManagerTests : IDisposable
     }
 
     [Fact]
+    public async Task GetForSystemPrompt_KeepsTheNewestEntriesWhole()
+    {
+        foreach (var n in Enumerable.Range(1, 6))
+            await _manager.AppendAsync($"fact{n} {new string('x', 6000)}\n## a heading inside fact{n}\nend{n}");
+
+        var forPrompt = _manager.GetForSystemPrompt()!;
+
+        Assert.DoesNotContain("fact3 ", forPrompt);
+        Assert.DoesNotContain("end3", forPrompt);
+        foreach (var n in new[] { 4, 5, 6 })
+        {
+            Assert.Contains($"fact{n} ", forPrompt);
+            Assert.Contains($"end{n}", forPrompt);
+        }
+        Assert.Contains("Older memory is not shown", forPrompt);
+        Assert.DoesNotContain("[Memory truncated...]", forPrompt);
+    }
+
+    [Fact]
+    public async Task ForPersona_KeepsItsOwnFile()
+    {
+        await _manager.ForPersona("ray").AppendAsync("Ray's note.");
+
+        Assert.Null(_manager.Read());
+        Assert.Null(_manager.ForPersona("andy").Read());
+        Assert.Equal("MEMORY.ray.md", Path.GetFileName(_manager.ForPersona("Ray").FilePath));
+        Assert.Same(_manager, _manager.ForPersona(""));
+    }
+
+    [Fact]
     public void Read_ReturnsNull_WhenNoMemoryFileExists()
     {
         Assert.Null(_manager.Read());
@@ -77,7 +107,7 @@ public class MemoryManagerTests : IDisposable
     [Fact]
     public async Task GetForSystemPrompt_Truncates_WhenOverLimit()
     {
-        await _manager.AppendAsync(new string('x', 3000));
+        await _manager.AppendAsync(new string('x', MemoryManager.PromptBudget + 1000));
 
         var forPrompt = _manager.GetForSystemPrompt();
         Assert.NotNull(forPrompt);

@@ -52,6 +52,23 @@ public class SystemPromptBuilderTests : IDisposable
     }
 
     [Fact]
+    public async Task Build_ShowsSharedMemoryAndOnlyThisPersonasOwn()
+    {
+        var memory = new MemoryManager(_tempDir);
+        await memory.AppendAsync("Shared fact.");
+        await memory.ForPersona("andy").AppendAsync("Andy's note.");
+        await memory.ForPersona("ray").AppendAsync("Ray's note.");
+
+        var prompt = new SystemPromptBuilder(_project, memory, "andy").Build();
+
+        Assert.Contains("Shared fact.", prompt);
+        Assert.Contains("Andy's note.", prompt);
+        Assert.DoesNotContain("Ray's note.", prompt);
+        Assert.DoesNotContain("Andy's note.",
+            new SystemPromptBuilder(_project, memory, "andy", includePersonaMemory: false).Build());
+    }
+
+    [Fact]
     public void AvailableSuperPrompts_AllResolve()
     {
         foreach (var name in SystemPromptBuilder.AvailableSuperPrompts)

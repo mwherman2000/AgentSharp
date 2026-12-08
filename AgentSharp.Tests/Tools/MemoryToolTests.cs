@@ -39,6 +39,23 @@ public class MemoryToolTests : IDisposable
     }
 
     [Fact]
+    public async Task ExecuteAsync_SavesToThePersonaInCharge_UnlessShared()
+    {
+        var persona = "ray";
+        var tool = new MemoryTool(_memory, () => persona);
+
+        await tool.ExecuteAsync(JsonSerializer.SerializeToElement(new { entry = "Ray's habit." }));
+        persona = "andy";
+        await tool.ExecuteAsync(JsonSerializer.SerializeToElement(new { entry = "Andy's habit." }));
+        await tool.ExecuteAsync(JsonSerializer.SerializeToElement(new { entry = "User fact.", scope = "shared" }));
+
+        Assert.Contains("Ray's habit.", _memory.ForPersona("ray").Read());
+        Assert.Contains("Andy's habit.", _memory.ForPersona("andy").Read());
+        Assert.Contains("User fact.", _memory.Read());
+        Assert.DoesNotContain("habit", _memory.Read());
+    }
+
+    [Fact]
     public void IsWrite()
     {
         Assert.Equal(ToolRiskLevel.Write, _tool.RiskLevel);

@@ -1,7 +1,11 @@
+using System.Collections.Concurrent;
+using System.Text.RegularExpressions;
+
 namespace AgentSharpLib.Memory;
 
 /// <summary>
-/// Manages persistent memory via MEMORY.md file.
+/// Manages persistent memory: MEMORY.md, shared by every persona, and one MEMORY.&lt;persona&gt;.md beside it
+/// for what only that persona should see (<see cref="ForPersona"/>).
 /// This is a simplified version of Claude Code's memory system.
 /// Stores key facts, preferences, and context that persist across sessions.
 /// </summary>
@@ -17,11 +21,22 @@ public class MemoryManager
     // an entry. Serializing the whole read-check-write keeps every append intact.
     private readonly SemaphoreSlim _writeLock = new(1, 1);
 
+    // One instance per persona file, so concurrent writers to it share its lock.
+    private readonly ConcurrentDictionary<string, MemoryManager> _personas = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The most of one memory file that goes into the system prompt, in characters.</summary>
+    public const int PromptBudget = 20_000;
+
     public MemoryManager(string? projectDir = null)
-    {
-        projectDir ??= Directory.GetCurrentDirectory();
-        _memoryPath = Path.Combine(projectDir, "MEMORY.md");
-    }
+        : this(projectDir ?? Directory.GetCurrentDirectory(), "MEMORY.md") { }
+
+    private MemoryManager(string directory, string fileName) => _memoryPath = Path.Combine(directory, fileName);
+
+    /// <summary>The persona's own memory. No persona (a custom system prompt) gets this shared one.</summary>
+    public MemoryManager ForPersona(string? persona) =>
+        string.IsNullOrWhiteSpace(persona)
+            ? this
+            : _personas.GetOrAdd(persona, key => new MemoryManager(Path.GetDirectoryName(_memoryPath)!, $"MEMORY.{key.ToLowerInvariant()}.md"));
 
     /// <summary>Full path of the MEMORY.md file (which may not exist yet).</summary>
     public string FilePath => _memoryPath;
@@ -84,19 +99,30 @@ public class MemoryManager
         }
     }
 
+    // The heading AppendAsync writes above each entry. An entry's own "##" headings don't match it.
+    private static readonly Regex EntryStart = new(@"(?m)^(?=## \[\d{4}-\d{2}-\d{2} )");
+
     /// <summary>
-    /// Get memory contents formatted for the system prompt.
+    /// Get memory contents formatted for the system prompt: the newest entries that fit in
+    /// <see cref="PromptBudget"/>, whole, oldest first. A newest entry too big on its own is cut short.
     /// </summary>
     public string? GetForSystemPrompt()
     {
         var content = Read();
         if (content is null) return null;
 
-        // Truncate if too long to avoid consuming too much context
-        const int maxLength = 2000;
-        if (content.Length > maxLength)
-            content = content[..maxLength] + "\n\n[Memory truncated...]";
+        if (content.Length <= PromptBudget)
+            return content;
 
-        return content;
+        var entries = EntryStart.Split(content).Where(e => e.Length > 0).ToList();
+        var first = entries.Count;
+        for (var length = 0; first > 0 && length + entries[first - 1].Length <= PromptBudget; first--)
+            length += entries[first - 1].Length;
+
+        var shown = first < entries.Count
+            ? string.Concat(entries.Skip(first))
+            : entries[^1][..PromptBudget] + "\n\n[Memory truncated...]";
+        var omitted = Math.Min(first, entries.Count - 1);
+        return omitted == 0 ? shown : $"[Older memory is not shown here; all of it is in {_memoryPath}]\n\n{shown}";
     }
 }

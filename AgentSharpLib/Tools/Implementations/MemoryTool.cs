@@ -5,7 +5,7 @@ namespace AgentSharpLib.Tools.Implementations;
 
 /// <summary>
 /// Lets the LLM record a fact, preference, or piece of context to persistent
-/// memory (MEMORY.md). SystemPromptBuilder reads it back via
+/// memory: the current persona's own, or the one every persona shares. SystemPromptBuilder reads it back via
 /// MemoryManager.GetForSystemPrompt() and injects it into the system prompt of
 /// future sessions in this project -- this tool is the write side of that loop.
 /// Requires a MemoryManager instance, so it's registered manually rather than
@@ -14,19 +14,23 @@ namespace AgentSharpLib.Tools.Implementations;
 public class MemoryTool : ToolBase
 {
     private readonly MemoryManager _memory;
+    private readonly Func<string?> _persona;
 
     public override string Name => "remember";
     public override string Description =>
         "Record a fact, preference, or piece of context to persistent memory. " +
         "Saved entries are automatically included in the system prompt of future " +
-        "sessions in this project. Use this for information worth remembering " +
+        "sessions in this project: your own memory is seen only by you (the current persona), shared " +
+        "memory by every persona. Use this for information worth remembering " +
         "across conversations (user preferences, project conventions, recurring " +
         "gotchas) -- not for details only relevant to the current task.";
     public override ToolRiskLevel RiskLevel => ToolRiskLevel.Write;
 
-    public MemoryTool(MemoryManager memory)
+    /// <param name="persona">The persona in charge at the time of a call; none means everything is shared.</param>
+    public MemoryTool(MemoryManager memory, Func<string?>? persona = null)
     {
         _memory = memory;
+        _persona = persona ?? (() => null);
     }
 
     protected override JsonElement BuildInputSchema() => SchemaFrom(new
@@ -38,6 +42,13 @@ public class MemoryTool : ToolBase
             {
                 type = "string",
                 description = "The fact or context to remember, written so it still makes sense read out of context in a future session"
+            },
+            scope = new
+            {
+                type = "string",
+                @enum = new[] { "persona", "shared" },
+                description = "Who should see it. 'persona' (default): only you, for how you do your own work. " +
+                              "'shared': every persona, for facts about the user or the project."
             }
         },
         required = new[] { "entry" }
@@ -46,7 +57,12 @@ public class MemoryTool : ToolBase
     public override async Task<ToolResult> ExecuteAsync(JsonElement input, CancellationToken ct = default)
     {
         var entry = GetRequiredString(input, "entry");
-        await _memory.AppendAsync(entry);
-        return ToolResult.Success("Saved to memory.");
+        var scope = GetOptionalString(input, "scope") ?? "persona";
+        if (scope is not ("persona" or "shared"))
+            return ToolResult.Error($"Unknown scope: {scope}. Use 'persona' or 'shared'.");
+
+        var target = scope == "shared" ? _memory : _memory.ForPersona(_persona());
+        await target.AppendAsync(entry);
+        return ToolResult.Success(target == _memory ? "Saved to shared memory." : "Saved to your own memory.");
     }
 }

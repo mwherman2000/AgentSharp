@@ -500,18 +500,28 @@ public class ReplHost
                 break;
 
             case CommandType.Memory:
-                if (command.Argument == "clear")
+                if (_session.Memory is not { } shared || _session.PersonaMemory is not { } own)
+                    AnsiConsole.MarkupLine("[dim]Memory is turned off.[/]");
+                else if (command.Argument is "clear" or "clear shared")
                 {
-                    _session.Memory?.Clear();
-                    AnsiConsole.MarkupLine("[green]Memory cleared.[/]");
+                    var target = command.Argument == "clear" ? own : shared;
+                    AnsiConsole.MarkupLine(target.Clear()
+                        ? $"[green]Cleared {Markup.Escape(Path.GetFileName(target.FilePath))}.[/]"
+                        : $"[dim]{Markup.Escape(Path.GetFileName(target.FilePath))} has nothing to clear.[/]");
                 }
+                else if (command.Argument is not null)
+                    AnsiConsole.MarkupLine("[yellow]Usage: /memory [[clear [[shared]]]][/]");
                 else
                 {
-                    var mem = _session.Memory?.Read();
-                    if (mem is null)
+                    var found = false;
+                    foreach (var file in new[] { shared, own }.Distinct())
+                    {
+                        if (file.Read() is not { } mem) continue;
+                        AnsiConsole.Write(new Panel(Markup.Escape(mem)).Header(Markup.Escape(Path.GetFileName(file.FilePath))));
+                        found = true;
+                    }
+                    if (!found)
                         AnsiConsole.MarkupLine("[dim]No memory file found.[/]");
-                    else
-                        AnsiConsole.Write(new Panel(Markup.Escape(mem)).Header("MEMORY.md"));
                 }
                 break;
 
@@ -702,7 +712,7 @@ public class ReplHost
             .AddRow("/sessions, /ls [[N]]", "List saved conversations, or only the N most recent")
             .AddRow("/status", "Model, superprompts, handoff stack, tools, token usage, directory")
             .AddRow("/model", "Show the current provider and model")
-            .AddRow("/memory, /mem [[clear]]", "Show MEMORY.md, or delete it")
+            .AddRow("/memory, /mem [[clear [[shared]]]]", "Show memory; clear this persona's, or the shared one")
             .AddRow("/transcribe [[name]] [[--tools]] [[--no-thinking]]", "Write a Q&A transcript (<name>.md, or <name>.docx; without a name it is <persona>-transcription-<time>.docx); --tools adds tool calls and results, --no-thinking omits thoughts")
             .AddRow("/exit, /quit, /q", "Do a /save (checkpoint, session and .docx transcript), then quit")
             .AddRow("Ctrl+C", "Interrupt the agent mid-reply (at the prompt: quit)");

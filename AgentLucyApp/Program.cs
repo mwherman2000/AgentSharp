@@ -513,26 +513,35 @@ async Task PrintStatusAsync()
     lucy.History.AddStatusRecord(string.Join(Environment.NewLine, rows));
 }
 
-// /memory shows MEMORY.md; /memory clear deletes it.
+// /memory shows the shared and persona memory; /memory clear deletes the persona's, clear shared the shared one.
 void HandleMemory(string? argument)
 {
-    if (lucy.Memory is not { } memory)
+    if (lucy.Memory is not { } shared || lucy.PersonaMemory is not { } own)
     {
         Console.WriteLine("Memory is turned off.");
         return;
     }
     if (argument is null)
     {
-        var content = memory.Read();
-        Console.WriteLine(content ?? $"No memory yet ({memory.FilePath}).");
+        var found = false;
+        foreach (var file in new[] { shared, own }.Distinct())
+        {
+            if (file.Read() is not { } content) continue;
+            Console.WriteLine($"--- {file.FilePath} ---");
+            Console.WriteLine(content);
+            found = true;
+        }
+        if (!found) Console.WriteLine($"No memory yet ({own.FilePath}).");
         return;
     }
-    if (argument.Equals("clear", StringComparison.OrdinalIgnoreCase))
+    var target = argument.ToLowerInvariant() switch { "clear" => own, "clear shared" => shared, _ => null };
+    if (target is null)
     {
-        Console.WriteLine(memory.Clear() ? "Memory cleared." : "No memory to clear.");
+        Console.WriteLine("Usage: /memory [clear [shared]]");
         return;
     }
-    Console.WriteLine("Usage: /memory [clear]");
+    var name = Path.GetFileName(target.FilePath);
+    Console.WriteLine(target.Clear() ? $"Cleared {name}." : $"{name} has nothing to clear.");
 }
 
 string? TryWriteTranscript(string name, TranscriptOptions? options = null)
@@ -565,7 +574,7 @@ static void PrintHelp(string agentName)
           /sessions, /ls [N]                List saved conversations, or only the N most recent
           /status                           Model, superprompts, handoff stack, tools, token usage, directory
           /model                            Show the current provider and model
-          /memory, /mem [clear]             Show {agentName}'s MEMORY.md, or delete it
+          /memory, /mem [clear [shared]]    Show memory; clear {agentName}'s, or the shared one
           /transcribe [name] [--tools] [--no-thinking]
                                             Write a Q&A transcript (<name>.md, or <name>.docx);
                                             --tools adds tool calls and results, --no-thinking omits thoughts

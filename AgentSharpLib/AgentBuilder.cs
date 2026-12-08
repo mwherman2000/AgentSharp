@@ -177,14 +177,15 @@ public sealed class AgentBuilder
 
         if (_subAgents)
         {
-            var subAgentPrompt = _systemPrompt ?? new SystemPromptBuilder(project, memory, superPrompt).Build();
+            var subAgentPrompt = _systemPrompt ?? // Built once, so it carries no persona's own memory: after a handoff it would be the wrong one.
+                new SystemPromptBuilder(project, memory, superPrompt, includePersonaMemory: false).Build();
             var orchestrator = new AgentOrchestrator(llm, tools, approval, subAgentPrompt, maxTokens, maxIterations, output: output, sessionUsage: usage, toolScope: toolScope);
             tools.Register(new SubAgentTool(orchestrator));
         }
         if (_builtInTools)
             tools.Register(new AnswerEngineTool(llm, usage));
         if (memory is not null)
-            tools.Register(new MemoryTool(memory));
+            tools.Register(new MemoryTool(memory, () => toolScope.Persona));
         // Not offered with a custom system prompt: a handoff would replace it with a persona.
         HandoffQueue? handoff = null;
         if (_handoff && _systemPrompt is null)

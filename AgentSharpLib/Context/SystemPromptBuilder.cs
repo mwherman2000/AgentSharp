@@ -18,6 +18,7 @@ public class SystemPromptBuilder
     private readonly MemoryManager? _memory;
     private readonly string _basePrompt;
     private readonly string _personaKey;
+    private readonly bool _includePersonaMemory;
     private readonly bool _offerHandoff;
     private readonly string? _handoffContext;
     private readonly string? _returnTo;
@@ -40,8 +41,9 @@ public class SystemPromptBuilder
     /// came before it, without being told which of them wrote which earlier turn.</param>
     public SystemPromptBuilder(ProjectContext project, MemoryManager? memory = null, string? superPrompt = null,
         bool offerHandoff = false, string? handoffContext = null, string? returnTo = null,
-        IReadOnlyList<string>? handoffStack = null)
+        IReadOnlyList<string>? handoffStack = null, bool includePersonaMemory = true)
     {
+        _includePersonaMemory = includePersonaMemory;
         _returnTo = returnTo;
         _handoffStack = handoffStack ?? [];
         _project = project;
@@ -188,11 +190,21 @@ public class SystemPromptBuilder
             sb.Append(BuildHandoffCatalog());
 
         // Persistent memory (written via the "remember" tool, read back here)
-        var memoryContent = _memory?.GetForSystemPrompt();
-        if (memoryContent is not null)
+        var shared = _memory?.GetForSystemPrompt();
+        var own = _includePersonaMemory ? _memory?.ForPersona(_personaKey).GetForSystemPrompt() : null;
+        if (shared is not null || own is not null)
         {
             sb.AppendLine("\n# Memory");
-            sb.AppendLine(memoryContent);
+            if (shared is not null)
+            {
+                sb.AppendLine("## Shared by all personas");
+                sb.AppendLine(shared);
+            }
+            if (own is not null)
+            {
+                sb.AppendLine($"## Yours alone ({_personaKey})");
+                sb.AppendLine(own);
+            }
         }
 
         return sb.ToString();

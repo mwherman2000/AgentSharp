@@ -32,8 +32,12 @@ public sealed class AgentSession
     public IAgentOutput Output { get; }
     public ProjectContext Project { get; }
 
-    /// <summary>Project memory (MEMORY.md), or null if built without memory.</summary>
+    /// <summary>Project memory shared by every persona (MEMORY.md), or null if built without memory.</summary>
     public MemoryManager? Memory { get; }
+
+    /// <summary>The memory only the persona in charge sees; <see cref="Memory"/> itself under a custom system
+    /// prompt, and null if built without memory.</summary>
+    public MemoryManager? PersonaMemory => Memory?.ForPersona(_toolScope.Persona);
 
     /// <summary>Where <see cref="AutoSave"/> writes sessions, or null if the session was built without
     /// one (then nothing is saved automatically).</summary>

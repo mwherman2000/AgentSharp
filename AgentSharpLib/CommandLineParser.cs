@@ -66,7 +66,7 @@ public static class CommandLineParser
         ("/sessions [N]", "List saved sessions, or the N most recent"),
         ("/status", "Agent status"),
         ("/model", "Show the current provider and model"),
-        ("/memory [clear]", "View or delete memory"),
+        ("/memory [clear [shared]]", "View memory; delete this persona's, or the shared one"),
         ("/transcribe [name]", "Write a Q&A transcript"),
         ("/request", "Toggle request trace"),
         ("/history", "Toggle history trace"),

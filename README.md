@@ -11,7 +11,7 @@ Point it at a project directory, give it a task in plain English, and it reads, 
 - **Tiered safety model** — read-only tools run automatically, write tools run and log, and destructive operations (`rm -rf`, `sudo`, force pushes, etc., detected by a shell command classifier) always prompt for approval.
 - **SSRF-hardened web fetch** — the web fetch tool blocks requests to private/internal network addresses.
 - **Multi-agent orchestration** — the primary agent can delegate sub-tasks to sub-agents via a dedicated orchestrator and tool.
-- **Persistent memory & sessions** — a per-project `MEMORY.md` carries facts and preferences across runs; conversations can be saved and reloaded by session ID.
+- **Persistent memory & sessions** — a per-project `MEMORY.md` shared by all personas, plus a `MEMORY.<persona>.md` for each, carries facts and preferences across runs (the newest 20,000 characters of each go into the prompt); conversations can be saved and reloaded by session ID.
 - **Streaming by default** — token-by-token streaming responses, with a `/sync` toggle to fall back to non-streaming request/response for debugging or comparison.
 - **Interactive REPL or one-shot mode** — drive it conversationally or fire a single prompt and exit, ideal for scripting.
 
@@ -112,7 +112,7 @@ dotnet run --project AgentSharpApp
 | `/sessions [N]` | List saved sessions, or only the N most recent |
 | `/status` | Agent status, including the available superprompts |
 | `/model` | Show the current provider and model |
-| `/memory [clear]` | View or delete memory |
+| `/memory [clear [shared]]` | View memory; delete this persona's, or the shared one |
 | `/transcribe [name]` | Write a Q&A transcript |
 | `/request` | Toggle request trace |
 | `/history` | Toggle history trace |
@@ -173,6 +173,36 @@ allow" does not apply to it). Debugging and a demo script are in
 The `write_file` and `edit_file` tools also ask before changing a persona file: anything in an
 `.agentsharp/superprompts` folder, or a `.md` file in `AgentSharpLib/Superprompts` (the built-in personas).
 
+## Memory
+
+The `remember` tool saves entries to plain Markdown files in the working directory. Run from another folder
+(or with another `--dir`) and you get a different memory.
+
+| File | Who sees it | `remember` scope |
+|---|---|---|
+| `MEMORY.<persona>.md`, such as `MEMORY.andy.md` | that persona only | `persona` (default) |
+| `MEMORY.md` | every persona | `shared`, for facts about you or the project |
+
+- **What reaches the model.** Up to 20,000 characters of each file: the newest entries that fit, each one
+  whole (a newest entry bigger than that on its own is cut short). Older entries stay in the file, and the
+  prompt gives its path so the model can read it. Both files full is about 40,000 characters, roughly
+  10,000 tokens, sent with every request.
+- **When it is read.** Memory is part of the system prompt, so a new entry is seen when that is next rebuilt
+  (see [When the system prompt is loaded](#when-the-system-prompt-is-loaded)).
+- **Handoffs.** The persona taking over gets its own memory and the shared one.
+- **Sub-agents** are given the shared memory only. What one saves with `persona` scope goes to the persona
+  in charge.
+- **Custom system prompt.** There is no persona, so everything is shared.
+- **Commands.** `/memory` shows the shared file and the current persona's. `/memory clear` deletes the current
+  persona's; `/memory clear shared` deletes `MEMORY.md`. Under a custom system prompt both delete `MEMORY.md`.
+
+**Upgrading.** An existing `MEMORY.md` is now the shared memory, so every persona still sees its newest
+entries. Before this change `/memory clear` deleted that file; it now takes `/memory clear shared`. Earlier
+versions sent only the first 2,000 characters, which left out nearly every entry once the file grew.
+
+The files are not covered by this repository's `.gitignore`, so check before committing if you run the agent
+in a source folder.
+
 ## Project structure
 
 ```
@@ -213,7 +243,7 @@ var agent = await new AgentBuilder()
 var answer = await agent.SendAsync("Summarize this repository.");
 ```
 
-By default the agent gets all built-in tools, sub-agents, project memory (`MEMORY.md`), and a
+By default the agent gets all built-in tools, sub-agents, project memory (`MEMORY.md` and one file per persona), and a
 system prompt built from the persona plus a scan of the current directory. Output is discarded
 and Destructive tools (e.g. `run_shell`) are denied unless you plug in your own:
 
