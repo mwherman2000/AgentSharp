@@ -16,6 +16,6 @@ public static class AgentFlags
     public static bool SyncMode;
 
     /// <summary>When true, the status line also says how long ago the stream last sent anything, and how many
-    /// pings it has sent. Toggled via the /heartbeat REPL command.</summary>
-    public static bool Heartbeat;
+    /// pings it has sent. On by default; toggled via the /heartbeat REPL command.</summary>
+    public static bool Heartbeat = true;
 }
