@@ -93,8 +93,8 @@ public class ToolInputStatusTests
 
     [Theory]
     [InlineData(null, 0, " (nothing received yet)")]
-    [InlineData(3, 1, " (last data 3s ago, 1 ping)")]
-    [InlineData(65, 2, " (last data 1m 05s ago, 2 pings)")]
+    [InlineData(3, 1, " (1 ping, 3s)")]
+    [InlineData(65, 2, " (2 pings, 1m 05s)")]
     public void HeartbeatText_ShowsTheLastDataAndPings(int? seconds, int pings, string expected) => Assert.Equal(expected,
         ToolInputStatusLine.FormatHeartbeat(seconds is { } s ? TimeSpan.FromSeconds(s) : null, pings));
 

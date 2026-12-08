@@ -85,7 +85,7 @@ public sealed class ToolInputStatusLine
         AgentFlags.Heartbeat ? FormatHeartbeat(_sinceData.IsRunning ? _sinceData.Elapsed : null, _pings) : "";
 
     internal static string FormatHeartbeat(TimeSpan? sinceData, int pings) => sinceData is { } since
-        ? $" (last data {Time(since)} ago, {pings} {(pings == 1 ? "ping" : "pings")})"
+        ? $" ({pings} {(pings == 1 ? "ping" : "pings")}, {Time(since)})"
         : " (nothing received yet)";
 
     public void Stop()
