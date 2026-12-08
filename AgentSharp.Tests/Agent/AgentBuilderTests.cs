@@ -305,9 +305,26 @@ public class AgentBuilderTests
             ["Provider", "Model", "Superprompt", "Superprompts", "Handoff stack", "Sync mode", "Timeout (streaming)",
              "Timeout (non-streaming)", "Max tokens", "Max iterations", "Tools", "Turns", "Messages", "Pre-compact session",
              "Context", "Tokens",
-             "Cache", "Session", "Directory", "Git branch", "Memory"],
+             "Cache", "Session", "Directory", "Git branch", "Persona memory", "Shared memory"],
             rows.Select(r => r.Label));
         Assert.Equal("Handoff stack: (empty)", rows.Single(r => r.Label == "Handoff stack").ToString());
+    }
+
+    [Fact]
+    public async Task StatusReport_NamesTheMemoryOfThePersonaInCharge()
+    {
+        var session = await new AgentBuilder().WithLlmClient(new FakeStreamingLlmClient()).WithoutProjectScan()
+            .WithSuperPrompt("andy").BuildAsync();
+
+        async Task<string> File(string label) =>
+            Path.GetFileName((await StatusReport.BuildAsync(session)).Single(r => r.Label == label).Value);
+
+        Assert.Equal("MEMORY.andy.md", await File("Persona memory"));
+        Assert.Equal("MEMORY.md", await File("Shared memory"));
+
+        session.Handoff("ray");
+
+        Assert.Equal("MEMORY.ray.md", await File("Persona memory"));
     }
 
     [Fact]

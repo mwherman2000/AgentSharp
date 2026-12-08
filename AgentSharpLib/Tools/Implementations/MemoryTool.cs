@@ -5,7 +5,7 @@ namespace AgentSharpLib.Tools.Implementations;
 
 /// <summary>
 /// Lets the LLM record a fact, preference, or piece of context to persistent
-/// memory: the current persona's own, or the one every persona shares. SystemPromptBuilder reads it back via
+/// memory: the one every persona shares, or the current persona's own. SystemPromptBuilder reads it back via
 /// MemoryManager.GetForSystemPrompt() and injects it into the system prompt of
 /// future sessions in this project -- this tool is the write side of that loop.
 /// Requires a MemoryManager instance, so it's registered manually rather than
@@ -20,8 +20,8 @@ public class MemoryTool : ToolBase
     public override string Description =>
         "Record a fact, preference, or piece of context to persistent memory. " +
         "Saved entries are automatically included in the system prompt of future " +
-        "sessions in this project: your own memory is seen only by you (the current persona), shared " +
-        "memory by every persona. Use this for information worth remembering " +
+        "sessions in this project: shared memory is seen by every persona, your own memory only by you " +
+        "(the current persona). Use this for information worth remembering " +
         "across conversations (user preferences, project conventions, recurring " +
         "gotchas) -- not for details only relevant to the current task.";
     public override ToolRiskLevel RiskLevel => ToolRiskLevel.Write;
@@ -46,9 +46,9 @@ public class MemoryTool : ToolBase
             scope = new
             {
                 type = "string",
-                @enum = new[] { "persona", "shared" },
-                description = "Who should see it. 'persona' (default): only you, for how you do your own work. " +
-                              "'shared': every persona, for facts about the user or the project."
+                @enum = new[] { "shared", "persona" },
+                description = "Who should see it. 'shared' (default): every persona, for facts about the user or the project. " +
+                              "'persona': only you, for how you do your own work."
             }
         },
         required = new[] { "entry" }
@@ -57,9 +57,9 @@ public class MemoryTool : ToolBase
     public override async Task<ToolResult> ExecuteAsync(JsonElement input, CancellationToken ct = default)
     {
         var entry = GetRequiredString(input, "entry");
-        var scope = GetOptionalString(input, "scope") ?? "persona";
+        var scope = GetOptionalString(input, "scope") ?? "shared";
         if (scope is not ("persona" or "shared"))
-            return ToolResult.Error($"Unknown scope: {scope}. Use 'persona' or 'shared'.");
+            return ToolResult.Error($"Unknown scope: {scope}. Use 'shared' or 'persona'.");
 
         var target = scope == "shared" ? _memory : _memory.ForPersona(_persona());
         await target.AppendAsync(entry);

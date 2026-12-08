@@ -55,9 +55,16 @@ public static class StatusReport
             new("Session", $"{SessionUsage.FormatElapsed(session.Usage.Elapsed)} elapsed, {session.Usage.TotalTokens:N0} tokens", "(all conversations and sub-agents)"),
             new("Directory", session.Project.WorkingDirectory),
             new("Git branch", session.Project.GitBranch ?? "N/A"),
-            new("Memory", session.Memory?.FilePath ?? "off"),
+            // Under a custom system prompt there is no persona, so its "own" memory is the shared one.
+            MemoryRow("Persona memory", session.PersonaMemory == session.Memory ? null : session.PersonaMemory, session.Memory is null),
+            MemoryRow("Shared memory", session.Memory, session.Memory is null),
         ];
     }
+
+    private static StatusRow MemoryRow(string label, MemoryManager? memory, bool off) =>
+        memory is null
+            ? new(label, off ? "off" : "(none)")
+            : new(label, memory.FilePath, File.Exists(memory.FilePath) ? null : "(not created yet)");
 
     private static string FormatCacheHitRate(AgentLoop loop)
     {

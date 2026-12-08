@@ -63,6 +63,8 @@ public class SystemPromptBuilderTests : IDisposable
 
         Assert.Contains("Shared fact.", prompt);
         Assert.Contains("Andy's note.", prompt);
+        Assert.Contains("your own memory overrides shared memory", prompt);
+        Assert.True(prompt.IndexOf("Shared fact.", StringComparison.Ordinal) < prompt.IndexOf("Andy's note.", StringComparison.Ordinal));
         Assert.DoesNotContain("Ray's note.", prompt);
         Assert.DoesNotContain("Andy's note.",
             new SystemPromptBuilder(_project, memory, "andy", includePersonaMemory: false).Build());

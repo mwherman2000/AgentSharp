@@ -195,6 +195,7 @@ public class SystemPromptBuilder
         if (shared is not null || own is not null)
         {
             sb.AppendLine("\n# Memory");
+            sb.AppendLine("If entries conflict, your own memory overrides shared memory, and a newer entry overrides an older one.");
             if (shared is not null)
             {
                 sb.AppendLine("## Shared by all personas");

@@ -180,13 +180,18 @@ The `remember` tool saves entries to plain Markdown files in the working directo
 
 | File | Who sees it | `remember` scope |
 |---|---|---|
-| `MEMORY.<persona>.md`, such as `MEMORY.andy.md` | that persona only | `persona` (default) |
-| `MEMORY.md` | every persona | `shared`, for facts about you or the project |
+| `MEMORY.md` | every persona | `shared` (default), for facts about you or the project |
+| `MEMORY.<persona>.md`, such as `MEMORY.andy.md` | that persona only | `persona`, for how it does its own work |
+
+The model chooses the scope; say "remember this for everyone" or "just for you" to steer it.
 
 - **What reaches the model.** Up to 20,000 characters of each file: the newest entries that fit, each one
   whole (a newest entry bigger than that on its own is cut short). Older entries stay in the file, and the
   prompt gives its path so the model can read it. Both files full is about 40,000 characters, roughly
   10,000 tokens, sent with every request.
+- **Conflicts.** The shared entries come first, then the persona's own, each oldest first. The prompt tells the
+  model that its own memory overrides shared memory and a newer entry overrides an older one. This is an
+  instruction to the model; nothing in the code merges or removes entries.
 - **When it is read.** Memory is part of the system prompt, so a new entry is seen when that is next rebuilt
   (see [When the system prompt is loaded](#when-the-system-prompt-is-loaded)).
 - **Handoffs.** The persona taking over gets its own memory and the shared one.
