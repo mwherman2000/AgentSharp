@@ -125,6 +125,8 @@ public class AgentLoopTelemetryTests
             toolCallId.Equals(a.GetTagItem("tool.id")));
 
         Assert.Equal(tool.Name, toolActivity.GetTagItem("tool.name"));
+        Assert.Equal("main", toolActivity.GetTagItem("agent.id"));
+        Assert.Equal("main", toolActivity.GetTagItem("agent.name"));
         Assert.Equal(false, toolActivity.GetTagItem("tool.is_error"));
         Assert.Equal(ActivityStatusCode.Unset, toolActivity.Status);
     }

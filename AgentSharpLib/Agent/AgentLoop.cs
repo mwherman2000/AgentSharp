@@ -42,6 +42,18 @@ public class AgentLoop
     /// stomp on each other's turn numbers in telemetry.</summary>
     private int _turnNumber;
 
+    /// <summary>Which agent this loop is. Sub-agents set their own; everything else is the top-level agent.</summary>
+    public AgentIdentity Identity { get; init; } = AgentIdentity.Main;
+
+    /// <summary>Starts a telemetry span that says which agent it belongs to.</summary>
+    private Activity? StartSpan(string name)
+    {
+        var activity = AgentTelemetry.Source.StartActivity(name);
+        activity?.SetTag("agent.id", Identity.Id);
+        activity?.SetTag("agent.name", Identity.Name);
+        return activity;
+    }
+
     /// <summary>The model's context window in tokens. The default matches the 1,000,000-token
     /// limit the API reports for the models this app targets.</summary>
     public int ContextWindowTokens { get; init; } = 1_000_000;
@@ -391,7 +403,7 @@ public class AgentLoop
         _turnToolExecutions = 0;
         ResetStallTracking();
         _unreadFailures = [];
-        using var turnActivity = AgentTelemetry.Source.StartActivity("agent.turn");
+        using var turnActivity = StartSpan("agent.turn");
         turnActivity?.SetTag("turn.number", _turnNumber);
         turnActivity?.SetTag("turn.mode", "streaming");
         AddUserPrompt(userMessage, kind);
@@ -407,7 +419,7 @@ public class AgentLoop
 
             // --- THINK: Call the LLM with full history ---
             var request = BuildRequest();
-            using var llmActivity = AgentTelemetry.Source.StartActivity("llm.request");
+            using var llmActivity = StartSpan("llm.request");
             llmActivity?.SetTag("llm.messages.count", request.Messages.Count);
             llmActivity?.SetTag("llm.tools.count", request.Tools?.Count ?? 0);
             if (AgentFlags.RequestTrace) _output.Trace($"\n{_turnNumber}>>>request: {TraceJson(request)}");
@@ -743,7 +755,7 @@ public class AgentLoop
         _turnToolExecutions = 0;
         ResetStallTracking();
         _unreadFailures = [];
-        using var turnActivity = AgentTelemetry.Source.StartActivity("agent.turn");
+        using var turnActivity = StartSpan("agent.turn");
         turnActivity?.SetTag("turn.number", _turnNumber);
         turnActivity?.SetTag("turn.mode", "non-streaming");
         AddUserPrompt(userMessage, kind);
@@ -759,7 +771,7 @@ public class AgentLoop
 
             // --- THINK: Call the LLM with full history ---
             var request = BuildRequest();
-            using var llmActivity = AgentTelemetry.Source.StartActivity("llm.request");
+            using var llmActivity = StartSpan("llm.request");
             llmActivity?.SetTag("llm.messages.count", request.Messages.Count);
             llmActivity?.SetTag("llm.tools.count", request.Tools?.Count ?? 0);
             if (AgentFlags.RequestTrace) _output.Trace($"\n{_turnNumber}>>>request: {TraceJson(request)}");
@@ -1343,7 +1355,7 @@ public class AgentLoop
             _turnToolExecutions++;
             _totalToolExecutions++;
 
-            using var toolActivity = AgentTelemetry.Source.StartActivity($"tool.{toolUse.Name}");
+            using var toolActivity = StartSpan($"tool.{toolUse.Name}");
             toolActivity?.SetTag("tool.id", toolUse.Id);
             toolActivity?.SetTag("tool.name", toolUse.Name);
             toolActivity?.SetTag("tool.execution.turn_count", _turnToolExecutions);
@@ -1391,7 +1403,7 @@ public class AgentLoop
             // Safety gate: check approval
             if (tool is not null)
             {
-                var approved = await _approval.CheckApprovalAsync(tool, inputSummary, toolUse.Input, ct);
+                var approved = await _approval.CheckApprovalAsync(tool, inputSummary, toolUse.Input, ct, Identity);
                 if (!approved)
                 {
                     var deniedResult = ToolResult.Error(DeniedMessage);

@@ -110,8 +110,8 @@ public class SubAgentTool : ToolBase
         if (string.IsNullOrWhiteSpace(task))
             return ToolResult.Error("'task' is required for single mode.");
 
-        var result = await _orchestrator.RunSingleAsync(name, task, ct);
-        return ToolResult.Success($"Sub-agent '{name}' result:\n\n{result}");
+        var (result, agent) = await _orchestrator.RunSingleInternalAsync(name, task, ct);
+        return ToolResult.Success($"Sub-agent '{name}' #{agent.Id} result:\n\n{result}");
     }
 
     private async Task<ToolResult> RunParallelAsync(JsonElement input, CancellationToken ct)
@@ -159,7 +159,7 @@ public class SubAgentTool : ToolBase
         foreach (var r in results)
         {
             var status = r.IsSuccess ? "SUCCESS" : "FAILED";
-            sb.AppendLine($"--- [{status}] {r.Name} ---");
+            sb.AppendLine($"--- [{status}] {r.Name} #{r.AgentId} ---");
             sb.AppendLine(r.Output);
             sb.AppendLine();
         }

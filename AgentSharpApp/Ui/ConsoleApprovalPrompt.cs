@@ -31,6 +31,8 @@ public sealed class ConsoleApprovalPrompt : IApprovalPrompt
         AnsiConsole.Write(new Rule($"[yellow]Approval Required[/]").RuleStyle("yellow"));
         AnsiConsole.MarkupLine($"[yellow]Tool:[/] [bold]{Markup.Escape(request.ToolName)}[/]");
         AnsiConsole.MarkupLine($"[yellow]Risk:[/] [red]{request.RiskLevel}[/]");
+        if (request.Agent is { } agent)
+            AnsiConsole.MarkupLine($"[yellow]Agent:[/] {Markup.Escape(agent.Label)}");
         if (request.DangerReason is not null)
             AnsiConsole.MarkupLine($"[red]Warning:[/] {Markup.Escape(request.DangerReason)}");
         if (request.ToolName == "run_shell")

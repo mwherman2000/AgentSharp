@@ -19,8 +19,9 @@ namespace AgentSharpLib.Agent.MultiAgent;
 /// </summary>
 public class SubAgent
 {
-    public string Id { get; }
-    public string Name { get; }
+    public string Id => Identity.Id;
+    public string Name => Identity.Name;
+    public AgentIdentity Identity { get; }
     public SubAgentStatus Status { get; private set; }
     public string? Result { get; private set; }
     public string? Error { get; private set; }
@@ -38,10 +39,10 @@ public class SubAgent
         int maxTokens = AgentLoop.DefaultMaxTokens,
         int maxIterations = AgentLoop.DefaultMaxIterations,
         IAgentOutput? output = null,
-        SessionUsage? sessionUsage = null)
+        SessionUsage? sessionUsage = null,
+        string? id = null)
     {
-        Id = Guid.NewGuid().ToString("N")[..8];
-        Name = name;
+        Identity = new AgentIdentity(id ?? NewId(), name);
         Status = SubAgentStatus.Pending;
         _cts = new CancellationTokenSource();
 
@@ -68,8 +69,11 @@ public class SubAgent
                 isolatedTools.Register(tool);
         }
 
-        _loop = new AgentLoop(llm, isolatedTools, approval, subAgentPrompt, maxTokens: maxTokens, maxIterations: maxIterations, output: output, sessionUsage: sessionUsage);
+        _loop = new AgentLoop(llm, isolatedTools, approval, subAgentPrompt, maxTokens: maxTokens, maxIterations: maxIterations, output: output, sessionUsage: sessionUsage)
+        { Identity = Identity };
     }
+
+    internal static string NewId() => Guid.NewGuid().ToString("N")[..8];
 
     /// <summary>
     /// Run the sub-agent's task. Returns the final text response.

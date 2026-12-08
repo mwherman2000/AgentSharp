@@ -76,11 +76,11 @@ public class AgentOrchestrator
     /// </summary>
     public SubAgent Spawn(string name, string task) => Spawn(name, task, _output);
 
-    private SubAgent Spawn(string name, string task, IAgentOutput output)
+    private SubAgent Spawn(string name, string task, IAgentOutput output, string? id = null)
     {
         // A sub-agent works for the persona that delegated, so it gets only the tools that persona may use.
         var tools = _toolScope is null ? _tools : _tools.Filtered(_toolScope.Permits);
-        var agent = new SubAgent(name, task, _llm, tools, _approval, _systemPrompt, _maxTokens, _maxIterations, output, _sessionUsage);
+        var agent = new SubAgent(name, task, _llm, tools, _approval, _systemPrompt, _maxTokens, _maxIterations, output, _sessionUsage, id);
         _agents[agent.Id] = agent;
         return agent;
     }
@@ -99,15 +99,15 @@ public class AgentOrchestrator
     /// its result so callers that need the agent's final Id/Status (e.g.
     /// RunSequentialAsync) don't have to guess which agent just ran.
     /// </summary>
-    private async Task<(string result, SubAgent agent)> RunSingleInternalAsync(string name, string task, CancellationToken ct)
+    internal async Task<(string result, SubAgent agent)> RunSingleInternalAsync(string name, string task, CancellationToken ct)
     {
         var agent = Spawn(name, task);
 
-        _output.SubAgentStarted(name, task, inBatch: false);
+        _output.SubAgentStarted(agent.Identity.Label, task, inBatch: false);
 
         var result = await agent.RunAsync(task, ct);
 
-        _output.SubAgentFinished(name, agent.Status, inBatch: false);
+        _output.SubAgentFinished(agent.Identity.Label, agent.Status, inBatch: false);
 
         return (result, agent);
     }
@@ -128,8 +128,9 @@ public class AgentOrchestrator
         var hold = _approval.Hold;
         var agents = taskList.Select(t =>
         {
-            var output = new LabeledLineOutput(_output, t.name, hold);
-            return (agent: Spawn(t.name, t.task, output), t.task, output);
+            var id = SubAgent.NewId(); // needed for the output's label before the agent exists
+            var output = new LabeledLineOutput(_output, new AgentIdentity(id, t.name).Label, hold);
+            return (agent: Spawn(t.name, t.task, output, id), t.task, output);
         }).ToList();
 
         // Throttled, not fully concurrent: each sub-agent is a full AgentLoop capable
@@ -143,10 +144,10 @@ public class AgentOrchestrator
             await throttle.WaitAsync(ct);
             try
             {
-                hold.Write(() => _output.SubAgentStarted(a.agent.Name, a.task, inBatch: true));
+                hold.Write(() => _output.SubAgentStarted(a.agent.Identity.Label, a.task, inBatch: true));
                 var result = await a.agent.RunAsync(a.task, ct);
                 a.output.Flush();
-                hold.Write(() => _output.SubAgentFinished(a.agent.Name, a.agent.Status, inBatch: true));
+                hold.Write(() => _output.SubAgentFinished(a.agent.Identity.Label, a.agent.Status, inBatch: true));
                 return new SubAgentResult(a.agent.Name, a.agent.Id, result, a.agent.Status);
             }
             finally

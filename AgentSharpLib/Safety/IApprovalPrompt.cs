@@ -8,7 +8,7 @@ namespace AgentSharpLib.Safety;
 /// "always allow" (an answer of AlwaysAllow is treated as allow-once).</param>
 /// <param name="AlwaysLabel">What an AlwaysAllow answer grants, when it is narrower than "this tool for the session"
 /// (for example one persona file); the prompt shows it next to the key. Null for the usual meaning.</param>
-public sealed record ApprovalRequest(string ToolName, ToolRiskLevel RiskLevel, string InputSummary, string? DangerReason, bool OfferAlways = true, string? AlwaysLabel = null);
+public sealed record ApprovalRequest(string ToolName, ToolRiskLevel RiskLevel, string InputSummary, string? DangerReason, bool OfferAlways = true, string? AlwaysLabel = null, Agent.AgentIdentity? Agent = null);
 
 /// <summary>
 /// Asks a human whether a Destructive tool call may run. <see cref="ApprovalGate"/>

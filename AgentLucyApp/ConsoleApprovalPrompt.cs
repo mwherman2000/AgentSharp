@@ -19,7 +19,8 @@ internal sealed class ConsoleApprovalPrompt(Func<string> agentName) : IApprovalP
 
         Console.ForegroundColor = ConsoleColor.Yellow;
         Console.WriteLine();
-        Console.WriteLine($"{agentName()} wants to run {request.ToolName} ({request.RiskLevel}):");
+        var subAgent = request.Agent is { IsMain: false } agent ? $" (sub-agent {agent.Label})" : "";
+        Console.WriteLine($"{agentName()}{subAgent} wants to run {request.ToolName} ({request.RiskLevel}):");
         Console.WriteLine($"  {request.InputSummary}");
         if (request.DangerReason is not null)
             Console.WriteLine($"  Warning: {request.DangerReason}");

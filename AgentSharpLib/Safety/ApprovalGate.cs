@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
+using AgentSharpLib.Agent;
 using AgentSharpLib.Output;
 using AgentSharpLib.Tools;
 
@@ -70,8 +71,11 @@ public class ApprovalGate
     /// Check if a tool execution requires approval and, if so, prompt the user.
     /// Returns true if the tool should be executed, false if denied.
     /// </summary>
-    public async Task<bool> CheckApprovalAsync(ITool tool, string inputSummary, JsonElement input = default, CancellationToken ct = default)
+    public async Task<bool> CheckApprovalAsync(ITool tool, string inputSummary, JsonElement input = default, CancellationToken ct = default,
+        AgentIdentity? agent = null)
     {
+        agent ??= AgentIdentity.Main;
+
         // ReadOnly tools are always auto-approved
         if (tool.RiskLevel == ToolRiskLevel.ReadOnly)
             return true;
@@ -90,7 +94,7 @@ public class ApprovalGate
                 granted
                     ? "This edit changes the persona's header (name, aliases, role, handoff, order, tools or deny), so it is asked about even though edits to this file were allowed."
                     : "This writes a persona (superprompt) file. A persona's prompt controls the conversation once it is used or handed to.",
-                ct, askEveryTime: true, fileGrantKey: personaPath);
+                ct, agent, askEveryTime: true, fileGrantKey: personaPath);
         }
 
         // Check if user has granted "always allow" for this tool
@@ -100,7 +104,7 @@ public class ApprovalGate
         // Write tools: auto-approve but log
         if (tool.RiskLevel == ToolRiskLevel.Write)
         {
-            Hold.Write(() => _output.ToolAutoApproved(tool.Name));
+            Hold.Write(() => _output.ToolAutoApproved(agent.IsMain ? tool.Name : $"{tool.Name} ({agent.Label})"));
             return true;
         }
 
@@ -114,7 +118,7 @@ public class ApprovalGate
                 ? _shellClassifier.GetDangerReason(cmd.GetString()!)
                 : null;
 
-        return await PromptForApproval(tool, inputSummary, dangerReason, ct);
+        return await PromptForApproval(tool, inputSummary, dangerReason, ct, agent);
     }
 
     /// <summary>
@@ -139,7 +143,7 @@ public class ApprovalGate
             : null;
 
     private async Task<bool> PromptForApproval(ITool tool, string inputSummary, string? dangerReason, CancellationToken ct,
-        bool askEveryTime = false, string? fileGrantKey = null)
+        AgentIdentity agent, bool askEveryTime = false, string? fileGrantKey = null)
     {
         // No one to ask (one-shot/autonomous host, or a library consumer that didn't
         // supply a prompt): deny cleanly. A denied result feeds back to the model as
@@ -147,7 +151,7 @@ public class ApprovalGate
         // so blocking here instead would hang every un-babysat run that needs a shell.
         if (_prompt is null)
         {
-            _output.Warning($"Auto-denied {tool.Name} -- {tool.RiskLevel} tool needs approval but no approval prompt is available.");
+            _output.Warning($"Auto-denied {tool.Name} for agent {agent.Label} -- {tool.RiskLevel} tool needs approval but no approval prompt is available.");
             return false;
         }
 
@@ -165,7 +169,8 @@ public class ApprovalGate
                 new ApprovalRequest(tool.Name, tool.RiskLevel, inputSummary, dangerReason,
                     OfferAlways: fileGrantKey is not null || (!askEveryTime && !AlwaysAsk.Contains(tool.Name)),
                     AlwaysLabel: fileGrantKey is null ? null
-                        : $"allow edits to this file's prompt for this session (header changes still ask): {Path.GetFileName(fileGrantKey)}"), ct);
+                        : $"allow edits to this file's prompt for this session (header changes still ask): {Path.GetFileName(fileGrantKey)}",
+                    Agent: agent), ct);
 
             // "Always allow" is honored for most tools, but not for tools that must be approved every time.
             if (answer == ApprovalResult.AlwaysAllow)
