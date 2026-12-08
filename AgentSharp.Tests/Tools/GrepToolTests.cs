@@ -26,6 +26,41 @@ public class GrepToolTests : IDisposable
             Directory.Delete(_tempDir, true);
     }
 
+    private Task<AgentSharpLib.Tools.ToolResult> Grep(string path, string pattern = "Hello") =>
+        _tool.ExecuteAsync(JsonSerializer.SerializeToElement(new { pattern, path }));
+
+    [Fact]
+    public async Task SearchesJustTheFile_WhenPathIsAFile()
+    {
+        var result = await Grep(Path.Combine(_tempDir, "hello.cs"));
+
+        Assert.False(result.IsError);
+        Assert.Contains("hello.cs:", result.Output);
+        Assert.Contains("searched 1 files", result.Output);
+        Assert.DoesNotContain("test.cs", result.Output);
+    }
+
+    [Fact]
+    public async Task ReturnsError_WhenPathIsABinaryFile()
+    {
+        var file = Path.Combine(_tempDir, "report.docx");
+        File.WriteAllText(file, "Hello");
+
+        var result = await Grep(file);
+
+        Assert.True(result.IsError);
+        Assert.Contains("binary file", result.Output);
+    }
+
+    [Fact]
+    public async Task ReturnsError_WhenPathDoesNotExist()
+    {
+        var result = await Grep(Path.Combine(_tempDir, "missing.py"));
+
+        Assert.True(result.IsError);
+        Assert.Contains("File or directory not found", result.Output);
+    }
+
     [Fact]
     public async Task FindsMatchesAcrossFiles()
     {

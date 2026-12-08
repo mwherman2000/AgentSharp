@@ -11,8 +11,9 @@ public class GrepTool : ToolBase
 {
     public override string Name => "grep";
     public override string Description =>
-        "Search file contents for a pattern (supports regex). Returns matching lines with file paths " +
-        "and line numbers. Use file_pattern to filter which files to search (e.g., '*.cs').";
+        "Search file contents for a pattern (supports regex), in one file or every file under a directory. " +
+        "Returns matching lines with file paths and line numbers. Use file_pattern to filter which files " +
+        "a directory search reads (e.g., '*.cs').";
     public override ToolRiskLevel RiskLevel => ToolRiskLevel.ReadOnly;
 
     protected override JsonElement BuildInputSchema() => SchemaFrom(new
@@ -21,7 +22,7 @@ public class GrepTool : ToolBase
         properties = new
         {
             pattern = new { type = "string", description = "Regex pattern to search for" },
-            path = new { type = "string", description = "Directory to search in. Default: current directory" },
+            path = new { type = "string", description = "File or directory to search. Default: current directory" },
             file_pattern = new { type = "string", description = "Glob pattern for files to search (e.g., '*.cs', '*.json'). Default: '*'" },
             case_sensitive = new { type = "boolean", description = "Case-sensitive search. Default: true" },
             context_lines = new { type = "integer", description = "Number of context lines to show around matches. Default: 0" }
@@ -39,8 +40,14 @@ public class GrepTool : ToolBase
 
         searchPath = Path.GetFullPath(searchPath);
 
-        if (!Directory.Exists(searchPath))
-            return Task.FromResult(ToolResult.Error($"Directory not found: {searchPath}"));
+        var isFile = File.Exists(searchPath);
+        if (!isFile && !Directory.Exists(searchPath))
+            return Task.FromResult(ToolResult.Error($"File or directory not found: {searchPath}"));
+
+        // A file named outright is the whole search, so file_pattern and the directory skip list don't apply.
+        // It still must not report "no matches" for a file that is never read.
+        if (isFile && IsBinaryFile(searchPath))
+            return Task.FromResult(ToolResult.Error($"Cannot search a binary file: {searchPath}"));
 
         try
         {
@@ -72,11 +79,13 @@ public class GrepTool : ToolBase
                 AttributesToSkip = 0
             };
 
-            foreach (var file in Directory.EnumerateFiles(searchPath, filePattern, enumOptions))
+            var files = isFile ? [searchPath] : Directory.EnumerateFiles(searchPath, filePattern, enumOptions);
+
+            foreach (var file in files)
             {
                 ct.ThrowIfCancellationRequested();
 
-                if (PathFilter.ShouldSkip(file, searchPath))
+                if (!isFile && PathFilter.ShouldSkip(file, searchPath))
                     continue;
 
                 if (IsBinaryFile(file))
@@ -88,7 +97,7 @@ public class GrepTool : ToolBase
                 {
                     var lines = File.ReadAllLines(file);
                     var fileHasMatch = false;
-                    var relativePath = Path.GetRelativePath(searchPath, file);
+                    var relativePath = isFile ? Path.GetFileName(file) : Path.GetRelativePath(searchPath, file);
 
                     for (int i = 0; i < lines.Length && totalMatches < maxResults; i++)
                     {

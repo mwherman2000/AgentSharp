@@ -48,6 +48,10 @@ public class ListFilesTool : ToolBase
 
         path = Path.GetFullPath(path);
 
+        if (File.Exists(path))
+            return Task.FromResult(ToolResult.Error(
+                $"That is a file, not a directory: {path}. Use read_file to read it or grep to search it."));
+
         if (!Directory.Exists(path))
             return Task.FromResult(ToolResult.Error($"Directory not found: {path}"));
 

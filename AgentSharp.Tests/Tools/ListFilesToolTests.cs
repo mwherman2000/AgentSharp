@@ -102,6 +102,20 @@ public class ListFilesToolTests : IDisposable
     }
 
     [Fact]
+    public async Task ReturnsError_SayingItIsAFile_WhenPathIsAFile()
+    {
+        var file = Path.GetTempFileName();
+        try
+        {
+            var result = await _tool.ExecuteAsync(JsonSerializer.SerializeToElement(new { path = file }));
+
+            Assert.True(result.IsError);
+            Assert.Contains("That is a file, not a directory", result.Output);
+        }
+        finally { File.Delete(file); }
+    }
+
+    [Fact]
     public async Task ReturnsError_WhenDirNotFound()
     {
         var input = JsonDocument.Parse("""{"path": "/nonexistent/dir"}""").RootElement;
