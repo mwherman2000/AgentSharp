@@ -18,4 +18,8 @@ public static class AgentFlags
     /// <summary>When true, the status line also says how long ago the stream last sent anything, and how many
     /// pings it has sent. On by default; toggled via the /heartbeat REPL command.</summary>
     public static bool Heartbeat = true;
+
+    /// <summary>When true and a debugger is attached, the REPL rewrites a "debugging" session file every minute
+    /// (Stop Debugging kills the process without a signal). On by default; toggled via /debug --autosave.</summary>
+    public static bool DebugAutosave = true;
 }

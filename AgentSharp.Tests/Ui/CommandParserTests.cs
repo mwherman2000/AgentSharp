@@ -28,6 +28,7 @@ public class CommandParserTests
     [InlineData("/request", CommandType.Request)]
     [InlineData("/sync", CommandType.Sync)]
     [InlineData("/heartbeat", CommandType.Heartbeat)]
+    [InlineData("/debug --autosave", CommandType.Debug)]
     [InlineData("/transcribe", CommandType.Transcript)]
     public void Parse_RecognizesCommands(string input, CommandType expected)
     {

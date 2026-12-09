@@ -8,6 +8,7 @@ using AgentSharpLib.Telemetry;
 using AgentSharpLib.Transcripts;
 using AgentSharpLib.Tools.Implementations;
 using Spectre.Console;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 
 namespace AgentSharpApp.Ui;
@@ -45,6 +46,12 @@ public class ReplHost
         // Windows shutdown, restart, logoff and console-window close arrive as SIGTERM/SIGHUP.
         using var termReg = PosixSignalRegistration.Create(PosixSignal.SIGTERM, OnTerminationSignal);
         using var hupReg = PosixSignalRegistration.Create(PosixSignal.SIGHUP, OnTerminationSignal);
+
+        // Visual Studio's Stop Debugging kills the process with no signal, so while a debugger is attached,
+        // keep a rolling session file up to date instead.
+        using var debugAutosaveCts = new CancellationTokenSource();
+        if (Debugger.IsAttached)
+            _ = DebugAutosaveLoopAsync(debugAutosaveCts.Token);
 
         await CheckWebSearchAsync(ct);
 
@@ -98,6 +105,7 @@ public class ReplHost
             await RunTurnAsync(input, ct);
         }
 
+        debugAutosaveCts.Cancel();
         Console.CancelKeyPress -= OnCancelKeyPress;
         AnsiConsole.MarkupLine("[dim]Goodbye![/]");
     }
@@ -189,6 +197,45 @@ public class ReplHost
             // Turn finished and disposed its token source between the null-check
             // above and Cancel() -- nothing left to interrupt.
         }
+    }
+
+    private object? _debugSavedHistory;
+    private int _debugSavedCount = -1;
+    private string? _debugSaveId;
+
+    /// <summary>
+    /// Debugger attached only: once a minute, if the history changed, overwrite one "{persona}-debugging-{time}"
+    /// session file (named at the first save, so it is a single file per run). No model call and no transcript.
+    /// Skipped while a turn is running, so a half-finished turn is never written.
+    /// </summary>
+    private async Task DebugAutosaveLoopAsync(CancellationToken ct)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(ct))
+            {
+                try
+                {
+                    if (!AgentFlags.DebugAutosave || _turnCts is not null || _session.History.Count == 0
+                        || (ReferenceEquals(_debugSavedHistory, _session.History) && _debugSavedCount == _session.History.Count))
+                        continue;
+                    var history = _session.History;
+                    var count = history.Count;
+                    _debugSaveId ??= _session.SaveName("debugging");
+                    if (await _sessions.SaveAsync(history, _debugSaveId, _session.HandoffState) is not null)
+                    {
+                        _debugSavedHistory = history;
+                        _debugSavedCount = count;
+                    }
+                }
+                catch (Exception) when (!ct.IsCancellationRequested)
+                {
+                    // A background save must never disturb the session; try again next minute.
+                }
+            }
+        }
+        catch (OperationCanceledException) { }
     }
 
     /// <summary>
@@ -333,6 +380,18 @@ public class ReplHost
             case CommandType.Request:
                 AgentFlags.RequestTrace = !AgentFlags.RequestTrace;
                 Console.WriteLine($"RequestTrace: {AgentFlags.RequestTrace.ToString()}");
+                break;
+
+            case CommandType.Debug:
+                if (!string.Equals(command.Argument?.Trim(), "--autosave", StringComparison.OrdinalIgnoreCase))
+                {
+                    AnsiConsole.MarkupLine("[yellow]Usage: /debug --autosave[/]");
+                    break;
+                }
+                AgentFlags.DebugAutosave = !AgentFlags.DebugAutosave;
+                AnsiConsole.MarkupLine(AgentFlags.DebugAutosave
+                    ? $"[bold]Debug autosave:[/] on ({(Debugger.IsAttached ? "a debugger is attached: saving every minute" : "it only runs while a debugger is attached")})"
+                    : "[bold]Debug autosave:[/] off");
                 break;
 
             case CommandType.Heartbeat:
@@ -773,6 +832,7 @@ public class ReplHost
             .AddColumn(new TableColumn("Command").Width(CommandColumnWidth))
             .AddColumn("Description")
             .AddRow("/sync", "Toggle streaming vs. non-streaming replies")
+            .AddRow("/debug --autosave", "Toggle the debugger-attached autosave (a \"debugging\" session file, every minute)")
             .AddRow("/heartbeat", "Toggle last-data and ping details on the waiting line")
             .AddRow("/request", "Toggle dumping each request sent to the model")
             .AddRow("/history", "Toggle dumping the conversation history with each request")
