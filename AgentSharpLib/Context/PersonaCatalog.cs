@@ -84,6 +84,18 @@ public sealed class PersonaCatalog
     /// <summary>Warnings in this catalog that <paramref name="previous"/> did not have: the files skipped by this reload.</summary>
     public IEnumerable<string> NewWarningsSince(PersonaCatalog previous) => Warnings.Except(previous.Warnings);
 
+    /// <summary>
+    /// The <see cref="Personas"/> whose full name, nickname (key) or any alias contains <paramref name="filter"/>,
+    /// ignoring case, for /personas. A null or blank filter matches them all.
+    /// </summary>
+    public IReadOnlyList<Persona> Matching(string? filter)
+    {
+        var text = filter?.Trim();
+        if (string.IsNullOrEmpty(text)) return Personas;
+        return Personas.Where(p => p.Aliases.Prepend(p.Key).Prepend(p.Name)
+            .Any(n => n.Contains(text, StringComparison.OrdinalIgnoreCase))).ToArray();
+    }
+
     /// <summary>The persona with this key or alias (case-insensitive), or null. Includes <see cref="Retired"/> ones.</summary>
     public Persona? Find(string name) => _lookup.GetValueOrDefault(name.Trim().ToLowerInvariant());
 

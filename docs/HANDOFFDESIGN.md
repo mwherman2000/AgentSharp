@@ -44,7 +44,7 @@ The tool rejects, with an error the model can read: a persona outside the target
 | `HandoffTool` description (every persona with the tool) | Do not hand off work your own instructions define as your job unless the user asks for it. |
 | `Superprompts/andy.md`, `$` rule | The Comprehensive Outside-In GTM Perspective is Andy's from research to final document, unless the user asks otherwise. |
 
-**Tool access does not follow a handoff.** A tool limited by `ITool.OnlyPersonas` stays behind when the work moves. `ask_answer_engine` is available to Andy, Connie and Fr. Chow (`fr-chow`, once created), and every call is still approved by the user. Access is opened to further personas case by case, by adding them to `AnswerEngineTool.OnlyPersonas`; all personas may get it eventually, but not yet.
+**Tool access does not follow a handoff.** A tool limited by `ITool.OnlyPersonas` stays behind when the work moves. `ask_answer_engine` is available to Andy, Connie, Fed Chair Pando (`fed`) and Fr. Chow (`fr-chow`, once created), and every call is still approved by the user. Access is opened to further personas case by case, by adding them to `AnswerEngineTool.OnlyPersonas`; all personas may get it eventually, but not yet.
 
 ## Return
 

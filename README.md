@@ -52,7 +52,7 @@ AgentSharp resolves configuration in this order: CLI flags → environment varia
 | `OPENAI_API_KEY` | API key for OpenAI |
 | `XAI_API_KEY` | API key for xAI (Grok) |
 | `GEMINI_API_KEY` | API key for Google (Gemini) |
-| `OLLAMA_API_KEY` | Optional, Ollama only: key for ollama.com's web search, used by the `ask_answer_engine` tool (Andy, Connie and fr-chow) (the query is sent to ollama.com) |
+| `OLLAMA_API_KEY` | Optional, Ollama only: key for ollama.com's web search, used by the `ask_answer_engine` tool (Andy, Connie, Fed and fr-chow) (the query is sent to ollama.com) |
 | `AGENT_PROVIDER` | Default provider (`anthropic`, `openai`, `grok`, `gemini`, `ollama`) |
 | `AGENT_MODEL` | Default model |
 | `AGENT_API_KEY` | Generic API key (any provider) |
@@ -61,7 +61,7 @@ AgentSharp resolves configuration in this order: CLI flags → environment varia
 
 Ollama needs no API key — just run `ollama serve` locally (default `http://localhost:11434/v1`).
 
-The `ask_answer_engine` tool, available to Andy, Connie and fr-chow, puts a buyer's question to the configured provider in a fresh context, with live web search on Anthropic, OpenAI, xAI, Gemini and (with `OLLAMA_API_KEY`) Ollama. Custom endpoints answer from model knowledge only, and the result says so. You approve every call.
+The `ask_answer_engine` tool, available to Andy, Connie, Fed and fr-chow, puts any question or prompt to the configured provider in a fresh context, with live web search on Anthropic, OpenAI, xAI, Gemini and (with `OLLAMA_API_KEY`) Ollama. Custom endpoints answer from model knowledge only, and the result says so. You approve every call.
 
 ### CLI flags
 
@@ -103,7 +103,7 @@ dotnet run --project AgentSharpApp
 | `/? <query>` | Ask the answer engine: sends the prompt `ask_answer_engine <query>` |
 | `/exit` | Do a `/save` (checkpoint turn, session and .docx transcript), then exit |
 | `/clear [persona]` | Start a new conversation, optionally as another persona |
-| `/personas` | List the personas with their roles; created ones are tagged `[user]` or `[project]` |
+| `/personas [filter]` | List the personas with their roles; created ones are tagged `[user]` or `[project]`. With a filter, only those whose full name, nickname or an alias contains it (case ignored) |
 | `/handoff <persona> [prompt]` | Hand the conversation, with its history, to another persona, then submit the optional prompt to it |
 | `/return [reason]` | Hand it back to the persona that handed it over |
 | `/compact -N \| +N \| N` | Drop the oldest turns (`-N` drops N%, `+N` keeps N%); saves before and after |

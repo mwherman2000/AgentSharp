@@ -208,7 +208,11 @@ while (running)
                 agentName = SystemPromptBuilder.ResolveAgentName(lucy.SuperPrompt);
                 break;
             case "/personas":
-                foreach (var persona in PersonaRegistry.Current.Personas)
+                // An optional filter lists only the personas whose name, nickname or an alias contains it.
+                var matches = PersonaRegistry.Current.Matching(argument);
+                if (matches.Count == 0)
+                    Console.WriteLine($"No personas match '{argument}'.");
+                foreach (var persona in matches)
                     Console.WriteLine($"  {persona.Key,-12} {persona.Name} - {persona.Role}{(persona.Source == PersonaSource.BuiltIn ? "" : $" [{persona.Source.ToString().ToLowerInvariant()}]")}");
                 break;
             case "/compact":
@@ -564,7 +568,7 @@ static void PrintHelp(string agentName)
           /help, /h, /?                     Show this help
           /? <query>                        Ask the answer engine: sends the prompt "ask_answer_engine <query>"
           /clear, /cls [persona] [prompt]   Start a new conversation with {agentName}, or with another persona (for example alchemist)
-          /personas                         List the personas, including ones created with create_digital
+          /personas [filter]                List the personas, including ones created with create_digital, or those whose name, nickname or alias contains the filter
           /handoff <persona> [prompt]       Hand this conversation, with its history, to another persona, then submit the optional prompt to it
           /return [reason]                  Hand it back to the persona that handed it over (the stack is saved with /save)
           /compact -N | +N | N              Drop the oldest turns making up at least N% of the estimated tokens (-N), or keep the most recent turns making up at least N% (+N or N)

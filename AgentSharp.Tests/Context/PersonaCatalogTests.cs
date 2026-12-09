@@ -53,6 +53,26 @@ public class PersonaCatalogTests : IDisposable
         Assert.Equal(["andy", "connie", "donald", "lucy", "ray", "code", "alchemist", "airia", "devman", "erica2", "expert-steven", "fr-chin", "keeper", "lesley", "maxine", "pope7", "robin", "tomasz", "tracey"], catalog.HandoffKeys);
     }
 
+    [Theory]
+    [InlineData("pando", "andy")]    // full name
+    [InlineData("JEFF-R", "jeff-ray")] // nickname, any case
+    [InlineData("consort", "connie")]  // alias
+    [InlineData(" cody ", "code")]     // surrounding spaces are ignored
+    public void Matching_SearchesNameNicknameAndAliases(string filter, string expected)
+    {
+        Assert.Contains(expected, PersonaCatalog.BuiltIn.Matching(filter).Select(p => p.Key));
+    }
+
+    [Fact]
+    public void Matching_WithoutAFilterListsAll_AndAnUnknownFilterListsNone()
+    {
+        var catalog = PersonaCatalog.BuiltIn;
+
+        Assert.Equal(catalog.Personas, catalog.Matching(null));
+        Assert.Equal(catalog.Personas, catalog.Matching("  "));
+        Assert.Empty(catalog.Matching("no-such-persona"));
+    }
+
     [Fact]
     public void UserFile_AddsANewPersona_AfterTheBuiltInOnes_AndIsNotAHandoffTargetByDefault()
     {

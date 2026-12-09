@@ -57,7 +57,7 @@ public static class CommandParser
             "clear" or "cls" => new ParsedCommand(CommandType.Clear, argument),
             "handoff" => new ParsedCommand(CommandType.Handoff, argument),
             "return" => new ParsedCommand(CommandType.Return, argument),
-            "personas" => new ParsedCommand(CommandType.Personas),
+            "personas" => new ParsedCommand(CommandType.Personas, argument),
             "compact" =>new ParsedCommand(CommandType.Compact, argument),
             "save" => new ParsedCommand(CommandType.Save, argument),
             "load" or "resume" => new ParsedCommand(CommandType.Load, argument),

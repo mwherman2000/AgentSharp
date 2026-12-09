@@ -57,7 +57,7 @@ public static class CommandLineParser
         ("/? <query>", "Ask the answer engine: sends the prompt \"ask_answer_engine <query>\""),
         ("/exit", "Exit the agent"),
         ("/clear [persona] [prompt]", "Start a new conversation, optionally as another persona and with a first prompt"),
-        ("/personas", "List the personas, including ones created with create_digital"),
+        ("/personas [filter]", "List the personas, or those whose name, nickname or alias contains the filter"),
         ("/handoff <persona> [prompt]", "Hand the conversation, with its history, to another persona"),
         ("/return [reason]", "Hand it back to the persona that handed it over"),
         ("/compact -N | +N | N", "Drop the oldest turns (-N drops N%, +N keeps N%)"),

@@ -7,15 +7,15 @@ using AgentSharpLib.Llm;
 namespace AgentSharpLib.Tools.Implementations;
 
 /// <summary>
-/// Puts one question to the session's own AI provider as a stranger would: no persona, no conversation, no project
-/// context. Andy uses it to test whether a company surfaces when a buyer asks an answer engine; access is opened
-/// to other personas case by case (see <see cref="OnlyPersonas"/>). It uses the
+/// Puts one prompt to the session's own AI provider as a stranger would: no persona, no conversation, no project
+/// context. Any prompt will do; one use is Andy's test of whether a company surfaces when a buyer asks an answer
+/// engine. Access is opened to personas case by case (see <see cref="OnlyPersonas"/>). It uses the
 /// provider's live web search where the client has one; otherwise the answer is the model's knowledge only, and the
 /// result says which it was.
 /// </summary>
 public class AnswerEngineTool : ToolBase
 {
-    private const string NeutralSystemPrompt = "Answer the user's question.";
+    private const string NeutralSystemPrompt = "Respond to the user's prompt as well as you can.";
     private const int MaxAnswerTokens = 8192;
 
     private readonly ILlmClient _llm;
@@ -30,22 +30,21 @@ public class AnswerEngineTool : ToolBase
     public override string Name => "ask_answer_engine";
 
     public override string Description =>
-        "Ask the configured AI provider one question in a fresh context that knows nothing about this conversation, " +
-        "to test what an answer engine tells a buyer. Returns the answer with the provider, model, date, mode " +
-        "(live web search, or model knowledge only) and sources. Write the query as a buyer would; do not name the " +
-        "company whose discoverability is being tested.";
+        "Send the configured AI provider any prompt in a fresh context that knows nothing about this conversation, " +
+        "so include whatever it needs to know. Returns the answer with the provider, model, date, mode " +
+        "(live web search, or model knowledge only) and sources.";
 
     /// <summary>Destructive so that the user is asked; ApprovalGate also asks before every use, never "always".</summary>
     public override ToolRiskLevel RiskLevel => ToolRiskLevel.Destructive;
 
-    public override IReadOnlyList<string>? OnlyPersonas { get; } = ["andy", "connie", "fr-chow"];
+    public override IReadOnlyList<string>? OnlyPersonas { get; } = ["andy", "connie", "fed", "fr-chow"];
 
     protected override JsonElement BuildInputSchema() => SchemaFrom(new
     {
         type = "object",
         properties = new
         {
-            query = new { type = "string", description = "The question, exactly as a buyer would ask it." }
+            query = new { type = "string", description = "The question or prompt to answer." }
         },
         required = new[] { "query" }
     });
