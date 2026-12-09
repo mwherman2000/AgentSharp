@@ -211,7 +211,7 @@ public class ReplHost
             if (_session.History.Count > 0
                 && !(ReferenceEquals(_lastSavedHistory, _session.History) && _lastSavedCount == _session.History.Count))
             {
-                var id = _sessions.SaveAsync(_session.History, _session.SaveName("shutdown"), _session.HandoffState)
+                var id = _sessions.SaveAsync(_session.History, _session.SaveName(context.Signal == PosixSignal.SIGHUP ? "shutdown-SIGHUP" : "shutdown-SIGTERM"), _session.HandoffState)
                     .GetAwaiter().GetResult();
                 if (id is not null)
                     Console.WriteLine($"\nSystem is shutting down. Session saved: {id}");
