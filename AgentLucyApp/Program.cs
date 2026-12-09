@@ -422,7 +422,7 @@ async Task<bool> SaveAsync(string? id)
     // they are stripped before the id reaches the session file.
     if (TranscriptOptions.Parse(id ?? "", out var saveId, out var saveError) is not { } saveOptions)
     {
-        Console.WriteLine($"{saveError} Usage: /save [id] [--tools] [--no-thinking]");
+        Console.WriteLine($"{saveError} Usage: /save [id] [--tools] [--no-thinking] [--chain]");
         return false;
     }
     id = saveId.Length > 0 ? saveId : null;
@@ -552,7 +552,10 @@ string? TryWriteTranscript(string name, TranscriptOptions? options = null)
 {
     try
     {
-        return lucy.WriteTranscript(name, options);
+        var written = lucy.WriteTranscript(name, options, out var chainNote);
+        if (chainNote is not null)
+            Console.WriteLine(chainNote);
+        return written;
     }
     catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException)
     {
@@ -572,16 +575,17 @@ static void PrintHelp(string agentName)
           /handoff <persona> [prompt]       Hand this conversation, with its history, to another persona, then submit the optional prompt to it
           /return [reason]                  Hand it back to the persona that handed it over (the stack is saved with /save)
           /compact -N | +N | N              Drop the oldest turns making up at least N% of the estimated tokens (-N), or keep the most recent turns making up at least N% (+N or N)
-          /save [id] [--tools] [--no-thinking]
+          /save [id] [--tools] [--no-thinking] [--chain]
                                             Send a "Checkpoint (/save)" prompt, wait for the reply, then save (and a .docx transcript; the flags shape the transcript only)
           /load, /resume <id>               Continue a saved conversation (sends a "Resumed (/load)" prompt)
           /sessions, /ls [N]                List saved conversations, or only the N most recent
           /status                           Model, superprompts, handoff stack, tools, token usage, directory
           /model                            Show the current provider and model
           /memory, /mem [clear [shared]]    Show memory; clear {agentName}'s, or the shared one
-          /transcribe [name] [--tools] [--no-thinking]
+          /transcribe [name] [--tools] [--no-thinking] [--chain]
                                             Write a Q&A transcript (<name>.md, or <name>.docx);
-                                            --tools adds tool calls and results, --no-thinking omits thoughts
+                                            --tools adds tool calls and results, --no-thinking omits thoughts,
+                                            --chain adds the turns /compact dropped
           /exit, /quit, /q                  Do a /save (checkpoint, session and .docx transcript), then quit
           Ctrl+C                            Interrupt {agentName} mid-reply (at the prompt: quit)
 

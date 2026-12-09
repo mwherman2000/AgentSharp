@@ -110,7 +110,10 @@ public class SessionManager
     /// <summary>
     /// Load a conversation from disk.
     /// </summary>
-    public async Task<ConversationHistory?> LoadAsync(string sessionId)
+    public Task<ConversationHistory?> LoadAsync(string sessionId) => Task.FromResult(Load(sessionId));
+
+    /// <summary><see cref="LoadAsync"/> for callers that cannot await, such as writing a chained transcript.</summary>
+    public ConversationHistory? Load(string sessionId)
     {
         // Same sanitization as SaveAsync -- an id can't escape the sessions directory.
         var safeId = Path.GetFileName(sessionId);
@@ -126,7 +129,7 @@ public class SessionManager
         string? previousSessionId;
         try
         {
-            var json = await File.ReadAllTextAsync(path);
+            var json = File.ReadAllText(path);
             var session = JsonSerializer.Deserialize<SessionData>(json, JsonOptions);
             if (session is null) return null;
 

@@ -113,7 +113,7 @@ dotnet run --project AgentSharpApp
 | `/status` | Agent status, including the available superprompts |
 | `/model` | Show the current provider and model |
 | `/memory [clear [shared]]` | View memory; delete this persona's, or the shared one |
-| `/transcribe [name]` | Write a Q&A transcript |
+| `/transcribe [name] [--tools] [--no-thinking] [--chain]` | Write a Q&A transcript. `--chain` puts back the turns `/compact` dropped, from the sessions saved before each compact, and says if any can no longer be recovered |
 | `/request` | Toggle request trace |
 | `/history` | Toggle history trace |
 | `/tools` | Toggle tools trace |

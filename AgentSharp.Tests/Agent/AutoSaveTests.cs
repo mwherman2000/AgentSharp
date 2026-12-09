@@ -1,5 +1,7 @@
 using System.Text.RegularExpressions;
 using AgentSharpLib;
+using AgentSharpLib.Agent;
+using AgentSharpLib.Transcripts;
 using AgentSharpLib.Llm;
 using AgentSharpLib.Memory;
 
@@ -209,6 +211,71 @@ public class AutoSaveTests : IDisposable
         Assert.Equal(firstId, (await sessions.LoadAsync(secondId))!.PreviousSessionId);
         Assert.Null((await sessions.LoadAsync(firstId))!.PreviousSessionId);
         Assert.Contains($"Before compacting: session {secondId}.", session.History.Messages[^1].GetText());
+    }
+
+    [Fact]
+    public async Task Chain_PutsBackEveryDroppedTurn_OnceAndInOrder()
+    {
+        var llm = new FakeStreamingLlmClient();
+        for (var i = 0; i < 8; i++) llm.Enqueue(Reply($"answer {i}"));
+        var session = await BuildAsync(llm);
+        for (var i = 0; i < 4; i++) await session.SendAsync($"question {i}");
+        session.Compact(50, dropOldest: true);
+        for (var i = 4; i < 8; i++) await session.SendAsync($"question {i}");
+        session.Compact(50, dropOldest: true);
+        var count = session.History.Count;
+
+        var chained = HistoryChain.Expand(session.History, new SessionManager(_dir));
+
+        Assert.Null(chained.Gap);
+        Assert.Equal(2, chained.SessionsFollowed);
+        Assert.Equal(0, chained.History.PromptOffset);
+        Assert.Equal(8, chained.History.QuestionCount);
+        Assert.Equal(Enumerable.Range(0, 8).Select(i => $"question {i}"),
+            chained.History.Messages.Where(m => m.Role == MessageRole.User).Select(m => m.GetText()));
+        Assert.Equal(2, chained.History.Messages.Count(m => m.Kind == PromptKind.Cmp));
+        Assert.Equal(count, session.History.Count); // the conversation itself is untouched
+    }
+
+    [Theory]
+    [InlineData(false)] // the earlier session was deleted
+    [InlineData(true)]  // or saved over with something else
+    public async Task Chain_SaysWhichPromptsAreMissing_WhenAnEarlierSessionIsUnusable(bool overwritten)
+    {
+        var llm = new FakeStreamingLlmClient();
+        for (var i = 0; i < 4; i++) llm.Enqueue(Reply($"answer {i}"));
+        var session = await BuildAsync(llm);
+        for (var i = 0; i < 4; i++) await session.SendAsync($"question {i}");
+        var id = session.Compact(50, dropOldest: true).Before!.SessionId!;
+        var sessions = new SessionManager(_dir);
+        if (overwritten) sessions.Save(new ConversationHistory(), id);
+        else File.Delete(Path.Combine(_dir, "sessions", id + ".json"));
+
+        var chained = HistoryChain.Expand(session.History, sessions);
+
+        Assert.Equal(0, chained.SessionsFollowed);
+        Assert.StartsWith($"Prompts 1-{session.History.PromptOffset} are missing", chained.Gap);
+        Assert.Equal(chained.Gap, chained.History.Messages[0].GetText());
+    }
+
+    [Fact]
+    public async Task Transcribe_WithChain_IncludesTheDroppedTurns()
+    {
+        var llm = new FakeStreamingLlmClient();
+        for (var i = 0; i < 4; i++) llm.Enqueue(Reply($"answer {i}"));
+        var session = await BuildAsync(llm);
+        for (var i = 0; i < 4; i++) await session.SendAsync($"question {i}");
+        session.Compact(50, dropOldest: true);
+        var name = $"chain-{Guid.NewGuid():N}.md";
+
+        var plain = File.ReadAllText(session.WriteTranscript(name));
+        var chained = File.ReadAllText(session.WriteTranscript(name, new TranscriptOptions(Chain: true), out var note));
+        File.Delete(Path.Combine(session.Project.WorkingDirectory, name));
+
+        Assert.DoesNotContain("Question 0", plain);
+        Assert.Contains("Question 0", chained);
+        Assert.Contains("## Q1", chained);
+        Assert.StartsWith("Chain: added", note);
     }
 
     [Fact]

@@ -8,9 +8,11 @@ namespace AgentSharpLib.Transcripts;
 /// blockquoted thoughts. On by default.</param>
 /// <param name="IncludeToolCalls">Record every other tool call (name and input) and its
 /// result, in the order they happened. Off by default.</param>
-public sealed record TranscriptOptions(bool IncludeThinking = true, bool IncludeToolCalls = false)
+/// <param name="Chain">Put back the turns /compact dropped, from the sessions saved before each compact
+/// (see <see cref="HistoryChain"/>). Off by default.</param>
+public sealed record TranscriptOptions(bool IncludeThinking = true, bool IncludeToolCalls = false, bool Chain = false)
 {
-    public const string Usage = "/transcribe [name] [--tools] [--no-thinking]";
+    public const string Usage = "/transcribe [name] [--tools] [--no-thinking] [--chain]";
 
     /// <summary>
     /// Splits a /transcribe argument into the file name and its flags. Flags may appear
@@ -29,6 +31,9 @@ public sealed record TranscriptOptions(bool IncludeThinking = true, bool Include
             {
                 case "--tools":
                     options = options with { IncludeToolCalls = true };
+                    break;
+                case "--chain":
+                    options = options with { Chain = true };
                     break;
                 case "--thinking":
                     options = options with { IncludeThinking = true };

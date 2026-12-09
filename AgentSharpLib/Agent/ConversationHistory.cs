@@ -40,7 +40,7 @@ public class ConversationHistory
     /// </summary>
     public string? PreviousSessionId { get; set; }
 
-    private static bool IsPrompt(ChatMessage m)
+    internal static bool IsPrompt(ChatMessage m)
         => m.Role == MessageRole.User && m.Content.OfType<TextBlock>().Any(b => b.Text.Length > 0);
 
     /// <summary>Puts back the counts saved with a session (zero for a session never compacted).</summary>

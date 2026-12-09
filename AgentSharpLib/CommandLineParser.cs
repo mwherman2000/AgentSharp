@@ -67,7 +67,7 @@ public static class CommandLineParser
         ("/status", "Agent status"),
         ("/model", "Show the current provider and model"),
         ("/memory [clear [shared]]", "View memory; delete this persona's, or the shared one"),
-        ("/transcribe [name]", "Write a Q&A transcript"),
+        ("/transcribe [name] [--chain]", "Write a Q&A transcript; --chain adds the turns /compact dropped"),
         ("/request", "Toggle request trace"),
         ("/history", "Toggle history trace"),
         ("/tools", "Toggle tools trace"),

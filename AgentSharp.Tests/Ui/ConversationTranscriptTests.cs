@@ -102,6 +102,13 @@ public class ConversationTranscriptTests : IDisposable
     }
 
     [Fact]
+    public void TranscriptOptions_Parse_ReadsChain()
+    {
+        Assert.True(TranscriptOptions.Parse("chat --chain", out var name, out _)!.Chain);
+        Assert.Equal("chat", name);
+    }
+
+    [Fact]
     public void TranscriptOptions_Parse_RejectsUnknownFlag()
     {
         Assert.Null(TranscriptOptions.Parse("chat --bogus", out _, out var error));

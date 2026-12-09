@@ -199,7 +199,7 @@ public class ReplHost
         var saveOptions = TranscriptOptions.Parse(argument ?? "", out var saveId, out var saveError);
         if (saveOptions is null)
         {
-            AnsiConsole.MarkupLine($"[yellow]{Markup.Escape(saveError!)} Usage: /save [[id]] [[--tools]] [[--no-thinking]][/]");
+            AnsiConsole.MarkupLine($"[yellow]{Markup.Escape(saveError!)} Usage: /save [[id]] [[--tools]] [[--no-thinking]] [[--chain]][/]");
             return false;
         }
         // Saving under a name that is already taken replaces that session and its transcript for good, so
@@ -598,7 +598,10 @@ public class ReplHost
     {
         try
         {
-            return _session.WriteTranscript(name, options);
+            var written = _session.WriteTranscript(name, options, out var chainNote);
+            if (chainNote is not null)
+                AnsiConsole.MarkupLine($"[grey]{Markup.Escape(chainNote)}[/]");
+            return written;
         }
         catch (ArgumentException ex)
         {
@@ -711,13 +714,13 @@ public class ReplHost
             .AddRow("/personas [[filter]]", "List the personas, including ones created with create_digital (the alchemist's tool), or those whose name, nickname or alias contains the filter")
             .AddRow("/handoff <persona> [[prompt]]", "Hand the conversation, with its history, to another persona, then submit the optional prompt to it; shows the handoff stack")
             .AddRow("/return [[reason]]", "Hand the conversation back to the persona that handed it over (the same history continues); shows the handoff stack. The stack is saved with /save and restored by /load")
-            .AddRow("/save [[id]] [[--tools]] [[--no-thinking]]", "Send a \"Checkpoint (/save)\" prompt, wait for the reply, then save the conversation (and a .docx transcript; without an id it is named <persona>-saved-<time>; the flags shape the transcript only)")
+            .AddRow("/save [[id]] [[--tools]] [[--no-thinking]] [[--chain]]", "Send a \"Checkpoint (/save)\" prompt, wait for the reply, then save the conversation (and a .docx transcript; without an id it is named <persona>-saved-<time>; the flags shape the transcript only)")
             .AddRow("/load, /resume <id|n>", "Continue a saved conversation, by id or as the n-th most recent (1 = newest) (sends a \"Resumed (/load)\" prompt and shows the reply)")
             .AddRow("/sessions, /ls [[N]]", "List saved conversations, or only the N most recent")
             .AddRow("/status", "Model, superprompts, handoff stack, tools, token usage, directory")
             .AddRow("/model", "Show the current provider and model")
             .AddRow("/memory, /mem [[clear [[shared]]]]", "Show memory; clear this persona's, or the shared one")
-            .AddRow("/transcribe [[name]] [[--tools]] [[--no-thinking]]", "Write a Q&A transcript (<name>.md, or <name>.docx; without a name it is <persona>-transcription-<time>.docx); --tools adds tool calls and results, --no-thinking omits thoughts")
+            .AddRow("/transcribe [[name]] [[--tools]] [[--no-thinking]] [[--chain]]", "Write a Q&A transcript (<name>.md, or <name>.docx; without a name it is <persona>-transcription-<time>.docx); --tools adds tool calls and results, --no-thinking omits thoughts, --chain adds the turns /compact dropped")
             .AddRow("/exit, /quit, /q", "Do a /save (checkpoint, session and .docx transcript), then quit")
             .AddRow("Ctrl+C", "Interrupt the agent mid-reply (at the prompt: quit)");
 

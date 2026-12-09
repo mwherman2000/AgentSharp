@@ -392,8 +392,17 @@ public sealed class AgentSession
     /// format, and the exceptions it throws.
     /// </summary>
     public string WriteTranscript(string name, TranscriptOptions? options = null) =>
-        ConversationTranscript.Write(History, SystemPrompt, Project.WorkingDirectory, name, Usage, options,
+        WriteTranscript(name, options, out _);
+
+    /// <summary><see cref="WriteTranscript(string, TranscriptOptions?)"/>, also saying what --chain added:
+    /// <paramref name="chainNote"/> is a line for the console, or null when the chain was not asked for.</summary>
+    public string WriteTranscript(string name, TranscriptOptions? options, out string? chainNote)
+    {
+        var chained = options is { Chain: true } ? HistoryChain.Expand(History, Sessions) : null;
+        chainNote = chained?.Describe();
+        return ConversationTranscript.Write(chained?.History ?? History, SystemPrompt, Project.WorkingDirectory, name, Usage, options,
             _useCustomSystemPrompt ? null : SystemPromptBuilder.ResolveKey(_superPrompt));
+    }
 
     /// <summary>Once the conversation has passed between personas, a line saying who is in charge now. Earlier assistant
     /// turns by other personas outweigh the system prompt, so the model needs it next to the prompt it is answering.</summary>
