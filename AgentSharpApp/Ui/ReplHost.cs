@@ -8,6 +8,7 @@ using AgentSharpLib.Telemetry;
 using AgentSharpLib.Transcripts;
 using AgentSharpLib.Tools.Implementations;
 using Spectre.Console;
+using System.Runtime.InteropServices;
 
 namespace AgentSharpApp.Ui;
 
@@ -40,6 +41,10 @@ public class ReplHost
         PrintSessions(StartupSessionLimit);
 
         Console.CancelKeyPress += OnCancelKeyPress;
+
+        // Windows shutdown, restart, logoff and console-window close arrive as SIGTERM/SIGHUP.
+        using var termReg = PosixSignalRegistration.Create(PosixSignal.SIGTERM, OnTerminationSignal);
+        using var hupReg = PosixSignalRegistration.Create(PosixSignal.SIGHUP, OnTerminationSignal);
 
         await CheckWebSearchAsync(ct);
 
@@ -184,6 +189,39 @@ public class ReplHost
             // Turn finished and disposed its token source between the null-check
             // above and Cancel() -- nothing left to interrupt.
         }
+    }
+
+    /// <summary>
+    /// The OS is shutting down, restarting, logging off or closing the console. Windows kills the process a few
+    /// seconds after this, too little for /exit's checkpoint turn (a model call) or the .docx transcript, so this
+    /// is /exit minus those: cancel any turn in flight, then write just the session file so /load can recover it.
+    /// </summary>
+    private void OnTerminationSignal(PosixSignalContext context)
+    {
+        try
+        {
+            var cts = _turnCts;
+            if (cts is not null)
+            {
+                try { cts.Cancel(); } catch (ObjectDisposedException) { }
+                // RunTurnAsync rolls the interrupted turn back; give it a moment so no partial turn is saved.
+                SpinWait.SpinUntil(() => _turnCts is null, TimeSpan.FromMilliseconds(1500));
+            }
+
+            if (_session.History.Count > 0
+                && !(ReferenceEquals(_lastSavedHistory, _session.History) && _lastSavedCount == _session.History.Count))
+            {
+                var id = _sessions.SaveAsync(_session.History, _session.SaveName("shutdown"), _session.HandoffState)
+                    .GetAwaiter().GetResult();
+                if (id is not null)
+                    Console.WriteLine($"\nSystem is shutting down. Session saved: {id}");
+            }
+        }
+        catch
+        {
+            // Nothing useful to do; the process is going away.
+        }
+        // context.Cancel stays false: the process terminates once this returns.
     }
 
     // The history object and message count as of the last successful save; /exit skips its save if unchanged.
