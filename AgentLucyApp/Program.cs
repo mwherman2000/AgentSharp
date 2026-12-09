@@ -243,10 +243,10 @@ while (running)
                 await LoadAsync(argument);
                 break;
             case "/sessions" or "/ls":
-                if (SessionManager.TryParseListLimit(argument, out var sessionLimit))
-                    PrintSessions(sessionLimit);
+                if (SessionManager.TryParseListArgument(argument, out var sessionLimit, out var sessionQuery))
+                    PrintSessions(sessionLimit, sessionQuery);
                 else
-                    Console.WriteLine("Usage: /sessions [N] (N is the number of most recent sessions to show)");
+                    Console.WriteLine("Usage: /sessions [N | query] (N is the number of most recent sessions to show)");
                 break;
             case "/status":
                 await PrintStatusAsync();
@@ -490,21 +490,20 @@ async Task LoadAsync(string? id)
     await RunTurnAsync($"Resumed (/load) {LocalTime.Format(DateTimeOffset.Now, LocalTime.Seconds)}", kind: PromptKind.Chk);
 }
 
-void PrintSessions(int? limit = null)
+void PrintSessions(int? limit = null, string? query = null)
 {
-    var saved = sessions.ListSessions();
-    var total = saved.Count;
-    if (limit is { } max) saved = saved.Take(max).ToList();
+    var all = sessions.ListSessions();
+    var saved = SessionManager.SelectSessions(all, limit, query);
     if (saved.Count == 0)
     {
-        Console.WriteLine("No saved sessions.");
+        Console.WriteLine(query is null ? "No saved sessions." : $"No sessions match '{query}'.");
         return;
     }
     Console.WriteLine($"{"ID",-24} {"Created",-16} Questions");
-    foreach (var s in saved)
+    foreach (var (_, s) in saved)
         Console.WriteLine($"{s.Id,-24} {LocalTime.Format(s.CreatedAt, LocalTime.Minutes)} {s.QuestionCount,9}");
-    if (saved.Count < total)
-        Console.WriteLine($"Showing the {saved.Count} most recent of {total} saved sessions; /sessions lists all.");
+    if (query is null && saved.Count < all.Count)
+        Console.WriteLine($"Showing the {saved.Count} most recent of {all.Count} saved sessions; /sessions lists all.");
 }
 
 async Task PrintStatusAsync()
@@ -578,7 +577,7 @@ static void PrintHelp(string agentName)
           /save [id] [--tools] [--no-thinking] [--chain]
                                             Send a "Checkpoint (/save)" prompt, wait for the reply, then save (and a .docx transcript; the flags shape the transcript only)
           /load, /resume <id>               Continue a saved conversation (sends a "Resumed (/load)" prompt)
-          /sessions, /ls [N]                List saved conversations, or only the N most recent
+          /sessions, /ls [N | query]        List saved conversations, only the N most recent, or those whose id contains the query
           /status                           Model, superprompts, handoff stack, tools, token usage, directory
           /model                            Show the current provider and model
           /memory, /mem [clear [shared]]    Show memory; clear {agentName}'s, or the shared one

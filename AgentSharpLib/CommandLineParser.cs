@@ -63,7 +63,7 @@ public static class CommandLineParser
         ("/compact -N | +N | N", "Drop the oldest turns (-N drops N%, +N keeps N%)"),
         ("/save [id]", "Save the session"),
         ("/load <id|n>", "Load a saved session, by id or as the n-th most recent (1 = newest)"),
-        ("/sessions [N]", "List saved sessions, or the N most recent"),
+        ("/sessions [N | query]", "List saved sessions, the N most recent, or those whose id contains the query"),
         ("/status", "Agent status"),
         ("/model", "Show the current provider and model"),
         ("/memory [clear [shared]]", "View memory; delete this persona's, or the shared one"),

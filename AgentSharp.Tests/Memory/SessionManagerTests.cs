@@ -118,20 +118,33 @@ public class SessionManagerTests : IDisposable
     }
 
     [Theory]
-    [InlineData(null, true, null)]
-    [InlineData("  ", true, null)]
-    [InlineData("1", true, 1)]
-    [InlineData(" 25 ", true, 25)]
-    [InlineData("0", false, null)]
-    [InlineData("-3", false, null)]
-    [InlineData("2.5", false, null)]
-    [InlineData("all", false, null)]
-    [InlineData("5 6", false, null)]
-    [InlineData("99999999999", false, null)]
-    public void TryParseListLimit_AcceptsOnlyAPositiveWholeNumber(string? argument, bool ok, int? expected)
+    [InlineData(null, true, null, null)]
+    [InlineData("  ", true, null, null)]
+    [InlineData("1", true, 1, null)]
+    [InlineData(" 25 ", true, 25, null)]
+    [InlineData("0", false, null, null)]
+    [InlineData("-3", false, null, null)]
+    [InlineData("99999999999", false, null, null)]
+    [InlineData(" ray ", true, null, "ray")]
+    [InlineData("2026-12", true, null, "2026-12")]
+    [InlineData("ray 5", true, null, "ray 5")]
+    [InlineData("-", true, null, "-")]
+    public void TryParseListArgument_ReadsANumberOrAQuery(string? argument, bool ok, int? expectedLimit, string? expectedQuery)
     {
-        Assert.Equal(ok, SessionManager.TryParseListLimit(argument, out var limit));
-        Assert.Equal(expected, limit);
+        Assert.Equal(ok, SessionManager.TryParseListArgument(argument, out var limit, out var query));
+        Assert.Equal(expectedLimit, limit);
+        Assert.Equal(expectedQuery, query);
+    }
+
+    [Fact]
+    public void SelectSessions_FiltersById_AndKeepsTheNumberLoadTakes()
+    {
+        SessionInfo[] all = [new() { Id = "ray-saved-1" }, new() { Id = "andy-saved-2" }, new() { Id = "Ray-saved-3" }];
+
+        Assert.Equal([(1, all[0]), (3, all[2])], SessionManager.SelectSessions(all, query: "RAY"));
+        Assert.Equal([(1, all[0]), (2, all[1])], SessionManager.SelectSessions(all, limit: 2));
+        Assert.Equal(3, SessionManager.SelectSessions(all).Count);
+        Assert.Empty(SessionManager.SelectSessions(all, query: "lucy"));
     }
 
     [Fact]

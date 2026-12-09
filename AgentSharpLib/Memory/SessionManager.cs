@@ -198,23 +198,47 @@ public class SessionManager
     }
 
     /// <summary>
-    /// List all saved sessions, most recently saved first.
+    /// Reads the optional argument of /sessions: a number is how many of the most recent sessions to show, any other
+    /// text is a query (see <see cref="SelectSessions"/>); one or the other, never both. Nothing means neither.
+    /// False for a number that isn't a whole number of 1 or more.
     /// </summary>
-    /// <summary>
-    /// Reads the optional argument of /sessions: nothing means no limit (null), otherwise a whole number of 1 or
-    /// more, the number of most recent sessions to show. False for anything else.
-    /// </summary>
-    public static bool TryParseListLimit(string? argument, out int? limit)
+    public static bool TryParseListArgument(string? argument, out int? limit, out string? query)
     {
         limit = null;
-        if (string.IsNullOrWhiteSpace(argument)) return true;
-        if (!int.TryParse(argument.Trim(), System.Globalization.NumberStyles.None,
+        query = null;
+        var text = argument?.Trim();
+        if (string.IsNullOrEmpty(text)) return true;
+        var digits = text[0] is '-' or '+' ? text[1..] : text;
+        if (digits.Length == 0 || !digits.All(char.IsAsciiDigit))
+        {
+            query = text;
+            return true;
+        }
+        if (!int.TryParse(text, System.Globalization.NumberStyles.AllowLeadingSign,
                 System.Globalization.CultureInfo.InvariantCulture, out var n) || n < 1)
             return false;
         limit = n;
         return true;
     }
 
+    /// <summary>
+    /// The sessions /sessions shows: those whose id contains <paramref name="query"/> (case ignored), at most
+    /// <paramref name="limit"/> of them. Each keeps its number in the whole list, which is what /load &lt;n&gt; takes.
+    /// </summary>
+    public static IReadOnlyList<(int Number, SessionInfo Session)> SelectSessions(
+        IReadOnlyList<SessionInfo> sessions, int? limit = null, string? query = null)
+    {
+        var selected = sessions.Select((session, index) => (Number: index + 1, Session: session));
+        if (query is not null)
+            selected = selected.Where(s => s.Session.Id.Contains(query, StringComparison.OrdinalIgnoreCase));
+        if (limit is { } max)
+            selected = selected.Take(max);
+        return selected.ToList();
+    }
+
+    /// <summary>
+    /// List all saved sessions, most recently saved first.
+    /// </summary>
     public IReadOnlyList<SessionInfo> ListSessions()
     {
         if (!Directory.Exists(_sessionsDir))

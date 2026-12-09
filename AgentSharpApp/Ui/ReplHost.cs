@@ -483,10 +483,10 @@ public class ReplHost
                 break;
 
             case CommandType.Sessions:
-                if (SessionManager.TryParseListLimit(command.Argument, out var sessionLimit))
-                    PrintSessions(sessionLimit);
+                if (SessionManager.TryParseListArgument(command.Argument, out var sessionLimit, out var sessionQuery))
+                    PrintSessions(sessionLimit, sessionQuery);
                 else
-                    AnsiConsole.MarkupLine("[yellow]Usage: /sessions [[N]] (N is the number of most recent sessions to show)[/]");
+                    AnsiConsole.MarkupLine("[yellow]Usage: /sessions [[N | query]] (N is the number of most recent sessions to show)[/]");
                 break;
 
             case CommandType.Status:
@@ -667,16 +667,16 @@ public class ReplHost
     /// Lists saved sessions, same as the /sessions command. Also run once at
     /// startup, right after the welcome banner, so returning users see what's
     /// available to /load without having to ask. Startup shows only the most
-    /// recent <paramref name="limit"/>; /sessions shows them all, or the number it is given.
+    /// recent <paramref name="limit"/>; /sessions shows them all, the number it is given,
+    /// or those matching <paramref name="query"/>.
     /// </summary>
-    private void PrintSessions(int? limit = null)
+    private void PrintSessions(int? limit = null, string? query = null)
     {
-        var sessions = _sessions.ListSessions();
-        var total = sessions.Count;
-        if (limit is { } max) sessions = sessions.Take(max).ToList();
+        var all = _sessions.ListSessions();
+        var sessions = SessionManager.SelectSessions(all, limit, query);
         if (sessions.Count == 0)
         {
-            AnsiConsole.MarkupLine("[dim]No saved sessions.[/]");
+            AnsiConsole.MarkupLine(query is null ? "[dim]No saved sessions.[/]" : $"[yellow]No sessions match[/] '{Markup.Escape(query)}'.");
             return;
         }
         var table = new Table()
@@ -684,12 +684,11 @@ public class ReplHost
             .AddColumn("Created")
             .AddColumn("Questions");
         // Numbered newest first, so the number is what /load <n> takes.
-        var number = 0;
-        foreach (var s in sessions)
-            table.AddRow($"{++number}. {Markup.Escape(s.Id)}",LocalTime.Format(s.CreatedAt, LocalTime.Minutes), s.QuestionCount.ToString());
+        foreach (var (number, s) in sessions)
+            table.AddRow($"{number}. {Markup.Escape(s.Id)}",LocalTime.Format(s.CreatedAt, LocalTime.Minutes), s.QuestionCount.ToString());
         AnsiConsole.Write(table);
-        if (sessions.Count < total)
-            AnsiConsole.MarkupLine($"[dim]Showing the {sessions.Count} most recent of {total} saved sessions; /sessions lists all.[/]");
+        if (query is null && sessions.Count < all.Count)
+            AnsiConsole.MarkupLine($"[dim]Showing the {sessions.Count} most recent of {all.Count} saved sessions; /sessions lists all.[/]");
     }
 
     /// <summary>Whether /save under this id would replace a saved session or its transcript.</summary>
@@ -716,7 +715,7 @@ public class ReplHost
             .AddRow("/return [[reason]]", "Hand the conversation back to the persona that handed it over (the same history continues); shows the handoff stack. The stack is saved with /save and restored by /load")
             .AddRow("/save [[id]] [[--tools]] [[--no-thinking]] [[--chain]]", "Send a \"Checkpoint (/save)\" prompt, wait for the reply, then save the conversation (and a .docx transcript; without an id it is named <persona>-saved-<time>; the flags shape the transcript only)")
             .AddRow("/load, /resume <id|n>", "Continue a saved conversation, by id or as the n-th most recent (1 = newest) (sends a \"Resumed (/load)\" prompt and shows the reply)")
-            .AddRow("/sessions, /ls [[N]]", "List saved conversations, or only the N most recent")
+            .AddRow("/sessions, /ls [[N | query]]", "List saved conversations, only the N most recent, or those whose id contains the query")
             .AddRow("/status", "Model, superprompts, handoff stack, tools, token usage, directory")
             .AddRow("/model", "Show the current provider and model")
             .AddRow("/memory, /mem [[clear [[shared]]]]", "Show memory; clear this persona's, or the shared one")

@@ -109,7 +109,7 @@ dotnet run --project AgentSharpApp
 | `/compact -N \| +N \| N` | Drop the oldest turns (`-N` drops N%, `+N` keeps N%); saves before and after |
 | `/save [id]` | Save session (with a `.docx` transcript) |
 | `/load <id>` | Load session |
-| `/sessions [N]` | List saved sessions, or only the N most recent |
+| `/sessions [N \| query]` | List saved sessions, only the N most recent, or those whose id contains the query (case ignored) |
 | `/status` | Agent status, including the available superprompts |
 | `/model` | Show the current provider and model |
 | `/memory [clear [shared]]` | View memory; delete this persona's, or the shared one |
