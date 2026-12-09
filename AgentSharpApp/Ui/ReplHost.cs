@@ -211,7 +211,13 @@ public class ReplHost
             if (_session.History.Count > 0
                 && !(ReferenceEquals(_lastSavedHistory, _session.History) && _lastSavedCount == _session.History.Count))
             {
-                var id = _sessions.SaveAsync(_session.History, _session.SaveName(context.Signal == PosixSignal.SIGHUP ? "shutdown-SIGHUP" : "shutdown-SIGTERM"), _session.HandoffState)
+                var signal = context.Signal == PosixSignal.SIGHUP ? "SIGHUP" : "SIGTERM";
+                // A local record (shown in the transcript, never sent to a provider) marking where and why it stopped.
+                _session.History.AddStatusRecord(
+                    $"System shutdown: the session was saved because the OS or console sent {signal} "
+                    + $"({(signal == "SIGHUP" ? "console window closed" : "shutdown, restart or logoff")}) "
+                    + $"at {LocalTime.Format(DateTimeOffset.Now, LocalTime.Seconds)}.");
+                var id = _sessions.SaveAsync(_session.History, _session.SaveName($"shutdown-{signal}"), _session.HandoffState)
                     .GetAwaiter().GetResult();
                 if (id is not null)
                     Console.WriteLine($"\nSystem is shutting down. Session saved: {id}");
