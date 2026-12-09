@@ -29,6 +29,7 @@ public class CommandParserTests
     [InlineData("/sync", CommandType.Sync)]
     [InlineData("/heartbeat", CommandType.Heartbeat)]
     [InlineData("/debug --autosave", CommandType.Debug)]
+    [InlineData("/debug --autosave 5", CommandType.Debug)]
     [InlineData("/transcribe", CommandType.Transcript)]
     public void Parse_RecognizesCommands(string input, CommandType expected)
     {
@@ -112,5 +113,21 @@ public class CommandParserTests
             var name = type == CommandType.Transcript ? "/transcribe" : "/" + type.ToString().ToLowerInvariant();
             Assert.Contains(name, listed);
         }
+    }
+
+    [Theory]
+    [InlineData("--autosave", true, null)]
+    [InlineData("--autosave 5", true, 5)]
+    [InlineData("--AUTOSAVE 0", true, 0)]
+    [InlineData("--autosave -3", true, -3)]
+    [InlineData("--autosave abc", false, null)]
+    [InlineData("--autosave 1 2", false, null)]
+    [InlineData("5", false, null)]
+    [InlineData("", false, null)]
+    [InlineData(null, false, null)]
+    public void DebugAutosaveArgument_ParsesAnOptionalInterval(string? argument, bool valid, int? minutes)
+    {
+        Assert.Equal(valid, CommandParser.TryParseDebugAutosave(argument, out var parsed));
+        Assert.Equal(minutes, parsed);
     }
 }

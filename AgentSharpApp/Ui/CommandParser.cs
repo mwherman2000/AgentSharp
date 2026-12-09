@@ -35,6 +35,25 @@ public record ParsedCommand(CommandType Type, string? Argument = null);
 
 public static class CommandParser
 {
+    /// <summary>
+    /// The argument of /debug: "--autosave" (toggle: <paramref name="minutes"/> is null) or "--autosave &lt;n&gt;"
+    /// (n &lt;= 0 stops it, n &gt; 0 turns it on with an n-minute interval). False for anything else.
+    /// </summary>
+    public static bool TryParseDebugAutosave(string? argument, out int? minutes)
+    {
+        minutes = null;
+        var parts = (argument ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (parts.Length is 0 or > 2 || !parts[0].Equals("--autosave", StringComparison.OrdinalIgnoreCase))
+            return false;
+        if (parts.Length == 1)
+            return true;
+        if (!int.TryParse(parts[1], System.Globalization.NumberStyles.AllowLeadingSign,
+                System.Globalization.CultureInfo.InvariantCulture, out var n))
+            return false;
+        minutes = n;
+        return true;
+    }
+
     public static ParsedCommand Parse(string input)
     {
         if (string.IsNullOrWhiteSpace(input) || !input.StartsWith('/'))

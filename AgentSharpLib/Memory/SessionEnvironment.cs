@@ -24,6 +24,8 @@ public sealed record SessionEnvironment
     public bool ToolsTrace { get; init; }
     public bool RequestTrace { get; init; }
     public bool DebugAutosave { get; init; }
+    /// <summary>Zero in a save made before the interval was recorded: the running interval is then left alone.</summary>
+    public int DebugAutosaveMinutes { get; init; }
 
     public static SessionEnvironment Capture(AgentSession session) => new()
     {
@@ -41,6 +43,7 @@ public sealed record SessionEnvironment
         ToolsTrace = AgentFlags.ToolsTrace,
         RequestTrace = AgentFlags.RequestTrace,
         DebugAutosave = AgentFlags.DebugAutosave,
+        DebugAutosaveMinutes = AgentFlags.DebugAutosaveMinutes,
     };
 
     /// <summary>The provider/model difference, or null if they match (or the save did not record them).</summary>
@@ -87,6 +90,11 @@ public sealed record SessionEnvironment
         Set("tools trace", ToolsTrace, ref AgentFlags.ToolsTrace);
         Set("request trace", RequestTrace, ref AgentFlags.RequestTrace);
         Set("debug autosave", DebugAutosave, ref AgentFlags.DebugAutosave);
+        if (DebugAutosaveMinutes > 0 && DebugAutosaveMinutes != AgentFlags.DebugAutosaveMinutes)
+        {
+            AgentFlags.DebugAutosaveMinutes = DebugAutosaveMinutes;
+            changed.Add($"debug autosave every {DebugAutosaveMinutes} min");
+        }
         return changed;
     }
 }

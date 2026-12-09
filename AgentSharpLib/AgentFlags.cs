@@ -22,4 +22,7 @@ public static class AgentFlags
     /// <summary>When true and a debugger is attached, the REPL rewrites a "debugging" session file every minute
     /// (Stop Debugging kills the process without a signal). On by default; toggled via /debug --autosave.</summary>
     public static bool DebugAutosave = true;
+
+    /// <summary>Minutes between debug autosaves (see <see cref="DebugAutosave"/>). Set via /debug --autosave &lt;n&gt;.</summary>
+    public static int DebugAutosaveMinutes = 1;
 }

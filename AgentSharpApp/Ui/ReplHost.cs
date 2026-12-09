@@ -204,19 +204,24 @@ public class ReplHost
     private string? _debugSaveId;
 
     /// <summary>
-    /// Debugger attached only: once a minute, if the history changed, overwrite one "{persona}-debugging-{time}"
+    /// Debugger attached only: every DebugAutosaveMinutes (default 1), if the history changed, overwrite one "{persona}-debugging-{time}"
     /// session file (named at the first save, so it is a single file per run). No model call and no transcript.
     /// Skipped while a turn is running, so a half-finished turn is never written.
     /// </summary>
     private async Task DebugAutosaveLoopAsync(CancellationToken ct)
     {
-        using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1));
+        // Ticks every second and compares against the interval now in force, so /debug --autosave <n> applies at once.
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
+        var sinceLastSave = Stopwatch.StartNew();
         try
         {
             while (await timer.WaitForNextTickAsync(ct))
             {
                 try
                 {
+                    if (sinceLastSave.Elapsed < TimeSpan.FromMinutes(Math.Max(1, AgentFlags.DebugAutosaveMinutes)))
+                        continue;
+                    sinceLastSave.Restart();
                     if (!AgentFlags.DebugAutosave || _turnCts is not null || _session.History.Count == 0
                         || (ReferenceEquals(_debugSavedHistory, _session.History) && _debugSavedCount == _session.History.Count))
                         continue;
@@ -231,7 +236,7 @@ public class ReplHost
                 }
                 catch (Exception) when (!ct.IsCancellationRequested)
                 {
-                    // A background save must never disturb the session; try again next minute.
+                    // A background save must never disturb the session; try again next interval.
                 }
             }
         }
@@ -383,14 +388,21 @@ public class ReplHost
                 break;
 
             case CommandType.Debug:
-                if (!string.Equals(command.Argument?.Trim(), "--autosave", StringComparison.OrdinalIgnoreCase))
+                if (!CommandParser.TryParseDebugAutosave(command.Argument, out var autosaveMinutes))
                 {
-                    AnsiConsole.MarkupLine("[yellow]Usage: /debug --autosave[/]");
+                    AnsiConsole.MarkupLine("[yellow]Usage: /debug --autosave [[n]] (no n toggles; n <= 0 stops it; n > 0 saves every n minutes)[/]");
                     break;
                 }
-                AgentFlags.DebugAutosave = !AgentFlags.DebugAutosave;
+                if (autosaveMinutes is { } requestedMinutes)
+                {
+                    AgentFlags.DebugAutosave = requestedMinutes > 0;
+                    if (requestedMinutes > 0)
+                        AgentFlags.DebugAutosaveMinutes = requestedMinutes;
+                }
+                else
+                    AgentFlags.DebugAutosave = !AgentFlags.DebugAutosave;
                 AnsiConsole.MarkupLine(AgentFlags.DebugAutosave
-                    ? $"[bold]Debug autosave:[/] on ({(Debugger.IsAttached ? "a debugger is attached: saving every minute" : "it only runs while a debugger is attached")})"
+                    ? $"[bold]Debug autosave:[/] on, every {AgentFlags.DebugAutosaveMinutes} minute(s) ({(Debugger.IsAttached ? "a debugger is attached: saving" : "it only runs while a debugger is attached")})"
                     : "[bold]Debug autosave:[/] off");
                 break;
 
@@ -853,7 +865,7 @@ public class ReplHost
             .AddColumn(new TableColumn("Command").Width(CommandColumnWidth))
             .AddColumn("Description")
             .AddRow("/sync", "Toggle streaming vs. non-streaming replies")
-            .AddRow("/debug --autosave", "Toggle the debugger-attached autosave (a \"debugging\" session file, every minute)")
+            .AddRow("/debug --autosave [n]", "Toggle the debugger-attached autosave; n <= 0 stops it, n > 0 sets the interval in minutes (default 1)")
             .AddRow("/heartbeat", "Toggle last-data and ping details on the waiting line")
             .AddRow("/request", "Toggle dumping each request sent to the model")
             .AddRow("/history", "Toggle dumping the conversation history with each request")
