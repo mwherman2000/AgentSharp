@@ -302,7 +302,7 @@ public class AgentBuilderTests
         var rows = await StatusReport.BuildAsync(session);
 
         Assert.Equal(
-            ["Provider", "Model", "Superprompt", "Superprompts", "Handoff stack", "Sync mode", "Timeout (streaming)",
+            ["Provider", "Model", "Superprompt", "Superprompts", "Handoff stack", "Sync mode", "Debug autosave", "Timeout (streaming)",
              "Timeout (non-streaming)", "Max tokens", "Max iterations", "Tools", "Turns", "Messages", "Pre-compact session",
              "Context", "Tokens",
              "Cache", "Session", "Directory", "Git branch", "Persona memory", "Shared memory"],

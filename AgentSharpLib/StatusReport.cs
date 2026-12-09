@@ -41,6 +41,7 @@ public static class StatusReport
             new("Superprompts", PersonaRegistry.Current.DescribeList(), "(/personas for roles)"),
             new("Handoff stack", session.DescribeHandoffStack()),
             new("Sync mode", AgentFlags.SyncMode ? "on (SendAsync, non-streaming)" : "off (StreamAsync, default)"),
+            new("Debug autosave", !AgentFlags.DebugAutosave ? "off" : System.Diagnostics.Debugger.IsAttached ? "on (debugger attached, saving every minute)" : "on (idle: no debugger attached)", "(/debug --autosave)"),
             new("Timeout (streaming)", FormatTimeout(session.Llm.StreamingTimeout)),
             new("Timeout (non-streaming)", FormatTimeout(session.Llm.NonStreamingTimeout)),
             new("Max tokens", session.MaxTokens.ToString()),
