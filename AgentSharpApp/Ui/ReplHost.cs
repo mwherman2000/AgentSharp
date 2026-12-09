@@ -560,6 +560,16 @@ public class ReplHost
                     AnsiConsole.MarkupLine($"[red]Session not found:[/] {Markup.Escape(loadId)}");
                     break;
                 }
+                // The provider and model are fixed for this process, so a session saved under others cannot be put back:
+                // ask before carrying on with the ones running now. Declining changes nothing.
+                var savedEnvironment = _sessions.LoadEnvironment(loadId);
+                var runningEnvironment = SessionEnvironment.Capture(_session);
+                if (savedEnvironment?.ProviderModelDifference(runningEnvironment) is { } providerDifference
+                    && !AnsiConsole.Confirm($"[yellow]This session was {Markup.Escape(providerDifference)}. Load it and continue with {Markup.Escape(runningEnvironment.Provider ?? "")} / {Markup.Escape(runningEnvironment.Model ?? "")}?[/] [dim](to switch, restart with --provider/--model)[/]", defaultValue: false))
+                {
+                    AnsiConsole.MarkupLine("[yellow]Not loaded; nothing was changed.[/]");
+                    break;
+                }
                 // Keep the conversation being replaced, with a transcript, automatically: no checkpoint prompt, no model call.
                 // Skipped when it is empty or a /save just ran and nothing has been added since. A failed save stops the load.
                 if (_session.History.Count > 0
@@ -577,6 +587,17 @@ public class ReplHost
                 // handoff stack, if it was handed over). Sessions saved before the persona was recorded keep the current one.
                 _session.Restore(history, await _sessions.LoadHandoffAsync(loadId));
                 AnsiConsole.MarkupLine($"[green]Superprompt switched to:[/] {Markup.Escape(SystemPromptBuilder.ResolveAgentName(_session.SuperPrompt))}");
+                // The REPL switches (sync, heartbeat, traces, debug autosave) go back as they were when it was saved; the
+                // fixed settings can only be reported.
+                if (savedEnvironment is not null)
+                {
+                    var restored = savedEnvironment.RestoreFlags();
+                    if (restored.Count > 0)
+                        AnsiConsole.MarkupLine($"[green]Settings restored:[/] {Markup.Escape(string.Join(", ", restored))}");
+                    var otherDifferences = savedEnvironment.OtherDifferences(runningEnvironment);
+                    if (otherDifferences.Count > 0)
+                        AnsiConsole.MarkupLine($"[yellow]Saved under different settings (not changed):[/] {Markup.Escape(string.Join("; ", otherDifferences))}");
+                }
                 await _session.Loop.RefreshTokenCountAsync(ct); // the provider's own count, when it will say
                 AnsiConsole.MarkupLine($"[green]Session loaded:[/] {Markup.Escape(loadId)} ({history.Count} messages, {history.QuestionCount} questions, {_session.Loop.DescribeTokenCount()})");
                 if (_session.HandoffStack.Count > 0)

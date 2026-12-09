@@ -1,3 +1,4 @@
+using AgentSharpLib;
 using AgentSharpLib.Agent;
 using AgentSharpLib.Memory;
 
@@ -222,5 +223,91 @@ public class SessionManagerTests : IDisposable
         var loaded = await _manager.LoadAsync(maliciousId);
 
         Assert.NotNull(loaded);
+    }
+}
+
+public class SessionEnvironmentTests : IDisposable
+{
+    private readonly string _tempDir = Path.Combine(Path.GetTempPath(), "agentsharp_env_" + Guid.NewGuid().ToString("N")[..8]);
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_tempDir))
+            Directory.Delete(_tempDir, true);
+    }
+
+    [Fact]
+    public async Task Save_RecordsTheEnvironment_AndLoadReadsItBack()
+    {
+        var manager = new SessionManager(_tempDir)
+        {
+            EnvironmentProvider = () => new SessionEnvironment { Provider = "anthropic", Model = "m1", SyncMode = true, MaxTokens = 123 }
+        };
+        var history = new ConversationHistory();
+        history.AddUserMessage("hello");
+        await manager.SaveAsync(history, "env1");
+
+        var env = manager.LoadEnvironment("env1");
+        Assert.NotNull(env);
+        Assert.Equal("anthropic", env.Provider);
+        Assert.Equal("m1", env.Model);
+        Assert.True(env.SyncMode);
+        Assert.Equal(123, env.MaxTokens);
+    }
+
+    [Fact]
+    public async Task SessionWithoutAnEnvironment_LoadsAsNull()
+    {
+        var manager = new SessionManager(_tempDir);
+        var history = new ConversationHistory();
+        history.AddUserMessage("hello");
+        await manager.SaveAsync(history, "old1");
+        Assert.Null(manager.LoadEnvironment("old1"));
+        Assert.Null(manager.LoadEnvironment("missing"));
+    }
+
+    [Fact]
+    public void ProviderModelDifference_NamesBoth_OnlyWhenTheyDiffer()
+    {
+        var saved = new SessionEnvironment { Provider = "anthropic", Model = "a" };
+        Assert.Null(saved.ProviderModelDifference(new SessionEnvironment { Provider = "anthropic", Model = "a" }));
+        Assert.Contains("saved with anthropic / a, running openai / b",
+            saved.ProviderModelDifference(new SessionEnvironment { Provider = "openai", Model = "b" }));
+        Assert.Null(new SessionEnvironment().ProviderModelDifference(new SessionEnvironment { Provider = "openai", Model = "b" }));
+    }
+
+    [Fact]
+    public void RestoreFlags_PutsSwitchesBack_AndReportsOnlyChanges()
+    {
+        var (sync, heart, hist, tools, req, dbg) = (AgentFlags.SyncMode, AgentFlags.Heartbeat, AgentFlags.HistoryTrace,
+            AgentFlags.ToolsTrace, AgentFlags.RequestTrace, AgentFlags.DebugAutosave);
+        try
+        {
+            AgentFlags.SyncMode = false; AgentFlags.Heartbeat = true; AgentFlags.HistoryTrace = false;
+            AgentFlags.ToolsTrace = false; AgentFlags.RequestTrace = false; AgentFlags.DebugAutosave = true;
+            var changed = new SessionEnvironment { SyncMode = true, Heartbeat = true, DebugAutosave = false }.RestoreFlags();
+            Assert.Equal(["sync mode on", "debug autosave off"], changed);
+            Assert.True(AgentFlags.SyncMode);
+            Assert.False(AgentFlags.DebugAutosave);
+        }
+        finally
+        {
+            (AgentFlags.SyncMode, AgentFlags.Heartbeat, AgentFlags.HistoryTrace, AgentFlags.ToolsTrace, AgentFlags.RequestTrace, AgentFlags.DebugAutosave)
+                = (sync, heart, hist, tools, req, dbg);
+        }
+    }
+
+    [Fact]
+    public void OtherDifferences_ListsFixedSettingsThatChanged()
+    {
+        var saved = new SessionEnvironment { MaxTokens = 100, MaxIterations = 5, Directory = @"C:\a", Tools = ["x", "y"] };
+        var now = new SessionEnvironment { MaxTokens = 200, MaxIterations = 5, Directory = @"C:\b", Tools = ["x", "z"] };
+        var diffs = saved.OtherDifferences(now);
+        Assert.Equal(4, diffs.Count);
+        Assert.Contains(diffs, d => d.StartsWith("max tokens 100"));
+        Assert.Contains(diffs, d => d.StartsWith("directory"));
+        Assert.Contains(diffs, d => d.Contains("missing now: y"));
+        Assert.Contains(diffs, d => d.Contains("added since: z"));
+        Assert.Empty(saved.OtherDifferences(saved));
     }
 }

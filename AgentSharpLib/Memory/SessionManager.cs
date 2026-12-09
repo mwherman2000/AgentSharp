@@ -13,6 +13,9 @@ public class SessionManager
 {
     private readonly string _sessionsDir;
 
+    /// <summary>Supplies the running environment to write into every save (set by the session that owns this manager).</summary>
+    public Func<SessionEnvironment?>? EnvironmentProvider { get; set; }
+
     public SessionManager(string? baseDir = null)
     {
         baseDir ??= Path.Combine(
@@ -101,6 +104,7 @@ public class SessionManager
             PreviousSessionId = history.PreviousSessionId,
             HandoffStack = handoff?.Stack.ToList(),
             HandoffPersona = handoff?.Persona,
+            Environment = EnvironmentProvider?.Invoke(),
             Messages = history.Messages.Select(SerializeMessage).ToList()
         };
 
@@ -174,6 +178,21 @@ public class SessionManager
     /// returned after loading. Null if the session was never handed over (including every
     /// session saved before handoff existed), or can't be read.
     /// </summary>
+    public SessionEnvironment? LoadEnvironment(string sessionId)
+    {
+        var safeId = Path.GetFileName(sessionId);
+        if (string.IsNullOrEmpty(safeId) || !File.Exists(GetSessionPath(safeId)))
+            return null;
+        try
+        {
+            return JsonSerializer.Deserialize<SessionData>(File.ReadAllText(GetSessionPath(safeId)), JsonOptions)?.Environment;
+        }
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
     public async Task<HandoffState?> LoadHandoffAsync(string sessionId)
     {
         var safeId = Path.GetFileName(sessionId);
@@ -368,6 +387,8 @@ public record SessionData
     public List<string>? HandoffStack { get; init; }
     /// <summary>The persona in charge when saved; present only with <see cref="HandoffStack"/>.</summary>
     public string? HandoffPersona { get; init; }
+    /// <summary>The running environment when saved (provider, model, switches); absent in sessions saved before it was recorded.</summary>
+    public SessionEnvironment? Environment { get; init; }
     public required List<SerializedMessage> Messages { get; init; }
 }
 

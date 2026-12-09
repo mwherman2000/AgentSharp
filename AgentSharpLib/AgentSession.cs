@@ -87,6 +87,8 @@ public sealed class AgentSession
         _toolScope = toolScope ?? new ToolScope();
         _handoff = handoff;
         Sessions = sessions;
+        if (sessions is not null)
+            sessions.EnvironmentProvider = () => SessionEnvironment.Capture(this);
         Usage = usage;
         Llm = llm;
         Tools = tools;
