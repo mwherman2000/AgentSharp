@@ -117,15 +117,20 @@ public class CommandParserTests
 
     [Theory]
     [InlineData("--autosave", true, null)]
-    [InlineData("--autosave 5", true, 5)]
-    [InlineData("--AUTOSAVE 0", true, 0)]
-    [InlineData("--autosave -3", true, -3)]
+    [InlineData("--autosave 5", true, 5.0)]
+    [InlineData("--AUTOSAVE 0", true, 0.0)]
+    [InlineData("--autosave -3", true, -3.0)]
+    [InlineData("--autosave 0.5", true, 0.5)]
+    [InlineData("--autosave 2.25", true, 2.25)]
+    [InlineData("--autosave -0.5", true, -0.5)]
+    [InlineData("--autosave NaN", false, null)]
+    [InlineData("--autosave Infinity", false, null)]
     [InlineData("--autosave abc", false, null)]
     [InlineData("--autosave 1 2", false, null)]
     [InlineData("5", false, null)]
     [InlineData("", false, null)]
     [InlineData(null, false, null)]
-    public void DebugAutosaveArgument_ParsesAnOptionalInterval(string? argument, bool valid, int? minutes)
+    public void DebugAutosaveArgument_ParsesAnOptionalInterval(string? argument, bool valid, double? minutes)
     {
         Assert.Equal(valid, CommandParser.TryParseDebugAutosave(argument, out var parsed));
         Assert.Equal(minutes, parsed);

@@ -37,9 +37,10 @@ public static class CommandParser
 {
     /// <summary>
     /// The argument of /debug: "--autosave" (toggle: <paramref name="minutes"/> is null) or "--autosave &lt;n&gt;"
-    /// (n &lt;= 0 stops it, n &gt; 0 turns it on with an n-minute interval). False for anything else.
+    /// (n &lt;= 0 stops it, n &gt; 0 turns it on with an n-minute interval; n may be decimal, 0.5 is 30 seconds). False for anything else,
+    /// including a number that is not finite.
     /// </summary>
-    public static bool TryParseDebugAutosave(string? argument, out int? minutes)
+    public static bool TryParseDebugAutosave(string? argument, out double? minutes)
     {
         minutes = null;
         var parts = (argument ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
@@ -47,8 +48,8 @@ public static class CommandParser
             return false;
         if (parts.Length == 1)
             return true;
-        if (!int.TryParse(parts[1], System.Globalization.NumberStyles.AllowLeadingSign,
-                System.Globalization.CultureInfo.InvariantCulture, out var n))
+        if (!double.TryParse(parts[1], System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out var n) || !double.IsFinite(n))
             return false;
         minutes = n;
         return true;

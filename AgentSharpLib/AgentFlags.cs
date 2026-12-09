@@ -24,5 +24,5 @@ public static class AgentFlags
     public static bool DebugAutosave = true;
 
     /// <summary>Minutes between debug autosaves (see <see cref="DebugAutosave"/>). Set via /debug --autosave &lt;n&gt;.</summary>
-    public static int DebugAutosaveMinutes = 1;
+    public static double DebugAutosaveMinutes = 1;
 }

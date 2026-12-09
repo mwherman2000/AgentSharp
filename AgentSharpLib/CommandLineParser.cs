@@ -73,7 +73,7 @@ public static class CommandLineParser
         ("/tools", "Toggle tools trace"),
         ("/sync", "Toggle SendAsync (non-streaming) vs StreamAsync (default)"),
         ("/heartbeat", "Toggle last-data and ping details on the waiting line"),
-        ("/debug --autosave [n]", "Toggle the debugger-attached autosave; n <= 0 stops it, n > 0 sets the interval in minutes (default 1)"),
+        ("/debug --autosave [n]", "Toggle the debugger-attached autosave; n <= 0 stops it, n > 0 sets the interval in minutes, decimals allowed (default 1)"),
         ("/jaeger [endpoint]", "Switch OTel export to Jaeger"),
     ];
 

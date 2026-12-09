@@ -219,7 +219,7 @@ public class ReplHost
             {
                 try
                 {
-                    if (sinceLastSave.Elapsed < TimeSpan.FromMinutes(Math.Max(1, AgentFlags.DebugAutosaveMinutes)))
+                    if (sinceLastSave.Elapsed < TimeSpan.FromMinutes(Math.Min(AgentFlags.DebugAutosaveMinutes, 1_000_000)))
                         continue;
                     sinceLastSave.Restart();
                     if (!AgentFlags.DebugAutosave || _turnCts is not null || _session.History.Count == 0
@@ -390,7 +390,7 @@ public class ReplHost
             case CommandType.Debug:
                 if (!CommandParser.TryParseDebugAutosave(command.Argument, out var autosaveMinutes))
                 {
-                    AnsiConsole.MarkupLine("[yellow]Usage: /debug --autosave [[n]] (no n toggles; n <= 0 stops it; n > 0 saves every n minutes)[/]");
+                    AnsiConsole.MarkupLine("[yellow]Usage: /debug --autosave [[n]] (no n toggles; n <= 0 stops it; n > 0 saves every n minutes, decimals allowed)[/]");
                     break;
                 }
                 if (autosaveMinutes is { } requestedMinutes)
@@ -402,7 +402,7 @@ public class ReplHost
                 else
                     AgentFlags.DebugAutosave = !AgentFlags.DebugAutosave;
                 AnsiConsole.MarkupLine(AgentFlags.DebugAutosave
-                    ? $"[bold]Debug autosave:[/] on, every {AgentFlags.DebugAutosaveMinutes} minute(s) ({(Debugger.IsAttached ? "a debugger is attached: saving" : "it only runs while a debugger is attached")})"
+                    ? $"[bold]Debug autosave:[/] on, every {AgentFlags.DebugAutosaveMinutes:G} minute(s) ({(Debugger.IsAttached ? "a debugger is attached: saving" : "it only runs while a debugger is attached")})"
                     : "[bold]Debug autosave:[/] off");
                 break;
 
@@ -865,7 +865,7 @@ public class ReplHost
             .AddColumn(new TableColumn("Command").Width(CommandColumnWidth))
             .AddColumn("Description")
             .AddRow("/sync", "Toggle streaming vs. non-streaming replies")
-            .AddRow("/debug --autosave [n]", "Toggle the debugger-attached autosave; n <= 0 stops it, n > 0 sets the interval in minutes (default 1)")
+            .AddRow("/debug --autosave [n]", "Toggle the debugger-attached autosave; n <= 0 stops it, n > 0 sets the interval in minutes, decimals allowed (default 1)")
             .AddRow("/heartbeat", "Toggle last-data and ping details on the waiting line")
             .AddRow("/request", "Toggle dumping each request sent to the model")
             .AddRow("/history", "Toggle dumping the conversation history with each request")

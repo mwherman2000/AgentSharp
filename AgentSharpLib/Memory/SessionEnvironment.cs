@@ -25,7 +25,7 @@ public sealed record SessionEnvironment
     public bool RequestTrace { get; init; }
     public bool DebugAutosave { get; init; }
     /// <summary>Zero in a save made before the interval was recorded: the running interval is then left alone.</summary>
-    public int DebugAutosaveMinutes { get; init; }
+    public double DebugAutosaveMinutes { get; init; }
 
     public static SessionEnvironment Capture(AgentSession session) => new()
     {

@@ -118,7 +118,7 @@ dotnet run --project AgentSharpApp
 | `/history` | Toggle history trace |
 | `/tools` | Toggle tools trace |
 | `/sync` | Toggle non-streaming vs streaming responses |
-| `/debug --autosave [n]` | The debugger-attached autosave: while a debugger is attached, a `<persona>-debugging-<time>` session file is rewritten if the history changed (on by default, every minute). With no `n` it toggles; `n <= 0` stops it; `n > 0` turns it on with an `n`-minute interval |
+| `/debug --autosave [n]` | The debugger-attached autosave: while a debugger is attached, a `<persona>-debugging-<time>` session file is rewritten if the history changed (on by default, every minute). With no `n` it toggles; `n <= 0` stops it; `n > 0` turns it on with an `n`-minute interval (decimals allowed, `0.5` is 30 seconds; checked once a second) |
 | `/heartbeat` | Toggle last-data and ping details on the "Waiting for model" line (streaming only; on by default) |
 | `/jaeger [endpoint]` | Switch OTel export to Jaeger (OTLP, default `http://localhost:4317`) |
 
