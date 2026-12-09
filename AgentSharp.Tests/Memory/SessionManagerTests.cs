@@ -127,7 +127,11 @@ public class SessionManagerTests : IDisposable
     [InlineData("99999999999", false, null, null)]
     [InlineData(" ray ", true, null, "ray")]
     [InlineData("2026-12", true, null, "2026-12")]
-    [InlineData("ray 5", true, null, "ray 5")]
+    [InlineData("steve 10", true, 10, "steve")]
+    [InlineData(" steve   10 ", true, 10, "steve")]
+    [InlineData("expert steve 3", true, 3, "expert steve")]
+    [InlineData("10 steve", true, null, "10 steve")]
+    [InlineData("steve 0", false, null, null)]
     [InlineData("-", true, null, "-")]
     public void TryParseListArgument_ReadsANumberOrAQuery(string? argument, bool ok, int? expectedLimit, string? expectedQuery)
     {
@@ -142,7 +146,6 @@ public class SessionManagerTests : IDisposable
         SessionInfo[] all = [new() { Id = "ray-saved-1" }, new() { Id = "andy-saved-2" }, new() { Id = "Ray-saved-3" }];
 
         Assert.Equal([(1, all[0]), (3, all[2])], SessionManager.SelectSessions(all, query: "RAY"));
-        Assert.Equal([(1, all[0]), (2, all[1])], SessionManager.SelectSessions(all, limit: 2));
         Assert.Equal(3, SessionManager.SelectSessions(all).Count);
         Assert.Empty(SessionManager.SelectSessions(all, query: "lucy"));
     }

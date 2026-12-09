@@ -246,7 +246,7 @@ while (running)
                 if (SessionManager.TryParseListArgument(argument, out var sessionLimit, out var sessionQuery))
                     PrintSessions(sessionLimit, sessionQuery);
                 else
-                    Console.WriteLine("Usage: /sessions [N | query] (N is the number of most recent sessions to show)");
+                    Console.WriteLine("Usage: /sessions [query] [N] (N is the number of most recent sessions to show)");
                 break;
             case "/status":
                 await PrintStatusAsync();
@@ -493,7 +493,8 @@ async Task LoadAsync(string? id)
 void PrintSessions(int? limit = null, string? query = null)
 {
     var all = sessions.ListSessions();
-    var saved = SessionManager.SelectSessions(all, limit, query);
+    var matching = SessionManager.SelectSessions(all, query);
+    var saved = matching.Take(limit ?? matching.Count).ToList();
     if (saved.Count == 0)
     {
         Console.WriteLine(query is null ? "No saved sessions." : $"No sessions match '{query}'.");
@@ -502,8 +503,8 @@ void PrintSessions(int? limit = null, string? query = null)
     Console.WriteLine($"{"ID",-24} {"Created",-16} Questions");
     foreach (var (_, s) in saved)
         Console.WriteLine($"{s.Id,-24} {LocalTime.Format(s.CreatedAt, LocalTime.Minutes)} {s.QuestionCount,9}");
-    if (query is null && saved.Count < all.Count)
-        Console.WriteLine($"Showing the {saved.Count} most recent of {all.Count} saved sessions; /sessions lists all.");
+    if (saved.Count < matching.Count)
+        Console.WriteLine($"Showing the {saved.Count} most recent of {matching.Count} {(query is null ? "saved" : "matching")} sessions; /sessions lists all.");
 }
 
 async Task PrintStatusAsync()
@@ -577,7 +578,7 @@ static void PrintHelp(string agentName)
           /save [id] [--tools] [--no-thinking] [--chain]
                                             Send a "Checkpoint (/save)" prompt, wait for the reply, then save (and a .docx transcript; the flags shape the transcript only)
           /load, /resume <id>               Continue a saved conversation (sends a "Resumed (/load)" prompt)
-          /sessions, /ls [N | query]        List saved conversations, only the N most recent, or those whose id contains the query
+          /sessions, /ls [query] [N]        List saved conversations, or those whose id contains the query; N shows only the N most recent
           /status                           Model, superprompts, handoff stack, tools, token usage, directory
           /model                            Show the current provider and model
           /memory, /mem [clear [shared]]    Show memory; clear {agentName}'s, or the shared one
@@ -585,7 +586,7 @@ static void PrintHelp(string agentName)
                                             Write a Q&A transcript (<name>.md, or <name>.docx);
                                             --tools adds tool calls and results, --no-thinking omits thoughts,
                                             --chain adds the turns /compact dropped
-          /exit, /quit, /q                  Do a /save (checkpoint, session and .docx transcript), then quit
+          /exit, /quit, /q                  Do a /save (checkpoint, session and .docx transcript), then quit; if the save fails it stays (retry, or Ctrl+C at the prompt to quit without saving)
           Ctrl+C                            Interrupt {agentName} mid-reply (at the prompt: quit)
 
         Diagnostics:

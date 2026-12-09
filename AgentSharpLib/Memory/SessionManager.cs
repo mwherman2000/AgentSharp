@@ -198,9 +198,9 @@ public class SessionManager
     }
 
     /// <summary>
-    /// Reads the optional argument of /sessions: a number is how many of the most recent sessions to show, any other
-    /// text is a query (see <see cref="SelectSessions"/>); one or the other, never both. Nothing means neither.
-    /// False for a number that isn't a whole number of 1 or more.
+    /// Reads the optional arguments of /sessions, "[query] [N]": a query (see <see cref="SelectSessions"/>), how many
+    /// of the most recent sessions to show, or both with the number last. Nothing means neither.
+    /// False if the number isn't a whole number of 1 or more.
     /// </summary>
     public static bool TryParseListArgument(string? argument, out int? limit, out string? query)
     {
@@ -208,31 +208,32 @@ public class SessionManager
         query = null;
         var text = argument?.Trim();
         if (string.IsNullOrEmpty(text)) return true;
-        var digits = text[0] is '-' or '+' ? text[1..] : text;
+        var space = text.LastIndexOf(' ');
+        var last = text[(space + 1)..];
+        var digits = last[0] is '-' or '+' ? last[1..] : last;
         if (digits.Length == 0 || !digits.All(char.IsAsciiDigit))
         {
             query = text;
             return true;
         }
-        if (!int.TryParse(text, System.Globalization.NumberStyles.AllowLeadingSign,
+        if (!int.TryParse(last, System.Globalization.NumberStyles.AllowLeadingSign,
                 System.Globalization.CultureInfo.InvariantCulture, out var n) || n < 1)
             return false;
         limit = n;
+        if (space >= 0) query = text[..space].TrimEnd();
         return true;
     }
 
     /// <summary>
-    /// The sessions /sessions shows: those whose id contains <paramref name="query"/> (case ignored), at most
-    /// <paramref name="limit"/> of them. Each keeps its number in the whole list, which is what /load &lt;n&gt; takes.
+    /// The sessions whose id contains <paramref name="query"/> (case ignored), or all of them without one.
+    /// Each keeps its number in the whole list, which is what /load &lt;n&gt; takes.
     /// </summary>
     public static IReadOnlyList<(int Number, SessionInfo Session)> SelectSessions(
-        IReadOnlyList<SessionInfo> sessions, int? limit = null, string? query = null)
+        IReadOnlyList<SessionInfo> sessions, string? query = null)
     {
         var selected = sessions.Select((session, index) => (Number: index + 1, Session: session));
         if (query is not null)
             selected = selected.Where(s => s.Session.Id.Contains(query, StringComparison.OrdinalIgnoreCase));
-        if (limit is { } max)
-            selected = selected.Take(max);
         return selected.ToList();
     }
 
