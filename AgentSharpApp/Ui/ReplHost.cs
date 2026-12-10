@@ -354,7 +354,7 @@ public class ReplHost
         switch (command.Type)
         {
             case CommandType.Help:
-                PrintHelp();
+                PrintHelp(AnsiConsole.Console);
                 break;
 
             case CommandType.Exit:
@@ -835,7 +835,7 @@ public class ReplHost
     /// <summary>Shared by both /help tables so their columns line up.</summary>
     private const int CommandColumnWidth = 24;
 
-    private static void PrintHelp()
+    public static void PrintHelp(IAnsiConsole console)
     {
         // Same sections, order, and wording as AgentLucyApp's /help, so the two apps
         // read alike; this one adds /clear's optional persona switch.
@@ -865,15 +865,15 @@ public class ReplHost
             .AddColumn(new TableColumn("Command").Width(CommandColumnWidth))
             .AddColumn("Description")
             .AddRow("/sync", "Toggle streaming vs. non-streaming replies")
-            .AddRow("/debug --autosave [n]", "Toggle the debugger-attached autosave; n <= 0 stops it, n > 0 sets the interval in minutes, decimals allowed (default 1)")
+            .AddRow("/debug --autosave [[n]]", "Toggle the debugger-attached autosave; n <= 0 stops it, n > 0 sets the interval in minutes, decimals allowed (default 1)")
             .AddRow("/heartbeat", "Toggle last-data and ping details on the waiting line")
             .AddRow("/request", "Toggle dumping each request sent to the model")
             .AddRow("/history", "Toggle dumping the conversation history with each request")
             .AddRow("/tools", "Toggle dumping the tool definitions with each request")
             .AddRow("/jaeger [[endpoint]]", $"Send OpenTelemetry traces to Jaeger (default {AgentTelemetry.DefaultJaegerEndpoint})");
 
-        AnsiConsole.Write(commands);
-        AnsiConsole.Write(diagnostics);
+        console.Write(commands);
+        console.Write(diagnostics);
     }
 
     /// <summary>
