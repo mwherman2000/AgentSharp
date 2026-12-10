@@ -12,16 +12,19 @@ namespace AgentSharpLib.Transcripts;
 /// (see <see cref="HistoryChain"/>). Off by default.</param>
 /// <param name="IncludeMemory">Include memories: those recalled at the start of the conversation, and each
 /// one saved with the "remember" tool. Off by default.</param>
-public sealed record TranscriptOptions(bool IncludeThinking = true, bool IncludeToolCalls = false, bool Chain = false, bool IncludeMemory = false)
+/// <param name="StartAt">The label to begin at ("Q12", "C12", "M12"); earlier entries are left out.
+/// Null (the default) writes the whole conversation.</param>
+public sealed record TranscriptOptions(bool IncludeThinking = true, bool IncludeToolCalls = false, bool Chain = false, bool IncludeMemory = false, string? StartAt = null)
 {
-    public const string Usage = "/transcribe [name] [--tools] [--thinking|--no-thinking] [--chain] [--memory]";
+    public const string Usage = "/transcribe [name] [Qn] [--tools] [--thinking|--no-thinking] [--chain] [--memory]";
 
     /// <summary>
     /// Splits a /transcribe argument into the file name and its flags. Flags may appear
     /// anywhere; everything else is rejoined as the name. Returns null (with
-    /// <paramref name="error"/> set) on an unknown flag.
+    /// <paramref name="error"/> set) on an unknown flag. With <paramref name="allowStart"/>, a prompt label
+    /// such as "Q12" is <see cref="StartAt"/> rather than part of the name.
     /// </summary>
-    public static TranscriptOptions? Parse(string argument, out string name, out string? error)
+    public static TranscriptOptions? Parse(string argument, out string name, out string? error, bool allowStart = false)
     {
         var options = new TranscriptOptions();
         var nameParts = new List<string>();
@@ -47,6 +50,17 @@ public sealed record TranscriptOptions(bool IncludeThinking = true, bool Include
                     options = options with { IncludeThinking = false };
                     break;
                 default:
+                    if (allowStart && IsLabel(token))
+                    {
+                        if (options.StartAt is not null)
+                        {
+                            name = "";
+                            error = $"Only one starting prompt can be given, not both '{options.StartAt}' and '{token}'.";
+                            return null;
+                        }
+                        options = options with { StartAt = token.ToUpperInvariant() };
+                        break;
+                    }
                     if (token.StartsWith("--"))
                     {
                         name = "";
@@ -61,4 +75,9 @@ public sealed record TranscriptOptions(bool IncludeThinking = true, bool Include
         name = string.Join(' ', nameParts);
         return options;
     }
+
+    /// <summary>A transcript label: one of the prefixes of <see cref="Llm.PromptKindExtensions.ToLabel"/> and a number.</summary>
+    private static bool IsLabel(string token) =>
+        token.Length > 1 && "QSCEMHTI".Contains(char.ToUpperInvariant(token[0]))
+        && token.Skip(1).All(char.IsAsciiDigit) && int.TryParse(token.AsSpan(1), out _);
 }

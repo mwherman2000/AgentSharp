@@ -666,7 +666,7 @@ public class ReplHost
                 break;
 
             case CommandType.Transcript:
-                var transcriptOptions = TranscriptOptions.Parse(command.Argument ?? "", out var transcriptName, out var transcriptError);
+                var transcriptOptions = TranscriptOptions.Parse(command.Argument ?? "", out var transcriptName, out var transcriptError, allowStart: true);
                 if (transcriptOptions is null)
                 {
                     AnsiConsole.MarkupLine($"[yellow]{Markup.Escape(transcriptError!)} Usage: {Markup.Escape(TranscriptOptions.Usage)}[/]");
@@ -856,7 +856,7 @@ public class ReplHost
             .AddRow("/status", "Model, superprompts, handoff stack, tools, token usage, directory")
             .AddRow("/model", "Show the current provider and model")
             .AddRow("/memory, /mem [[clear [[shared]]]]", "Show memory; clear this persona's, or the shared one")
-            .AddRow("/transcribe [[name]] [[--tools]] [[--thinking|--no-thinking]] [[--chain]] [[--memory]]", "Write a Q&A transcript (<name>.md, or <name>.docx; without a name it is <persona>-transcription-<time>.docx); --tools adds tool calls and results, --thinking (the default) includes thoughts and --no-thinking omits them, --chain adds the turns /compact dropped, --memory includes memories")
+            .AddRow("/transcribe [[name]] [[Qn]] [[--tools]] [[--thinking|--no-thinking]] [[--chain]] [[--memory]]", "Write a Q&A transcript (<name>.md, or <name>.docx; without a name it is <persona>-transcription-<time>.docx); --tools adds tool calls and results, --thinking (the default) includes thoughts and --no-thinking omits them, --chain adds the turns /compact dropped, --memory includes memories; Qn (or Cn, Sn...) begins at that prompt")
             .AddRow("/exit, /quit, /q", "Do a /save (checkpoint, session and .docx transcript), then quit. If the save fails it does not quit: /exit again to retry, or Ctrl+C at the prompt to quit without saving")
             .AddRow("Ctrl+C", "Interrupt the agent mid-reply (at the prompt: quit)");
 

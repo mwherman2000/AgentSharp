@@ -48,7 +48,8 @@ internal static class TranscriptWriter
         IReadOnlyList<DateTimeOffset?>? askedAt = null,
         IReadOnlyList<PromptKind>? kinds = null,
         int firstNumber = 1,
-        string? recalledMemory = null)
+        string? recalledMemory = null,
+        int start = 0)
     {
         var sb = new StringBuilder();
         sb.AppendLine($"# {title}");
@@ -75,7 +76,7 @@ internal static class TranscriptWriter
             sb.AppendLine();
         }
 
-        for (int i = 0; i < qaPairs.Count; i++)
+        for (int i = start; i < qaPairs.Count; i++)
         {
             var (question, segments) = qaPairs[i];
             sb.AppendLine($"## {PromptLabel(kinds, i, firstNumber)}");
@@ -96,6 +97,21 @@ internal static class TranscriptWriter
             sb.AppendLine();
         }
         return sb.ToString();
+    }
+
+    /// <summary>The index of the entry a transcript that begins at <paramref name="label"/> starts with, or -1 if there is
+    /// none. A prompt label (Q, S, C, I) matches by number alone, since those share one sequence; E, M, H and T name
+    /// a record, which has to match exactly.</summary>
+    internal static int IndexOfLabel(IReadOnlyList<PromptKind> kinds, string label, int firstNumber)
+    {
+        var number = int.Parse(label.AsSpan(1));
+        var isRecord = "EMHT".Contains(label[0]);
+        for (var i = 0; i < kinds.Count; i++)
+        {
+            if (isRecord ? PromptLabel(kinds, i, firstNumber) == label : !IsError(kinds, i) && PromptNumber(kinds, i, firstNumber) == number)
+                return i;
+        }
+        return -1;
     }
 
     /// <summary>"Q21" for a prompt the user typed, "S21" for a loop-generated one, "C21" for a /save or /load checkpoint, "I21" for a prompt the model queued with the handoff tool.</summary>
@@ -140,7 +156,8 @@ internal static class TranscriptWriter
         IReadOnlyList<DateTimeOffset?>? askedAt = null,
         IReadOnlyList<PromptKind>? kinds = null,
         int firstNumber = 1,
-        string? recalledMemory = null)
+        string? recalledMemory = null,
+        int start = 0)
     {
         var body = new StringBuilder();
         var hyperlinks = new List<(string Id, string Target)>();
@@ -157,7 +174,7 @@ internal static class TranscriptWriter
             AppendMarkdown(body, recalledMemory, hyperlinks, quoteDepth: 1, size: ToolTextSize);
         }
 
-        for (int i = 0; i < qaPairs.Count; i++)
+        for (int i = start; i < qaPairs.Count; i++)
         {
             var (question, segments) = qaPairs[i];
             body.Append(HeadingParagraph(PromptLabel(kinds, i, firstNumber), sizeHalfPoints: 28));

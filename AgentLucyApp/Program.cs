@@ -295,7 +295,7 @@ while (running)
                 Console.WriteLine($"View traces at {AgentTelemetry.DefaultJaegerUiUrl} (assumes Jaeger is running locally).");
                 break;
             case "/transcribe":
-                if (TranscriptOptions.Parse(argument ?? "", out var transcriptName, out var transcriptError) is not { } transcriptOptions)
+                if (TranscriptOptions.Parse(argument ?? "", out var transcriptName, out var transcriptError, allowStart: true) is not { } transcriptOptions)
                 {
                     Console.WriteLine($"{transcriptError} Usage: {TranscriptOptions.Usage}   (.md by default, or <name>.docx)");
                     break;
@@ -582,10 +582,11 @@ static void PrintHelp(string agentName)
           /status                           Model, superprompts, handoff stack, tools, token usage, directory
           /model                            Show the current provider and model
           /memory, /mem [clear [shared]]    Show memory; clear {agentName}'s, or the shared one
-          /transcribe [name] [--tools] [--thinking|--no-thinking] [--chain] [--memory]
+          /transcribe [name] [Qn] [--tools] [--thinking|--no-thinking] [--chain] [--memory]
                                             Write a Q&A transcript (<name>.md, or <name>.docx);
                                             --tools adds tool calls and results, --thinking (default) keeps thoughts, --no-thinking omits,
-                                            --chain adds the turns /compact dropped, --memory includes memories
+                                            --chain adds the turns /compact dropped, --memory includes memories,
+                                            Qn (or Cn, Sn...) begins at that prompt
           /exit, /quit, /q                  Do a /save (checkpoint, session and .docx transcript), then quit; if the save fails it stays (retry, or Ctrl+C at the prompt to quit without saving)
           Ctrl+C                            Interrupt {agentName} mid-reply (at the prompt: quit)
 

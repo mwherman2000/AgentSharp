@@ -123,6 +123,39 @@ public class ConversationTranscriptTests : IDisposable
         Assert.DoesNotContain("`remember`", md);
     }
 
+    [Theory]
+    [InlineData("Q2")]
+    [InlineData("c2")]
+    public void Write_StartAt_BeginsAtThatPromptAndKeepsItsNumber(string label)
+    {
+        var options = TranscriptOptions.Parse($"t {label}", out var name, out _, allowStart: true)!;
+        var md = File.ReadAllText(ConversationTranscript.Write(SampleHistory(), "prompt", _dir, name, options: options));
+
+        Assert.Equal("t", name);
+        Assert.Contains("## Q2", md);
+        Assert.Contains("Thanks", md);
+        Assert.DoesNotContain("## Q1", md);
+        Assert.DoesNotContain("What is 2+2?", md);
+    }
+
+    [Fact]
+    public void Write_StartAt_UnknownPrompt_Throws()
+    {
+        var error = Assert.Throws<ArgumentException>(() =>
+            ConversationTranscript.Write(SampleHistory(), "prompt", _dir, "t", options: new TranscriptOptions(StartAt: "Q9")));
+
+        Assert.Contains("There is no Q9", error.Message);
+        Assert.False(File.Exists(Path.Combine(_dir, "t.md")));
+    }
+
+    [Fact]
+    public void TranscriptOptions_Parse_TreatsLabelAsNameUnlessStartIsAllowed()
+    {
+        Assert.Null(TranscriptOptions.Parse("Q3", out var name, out _)!.StartAt);
+        Assert.Equal("Q3", name);
+        Assert.Null(TranscriptOptions.Parse("Q1 Q2", out _, out _, allowStart: true));
+    }
+
     [Fact]
     public void TranscriptOptions_Parse_ReadsChain()
     {

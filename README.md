@@ -113,7 +113,7 @@ dotnet run --project AgentSharpApp
 | `/status` | Agent status, including the available superprompts |
 | `/model` | Show the current provider and model |
 | `/memory [clear [shared]]` | View memory; delete this persona's, or the shared one |
-| `/transcribe [name] [--tools] [--thinking|--no-thinking] [--chain] [--memory]` | Write a Q&A transcript. Memories (recalled and saved) are left out unless you give `--memory`; thoughts are included (`--thinking`, the default) unless you give `--no-thinking`. `--chain` puts back the turns `/compact` dropped, from the sessions saved before each compact, and says if any can no longer be recovered |
+| `/transcribe [name] [Qn] [--tools] [--thinking|--no-thinking] [--chain] [--memory]` | Write a Q&A transcript. `Qn` (or `Cn`, `Sn`...) begins it at that prompt; `En`, `Mn`, `Hn` and `Tn` begin at that record. Memories (recalled and saved) are left out unless you give `--memory`; thoughts are included (`--thinking`, the default) unless you give `--no-thinking`. `--chain` puts back the turns `/compact` dropped, from the sessions saved before each compact, and says if any can no longer be recovered |
 | `/request` | Toggle request trace |
 | `/history` | Toggle history trace |
 | `/tools` | Toggle tools trace |

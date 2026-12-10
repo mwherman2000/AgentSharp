@@ -67,7 +67,7 @@ public static class CommandLineParser
         ("/status", "Agent status"),
         ("/model", "Show the current provider and model"),
         ("/memory [clear [shared]]", "View memory; delete this persona's, or the shared one"),
-        ("/transcribe [name] [--tools] [--thinking|--no-thinking] [--chain] [--memory]", "Write a Q&A transcript; --tools adds tool calls, --thinking (default) keeps thoughts, --no-thinking omits them, --chain adds the turns /compact dropped, --memory includes memories"),
+        ("/transcribe [name] [Qn] [--tools] [--thinking|--no-thinking] [--chain] [--memory]", "Write a Q&A transcript; --tools adds tool calls, --thinking (default) keeps thoughts, --no-thinking omits them, --chain adds the turns /compact dropped, --memory includes memories, Qn begins at that prompt"),
         ("/request", "Toggle request trace"),
         ("/history", "Toggle history trace"),
         ("/tools", "Toggle tools trace"),

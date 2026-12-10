@@ -44,7 +44,8 @@ public static class ConversationTranscript
     /// which persona produced the replies.</param>
     /// <param name="usage">When given, the session's elapsed wall-clock time and tokens
     /// consumed so far head the transcript.</param>
-    /// <exception cref="ArgumentException"><paramref name="name"/> has no usable file name.</exception>
+    /// <exception cref="ArgumentException"><paramref name="name"/> has no usable file name, or the
+    /// conversation has no entry labelled <see cref="TranscriptOptions.StartAt"/>.</exception>
     /// <exception cref="IOException">The file couldn't be written.</exception>
     /// <exception cref="UnauthorizedAccessException">The file couldn't be written.</exception>
     /// <param name="options">What to include besides prompts and replies; defaults to
@@ -62,15 +63,24 @@ public static class ConversationTranscript
         var askedAt = new List<DateTimeOffset?>();
         var kinds = new List<PromptKind>();
         var qaPairs = BuildQaPairs(history, options, askedAt, kinds, persona);
+        var firstNumber = history.PromptOffset + 1;
+        var start = 0;
+        if (options?.StartAt is { } startAt)
+        {
+            start = TranscriptWriter.IndexOfLabel(kinds, startAt, firstNumber);
+            if (start < 0)
+                throw new ArgumentException($"There is no {startAt} in this conversation, whose prompts are numbered from {firstNumber} to {history.PromptOffset + history.QuestionCount}."
+                    + (int.Parse(startAt.AsSpan(1)) < firstNumber && !options.Chain ? " Add --chain to include the turns /compact dropped." : ""));
+        }
         var systemPromptIntro = GetFirstParagraph(systemPrompt);
         var recalledMemory = options?.IncludeMemory == true ? ExtractRecalledMemory(systemPrompt) : null;
         var generatedAt = DateTime.Now;
         var sessionStats = usage is null ? "" : FormatSessionStats(usage);
 
         if (isDocx)
-            File.WriteAllBytes(path, TranscriptWriter.BuildDocx(name, systemPromptIntro, generatedAt, qaPairs, sessionStats, askedAt, kinds, history.PromptOffset + 1, recalledMemory));
+            File.WriteAllBytes(path, TranscriptWriter.BuildDocx(name, systemPromptIntro, generatedAt, qaPairs, sessionStats, askedAt, kinds, firstNumber, recalledMemory, start));
         else
-            File.WriteAllText(path, TranscriptWriter.BuildMarkdown(name, systemPromptIntro, generatedAt, qaPairs, sessionStats, askedAt, kinds, history.PromptOffset + 1, recalledMemory));
+            File.WriteAllText(path, TranscriptWriter.BuildMarkdown(name, systemPromptIntro, generatedAt, qaPairs, sessionStats, askedAt, kinds, firstNumber, recalledMemory, start));
         return path;
     }
 
