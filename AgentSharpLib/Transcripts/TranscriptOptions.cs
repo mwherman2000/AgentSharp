@@ -10,9 +10,11 @@ namespace AgentSharpLib.Transcripts;
 /// result, in the order they happened. Off by default.</param>
 /// <param name="Chain">Put back the turns /compact dropped, from the sessions saved before each compact
 /// (see <see cref="HistoryChain"/>). Off by default.</param>
-public sealed record TranscriptOptions(bool IncludeThinking = true, bool IncludeToolCalls = false, bool Chain = false)
+/// <param name="IncludeMemory">Include memories: those recalled at the start of the conversation, and each
+/// one saved with the "remember" tool. Off by default.</param>
+public sealed record TranscriptOptions(bool IncludeThinking = true, bool IncludeToolCalls = false, bool Chain = false, bool IncludeMemory = false)
 {
-    public const string Usage = "/transcribe [name] [--tools] [--no-thinking] [--chain]";
+    public const string Usage = "/transcribe [name] [--tools] [--thinking|--no-thinking] [--chain] [--memory]";
 
     /// <summary>
     /// Splits a /transcribe argument into the file name and its flags. Flags may appear
@@ -34,6 +36,9 @@ public sealed record TranscriptOptions(bool IncludeThinking = true, bool Include
                     break;
                 case "--chain":
                     options = options with { Chain = true };
+                    break;
+                case "--memory":
+                    options = options with { IncludeMemory = true };
                     break;
                 case "--thinking":
                     options = options with { IncludeThinking = true };

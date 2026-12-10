@@ -287,15 +287,15 @@ public class ReplHost
     private int _lastSavedCount = -1;
 
     /// <summary>/save: a checkpoint turn, then the session and its .docx transcript. <paramref name="argument"/> is
-    /// "[id] [--tools] [--no-thinking]"; with no id the name is "&lt;persona&gt;-saved-&lt;time&gt;". Also what /exit does.</summary>
+    /// "[id] [--tools] [--no-thinking] [--chain] [--memory]"; with no id the name is "&lt;persona&gt;-saved-&lt;time&gt;". Also what /exit does.</summary>
     private async Task<bool> SaveAsync(string? argument, CancellationToken ct)
     {
-        // --tools / --no-thinking only shape the .docx transcript written with the
+        // The transcript flags only shape the .docx transcript written with the
         // save; they are stripped before the id reaches the session file.
         var saveOptions = TranscriptOptions.Parse(argument ?? "", out var saveId, out var saveError);
         if (saveOptions is null)
         {
-            AnsiConsole.MarkupLine($"[yellow]{Markup.Escape(saveError!)} Usage: /save [[id]] [[--tools]] [[--no-thinking]] [[--chain]][/]");
+            AnsiConsole.MarkupLine($"[yellow]{Markup.Escape(saveError!)} Usage: /save [[id]] [[--tools]] [[--thinking|--no-thinking]] [[--chain]] [[--memory]][/]");
             return false;
         }
         // Saving under a name that is already taken replaces that session and its transcript for good, so
@@ -850,13 +850,13 @@ public class ReplHost
             .AddRow("/personas [[filter]]", "List the personas, including ones created with create_digital (the alchemist's tool), or those whose name, nickname or alias contains the filter")
             .AddRow("/handoff <persona> [[prompt]]", "Hand the conversation, with its history, to another persona, then submit the optional prompt to it; shows the handoff stack")
             .AddRow("/return [[reason]]", "Hand the conversation back to the persona that handed it over (the same history continues); shows the handoff stack. The stack is saved with /save and restored by /load")
-            .AddRow("/save [[id]] [[--tools]] [[--no-thinking]] [[--chain]]", "Send a \"Checkpoint (/save)\" prompt, wait for the reply, then save the conversation (and a .docx transcript; without an id it is named <persona>-saved-<time>; the flags shape the transcript only)")
+            .AddRow("/save [[id]] [[--tools]] [[--thinking|--no-thinking]] [[--chain]] [[--memory]]", "Send a \"Checkpoint (/save)\" prompt, wait for the reply, then save the conversation (and a .docx transcript; without an id it is named <persona>-saved-<time>; the flags shape the transcript only)")
             .AddRow("/load, /resume <id|n>", "Continue a saved conversation, by id or as the n-th most recent (1 = newest) (sends a \"Resumed (/load)\" prompt and shows the reply)")
             .AddRow("/sessions, /ls [[query]] [[N]]", "List saved conversations, or those whose id contains the query; N shows only the N most recent")
             .AddRow("/status", "Model, superprompts, handoff stack, tools, token usage, directory")
             .AddRow("/model", "Show the current provider and model")
             .AddRow("/memory, /mem [[clear [[shared]]]]", "Show memory; clear this persona's, or the shared one")
-            .AddRow("/transcribe [[name]] [[--tools]] [[--no-thinking]] [[--chain]]", "Write a Q&A transcript (<name>.md, or <name>.docx; without a name it is <persona>-transcription-<time>.docx); --tools adds tool calls and results, --no-thinking omits thoughts, --chain adds the turns /compact dropped")
+            .AddRow("/transcribe [[name]] [[--tools]] [[--thinking|--no-thinking]] [[--chain]] [[--memory]]", "Write a Q&A transcript (<name>.md, or <name>.docx; without a name it is <persona>-transcription-<time>.docx); --tools adds tool calls and results, --thinking (the default) includes thoughts and --no-thinking omits them, --chain adds the turns /compact dropped, --memory includes memories")
             .AddRow("/exit, /quit, /q", "Do a /save (checkpoint, session and .docx transcript), then quit. If the save fails it does not quit: /exit again to retry, or Ctrl+C at the prompt to quit without saving")
             .AddRow("Ctrl+C", "Interrupt the agent mid-reply (at the prompt: quit)");
 

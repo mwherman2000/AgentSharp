@@ -8,7 +8,8 @@ namespace AgentSharpLib.Transcripts;
 /// Writes a clean Q&amp;A transcript of a conversation -- the user's typed prompts, the
 /// assistant's full text replies, and any "think" tool calls (rendered as
 /// blockquoted/indented thoughts). Other tool calls and their results are left out
-/// unless <see cref="TranscriptOptions.IncludeToolCalls"/> is set.
+/// unless <see cref="TranscriptOptions.IncludeToolCalls"/> is set, and memories are left
+/// out unless <see cref="TranscriptOptions.IncludeMemory"/> is.
 /// </summary>
 public static class ConversationTranscript
 {
@@ -62,7 +63,7 @@ public static class ConversationTranscript
         var kinds = new List<PromptKind>();
         var qaPairs = BuildQaPairs(history, options, askedAt, kinds, persona);
         var systemPromptIntro = GetFirstParagraph(systemPrompt);
-        var recalledMemory = ExtractRecalledMemory(systemPrompt);
+        var recalledMemory = options?.IncludeMemory == true ? ExtractRecalledMemory(systemPrompt) : null;
         var generatedAt = DateTime.Now;
         var sessionStats = usage is null ? "" : FormatSessionStats(usage);
 
@@ -206,10 +207,10 @@ public static class ConversationTranscript
                                 segments.Add(new AnswerSegment(true, thought));
                             break;
                         case ToolUseBlock { Name: "remember" } rememberBlock:
-                            // A memory save is always recorded, whether or not tool calls are included;
+                            // A memory save is recorded only with IncludeMemory, with or without tool calls;
                             // its "Saved to memory." result is left out.
                             toolNames[rememberBlock.Id] = rememberBlock.Name;
-                            if (ExtractMemoryEntry(rememberBlock) is { } entry)
+                            if (options.IncludeMemory && ExtractMemoryEntry(rememberBlock) is { } entry)
                                 segments.Add(new AnswerSegment(false, $"**Memory remembered:**\n\n{entry}", IsTool: true));
                             break;
                         case ToolUseBlock toolBlock:

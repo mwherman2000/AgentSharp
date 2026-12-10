@@ -418,11 +418,11 @@ bool ConfirmOverwrite(string what)
 // as the main CLI's /save).
 async Task<bool> SaveAsync(string? id)
 {
-    // --tools / --no-thinking only shape the .docx transcript written with the save;
+    // The transcript flags only shape the .docx transcript written with the save;
     // they are stripped before the id reaches the session file.
     if (TranscriptOptions.Parse(id ?? "", out var saveId, out var saveError) is not { } saveOptions)
     {
-        Console.WriteLine($"{saveError} Usage: /save [id] [--tools] [--no-thinking] [--chain]");
+        Console.WriteLine($"{saveError} Usage: /save [id] [--tools] [--thinking|--no-thinking] [--chain] [--memory]");
         return false;
     }
     id = saveId.Length > 0 ? saveId : null;
@@ -575,17 +575,17 @@ static void PrintHelp(string agentName)
           /handoff <persona> [prompt]       Hand this conversation, with its history, to another persona, then submit the optional prompt to it
           /return [reason]                  Hand it back to the persona that handed it over (the stack is saved with /save)
           /compact -N | +N | N              Drop the oldest turns making up at least N% of the estimated tokens (-N), or keep the most recent turns making up at least N% (+N or N)
-          /save [id] [--tools] [--no-thinking] [--chain]
+          /save [id] [--tools] [--thinking|--no-thinking] [--chain] [--memory]
                                             Send a "Checkpoint (/save)" prompt, wait for the reply, then save (and a .docx transcript; the flags shape the transcript only)
           /load, /resume <id>               Continue a saved conversation (sends a "Resumed (/load)" prompt)
           /sessions, /ls [query] [N]        List saved conversations, or those whose id contains the query; N shows only the N most recent
           /status                           Model, superprompts, handoff stack, tools, token usage, directory
           /model                            Show the current provider and model
           /memory, /mem [clear [shared]]    Show memory; clear {agentName}'s, or the shared one
-          /transcribe [name] [--tools] [--no-thinking] [--chain]
+          /transcribe [name] [--tools] [--thinking|--no-thinking] [--chain] [--memory]
                                             Write a Q&A transcript (<name>.md, or <name>.docx);
-                                            --tools adds tool calls and results, --no-thinking omits thoughts,
-                                            --chain adds the turns /compact dropped
+                                            --tools adds tool calls and results, --thinking (default) keeps thoughts, --no-thinking omits,
+                                            --chain adds the turns /compact dropped, --memory includes memories
           /exit, /quit, /q                  Do a /save (checkpoint, session and .docx transcript), then quit; if the save fails it stays (retry, or Ctrl+C at the prompt to quit without saving)
           Ctrl+C                            Interrupt {agentName} mid-reply (at the prompt: quit)
 

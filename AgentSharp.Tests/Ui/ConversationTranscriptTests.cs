@@ -101,6 +101,28 @@ public class ConversationTranscriptTests : IDisposable
         Assert.Equal(new TranscriptOptions(thinking, tools), options);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Write_IncludesMemories_OnlyWithMemoryOption(bool memory)
+    {
+        var history = new ConversationHistory();
+        history.AddUserMessage("my name is Sam");
+        history.AddAssistantMessage(new List<ContentBlock>
+        {
+            new ToolUseBlock { Id = "m1", Name = "remember", Input = JsonSerializer.SerializeToElement(new { entry = "The user is Sam." }) },
+        });
+        history.AddToolResults([new ToolResultBlock { ToolUseId = "m1", Content = "Saved to memory." }]);
+
+        var options = TranscriptOptions.Parse(memory ? "t --memory --tools" : "t --tools", out var name, out _)!;
+        var md = File.ReadAllText(ConversationTranscript.Write(history, "prompt\n\n# Memory\n- Likes tea.", _dir, name, options: options));
+
+        Assert.Equal(memory, md.Contains("The user is Sam."));
+        Assert.Equal(memory, md.Contains("Likes tea."));
+        Assert.DoesNotContain("Saved to memory.", md);
+        Assert.DoesNotContain("`remember`", md);
+    }
+
     [Fact]
     public void TranscriptOptions_Parse_ReadsChain()
     {
