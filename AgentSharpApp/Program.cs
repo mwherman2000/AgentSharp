@@ -41,8 +41,6 @@ internal class Program
 
         try
         {
-            var __sw = System.Diagnostics.Stopwatch.StartNew();
-            void __Mark(string label) { Console.Error.WriteLine($"[TIMING] {label}: {__sw.ElapsedMilliseconds}ms"); }
 
             // --- Telemetry (disabled unless AGENT_ENABLE_OTEL is set; can also be
             // switched on/redirected to Jaeger mid-session via the /jaeger command) ---
@@ -50,7 +48,6 @@ internal class Program
 
             // --- Configuration ---
             var options = commandLine.Options;
-            __Mark("config loaded");
 
             // Set the process CWD before anything else reads it -- every relative path
             // (tool file I/O, ProjectContext scanning, MemoryManager, session files) falls
@@ -82,15 +79,12 @@ internal class Program
                         .WithSessionManager(sessions)
                         .BuildAsync();
                 });
-            __Mark("agent built");
 
             // --- Check for one-shot mode (prompt passed as argument) ---
             if (commandLine.Prompt is { } promptArg)
             {
                 // One-shot mode: run a single turn and exit
-                __Mark("about to call RunTurnAsync");
                 await session.SendAsync(promptArg);
-                __Mark("RunTurnAsync done");
                 return;
             }
 
