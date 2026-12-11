@@ -97,7 +97,7 @@ public sealed class SpectreAgentOutput : IAgentOutput
     {
         if (inBatch)
         {
-            AnsiConsole.MarkupLine($"  [dim]Starting: {Markup.Escape(name)}[/]");
+            AnsiConsole.MarkupLine($"  [green]Starting: {Markup.Escape(name)}[/]");
             return;
         }
         AnsiConsole.MarkupLine($"[cyan]Spawning sub-agent:[/] [bold]{Markup.Escape(name)}[/]");

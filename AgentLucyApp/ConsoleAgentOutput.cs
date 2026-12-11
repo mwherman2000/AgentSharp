@@ -54,7 +54,7 @@ internal sealed class ConsoleAgentOutput : IAgentOutput
     public void ToolSkipped(string toolTypeName, string reason) => WriteLine($"Skipped tool '{toolTypeName}': {reason}", ConsoleColor.DarkYellow);
 
     public void SubAgentStarted(string name, string task, bool inBatch) =>
-        WriteLine(inBatch ? $"  Starting: {name}" : $"Spawning sub-agent: {name}", ConsoleColor.Cyan);
+        WriteLine(inBatch ? $"  Starting: {name}" : $"Spawning sub-agent: {name}", inBatch ? ConsoleColor.Green : ConsoleColor.Cyan);
 
     public void SubAgentFinished(string name, SubAgentStatus status, bool inBatch) =>
         WriteLine($"{(inBatch ? "  " : "")}Sub-agent '{name}' {status}.",
