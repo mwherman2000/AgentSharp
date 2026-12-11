@@ -86,7 +86,7 @@ public class MemoryManager
             if (!File.Exists(_memoryPath))
             {
                 await File.WriteAllTextAsync(_memoryPath,
-                    $"# Agent Memory\n\nPersistent memory for PandoAgency sessions.\n{formattedEntry}");
+                    $"# Agent Memory\n\nPersistent memory for Pando Intellect sessions.\n{formattedEntry}");
             }
             else
             {
