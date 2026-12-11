@@ -201,11 +201,12 @@ public class ReplHost
 
     private object? _debugSavedHistory;
     private int _debugSavedCount = -1;
-    private string? _debugSaveId;
+    private readonly Dictionary<string, string> _debugSaveIds = [];
 
     /// <summary>
-    /// Debugger attached only: every DebugAutosaveMinutes (default 1), if the history changed, overwrite one "{persona}-debugging-{time}"
-    /// session file (named at the first save, so it is a single file per run). No model call and no transcript.
+    /// Debugger attached only: every DebugAutosaveMinutes (default 1), if the history changed, overwrite the "{persona}-debugging-{time}"
+    /// session file of the persona in charge (one file per persona per run, named at its first save), so a file's name always matches
+    /// the persona /load brings back from it. No model call and no transcript.
     /// Skipped while a turn is running, so a half-finished turn is never written.
     /// </summary>
     private async Task DebugAutosaveLoopAsync(CancellationToken ct)
@@ -227,8 +228,11 @@ public class ReplHost
                         continue;
                     var history = _session.History;
                     var count = history.Count;
-                    _debugSaveId ??= _session.SaveName("debugging");
-                    if (await _sessions.SaveAsync(history, _debugSaveId, _session.HandoffState) is not null)
+                    var handoffState = _session.HandoffState;
+                    var persona = handoffState?.Persona ?? "custom";
+                    if (!_debugSaveIds.TryGetValue(persona, out var debugSaveId))
+                        _debugSaveIds[persona] = debugSaveId = _session.SaveName("debugging");
+                    if (await _sessions.SaveAsync(history, debugSaveId, handoffState) is not null)
                     {
                         _debugSavedHistory = history;
                         _debugSavedCount = count;
