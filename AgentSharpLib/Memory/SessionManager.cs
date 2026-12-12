@@ -217,8 +217,8 @@ public class SessionManager
     }
 
     /// <summary>
-    /// Reads the optional arguments of /sessions, "[query] [N]": a query (see <see cref="SelectSessions"/>), how many
-    /// of the most recent sessions to show, or both with the number last. Nothing means neither.
+    /// Reads the optional arguments of /sessions, "[n] [query]": how many of the most recent sessions to show, a query (see
+    /// <see cref="SelectSessions"/>), or both with the number first. Nothing means neither.
     /// False if the number isn't a whole number of 1 or more.
     /// </summary>
     public static bool TryParseListArgument(string? argument, out int? limit, out string? query)
@@ -227,19 +227,19 @@ public class SessionManager
         query = null;
         var text = argument?.Trim();
         if (string.IsNullOrEmpty(text)) return true;
-        var space = text.LastIndexOf(' ');
-        var last = text[(space + 1)..];
-        var digits = last[0] is '-' or '+' ? last[1..] : last;
+        var space = text.IndexOf(' ');
+        var first = space < 0 ? text : text[..space];
+        var digits = first[0] is '-' or '+' ? first[1..] : first;
         if (digits.Length == 0 || !digits.All(char.IsAsciiDigit))
         {
             query = text;
             return true;
         }
-        if (!int.TryParse(last, System.Globalization.NumberStyles.AllowLeadingSign,
+        if (!int.TryParse(first, System.Globalization.NumberStyles.AllowLeadingSign,
                 System.Globalization.CultureInfo.InvariantCulture, out var n) || n < 1)
             return false;
         limit = n;
-        if (space >= 0) query = text[..space].TrimEnd();
+        if (space >= 0) query = text[space..].TrimStart();
         return true;
     }
 

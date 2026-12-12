@@ -1,5 +1,8 @@
 namespace AgentSharpLib.Context;
 
+/// <summary>A persona whose text, not its name, contains a /personas filter, with the text around it.</summary>
+public sealed record PersonaMention(Persona Persona, string Snippet);
+
 /// <summary>
 /// An immutable set of personas, assembled from three places in this order:
 /// the built-in files embedded in AgentSharpLib; the user folder (<c>~/.agentsharp/superprompts</c>), whose files
@@ -94,6 +97,34 @@ public sealed class PersonaCatalog
         if (string.IsNullOrEmpty(text)) return Personas;
         return Personas.Where(p => p.Aliases.Prepend(p.Key).Prepend(p.Name)
             .Any(n => n.Contains(text, StringComparison.OrdinalIgnoreCase))).ToArray();
+    }
+
+    /// <summary>
+    /// The <see cref="Personas"/> that <see cref="Matching"/> leaves out but whose superprompt or role contains
+    /// <paramref name="filter"/>, ignoring case, each with a snippet of the first line that does. A null or blank
+    /// filter gives none.
+    /// </summary>
+    public IReadOnlyList<PersonaMention> Mentioning(string? filter)
+    {
+        var text = filter?.Trim();
+        if (string.IsNullOrEmpty(text)) return [];
+        return Personas.Except(Matching(text))
+            .Select(p => (Persona: p, Line: p.Prompt.Split('\n').Append(p.Role)
+                .FirstOrDefault(l => l.Contains(text, StringComparison.OrdinalIgnoreCase))))
+            .Where(m => m.Line is not null)
+            .Select(m => new PersonaMention(m.Persona, Snippet(m.Line!, text)))
+            .ToArray();
+    }
+
+    /// <summary>At most about 90 characters of <paramref name="line"/> around <paramref name="text"/>.</summary>
+    private static string Snippet(string line, string text)
+    {
+        const int Before = 40, Width = 90;
+        line = line.Trim();
+        var at = Math.Max(0, line.IndexOf(text, StringComparison.OrdinalIgnoreCase));
+        var start = line.Length <= Width ? 0 : Math.Max(0, at - Before);
+        var length = Math.Min(line.Length - start, Math.Max(Width, text.Length));
+        return (start > 0 ? "..." : "") + line.Substring(start, length).Trim() + (start + length < line.Length ? "..." : "");
     }
 
     /// <summary>The persona with this key or alias (case-insensitive), or null. Includes <see cref="Retired"/> ones.</summary>

@@ -64,6 +64,24 @@ public class PersonaCatalogTests : IDisposable
     }
 
     [Fact]
+    public void Mentioning_SearchesTheSuperpromptAndRole_LeavingOutNameMatches()
+    {
+        File(_user, "tutor", "name: Tutor\nrole: teaches astronomy", "First line.\n" + new string('x', 200) + " Zyzzyva beetles " + new string('y', 200));
+        File(_user, "zyzzyva", "name: Weevil", "All about the zyzzyva.");
+        var catalog = PersonaCatalog.Load(_user, null);
+
+        var mention = Assert.Single(catalog.Mentioning(" ZYZZYVA "));
+
+        Assert.Equal("tutor", mention.Persona.Key);
+        Assert.Contains("Zyzzyva beetles", mention.Snippet);
+        Assert.StartsWith("...", mention.Snippet);
+        Assert.EndsWith("...", mention.Snippet);
+        Assert.Equal("teaches astronomy", Assert.Single(catalog.Mentioning("astronomy")).Snippet);
+        Assert.Empty(catalog.Mentioning("  "));
+        Assert.Empty(catalog.Mentioning("no-such-text"));
+    }
+
+    [Fact]
     public void Matching_WithoutAFilterListsAll_AndAnUnknownFilterListsNone()
     {
         var catalog = PersonaCatalog.BuiltIn;

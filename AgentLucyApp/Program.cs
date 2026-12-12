@@ -208,12 +208,30 @@ while (running)
                 agentName = SystemPromptBuilder.ResolveAgentName(lucy.SuperPrompt);
                 break;
             case "/personas":
-                // An optional filter lists only the personas whose name, nickname or an alias contains it.
-                var matches = PersonaRegistry.Current.Matching(argument);
-                if (matches.Count == 0)
-                    Console.WriteLine($"No Pando Intellectuals match '{argument}'.");
+                // "[n] [filter]": name, nickname and alias matches first, then mentions in the text; n keeps the first n.
+                if (!SessionManager.TryParseListArgument(argument, out var personaLimit, out var personaQuery))
+                {
+                    Console.WriteLine("Usage: /personas [n] [filter] (n is the number of results to show)");
+                    break;
+                }
+                var matches = PersonaRegistry.Current.Matching(personaQuery);
+                var mentions = PersonaRegistry.Current.Mentioning(personaQuery);
+                var found = matches.Count + mentions.Count;
+                if (found == 0)
+                    Console.WriteLine($"No Pando Intellectuals match '{personaQuery}'.");
+                if (personaLimit is { } most)
+                {
+                    matches = matches.Take(most).ToArray();
+                    mentions = mentions.Take(most - matches.Count).ToArray();
+                }
                 foreach (var persona in matches)
                     Console.WriteLine($"  {persona.Key,-12} {persona.Name} - {persona.Role}{(persona.Source == PersonaSource.BuiltIn ? "" : $" [{persona.Source.ToString().ToLowerInvariant()}]")}");
+                if (mentions.Count > 0)
+                    Console.WriteLine("Also mentioned in:");
+                foreach (var (persona, snippet) in mentions)
+                    Console.WriteLine($"  {persona.Key,-12} {persona.Name} - {snippet}");
+                if (matches.Count + mentions.Count < found)
+                    Console.WriteLine($"Showing {matches.Count + mentions.Count} of {found}.");
                 break;
             case "/compact":
                 if (!HistoryCompactor.TryParse(argument, out var compactPercent, out var compactDropOldest))
@@ -246,7 +264,7 @@ while (running)
                 if (SessionManager.TryParseListArgument(argument, out var sessionLimit, out var sessionQuery))
                     PrintSessions(sessionLimit, sessionQuery);
                 else
-                    Console.WriteLine("Usage: /sessions [query] [N] (N is the number of most recent sessions to show)");
+                    Console.WriteLine("Usage: /sessions [n] [query] (n is the number of most recent sessions to show)");
                 break;
             case "/status":
                 await PrintStatusAsync();
@@ -571,14 +589,14 @@ static void PrintHelp(string agentName)
           /help, /h, /?                     Show this help
           /? <query>                        Ask the answer engine: sends the prompt "ask_answer_engine <query>"
           /clear, /cls [persona] [prompt]   Start a new conversation with {agentName}, or with another persona (for example alchemist)
-          /personas [filter]                List the personas, including ones created with create_digital, or those whose name, nickname or alias contains the filter
+          /personas [n] [filter]            List the Pando Intellectuals, including ones created with create_digital; a filter matches names and aliases, then superprompt text; n shows the first n
           /handoff <persona> [prompt]       Hand this conversation, with its history, to another persona, then submit the optional prompt to it
           /return [reason]                  Hand it back to the persona that handed it over (the stack is saved with /save)
           /compact -N | +N | N              Drop the oldest turns making up at least N% of the estimated tokens (-N), or keep the most recent turns making up at least N% (+N or N)
           /save [id] [--tools] [--thinking|--no-thinking] [--chain] [--memory]
                                             Send a "Checkpoint (/save)" prompt, wait for the reply, then save (and a .docx transcript; the flags shape the transcript only)
           /load, /resume <id>               Continue a saved conversation (sends a "Resumed (/load)" prompt)
-          /sessions, /ls [query] [N]        List saved conversations, or those whose id contains the query; N shows only the N most recent
+          /sessions, /ls [n] [query]        List saved conversations, or those whose id contains the query; n shows only the n most recent
           /status                           Model, superprompts, handoff stack, tools, token usage, directory
           /model                            Show the current provider and model
           /memory, /mem [clear [shared]]    Show memory; clear {agentName}'s, or the shared one

@@ -128,11 +128,11 @@ public class SessionManagerTests : IDisposable
     [InlineData("99999999999", false, null, null)]
     [InlineData(" ray ", true, null, "ray")]
     [InlineData("2026-12", true, null, "2026-12")]
-    [InlineData("steve 10", true, 10, "steve")]
-    [InlineData(" steve   10 ", true, 10, "steve")]
-    [InlineData("expert steve 3", true, 3, "expert steve")]
-    [InlineData("10 steve", true, null, "10 steve")]
-    [InlineData("steve 0", false, null, null)]
+    [InlineData("10 steve", true, 10, "steve")]
+    [InlineData(" 10   steve ", true, 10, "steve")]
+    [InlineData("3 expert steve", true, 3, "expert steve")]
+    [InlineData("steve 10", true, null, "steve 10")]
+    [InlineData("0 steve", false, null, null)]
     [InlineData("-", true, null, "-")]
     public void TryParseListArgument_ReadsANumberOrAQuery(string? argument, bool ok, int? expectedLimit, string? expectedQuery)
     {

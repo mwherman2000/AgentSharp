@@ -103,13 +103,13 @@ dotnet run --project AgentSharpApp
 | `/? <query>` | Ask the answer engine: sends the prompt `ask_answer_engine <query>` |
 | `/exit` | Do a `/save` (checkpoint turn, session and .docx transcript), then exit. If the session was not saved (Ctrl+C during the checkpoint, a write error) it does not exit: `/exit` again to retry, or Ctrl+C at the prompt to quit without saving. Skips the save if a `/save` just ran and nothing was added since, or the conversation is empty |
 | `/clear [persona]` | Start a new conversation, optionally as another persona |
-| `/personas [filter]` | List the personas with their roles; created ones are tagged `[user]` or `[project]`. With a filter, only those whose full name, nickname or an alias contains it (case ignored) |
+| `/personas [n] [filter]` | List the personas with their roles; created ones are tagged `[user]` or `[project]`. With a filter, those whose full name, nickname or an alias contains it, then those whose superprompt or role mentions it, with a snippet (case ignored); with n, only the first n results (`/personas 3 canada`) |
 | `/handoff <persona> [prompt]` | Hand the conversation, with its history, to another persona, then submit the optional prompt to it |
 | `/return [reason]` | Hand it back to the persona that handed it over |
 | `/compact -N \| +N \| N` | Drop the oldest turns (`-N` drops N%, `+N` keeps N%); saves before and after |
 | `/save [id]` | Save session (with a `.docx` transcript) |
 | `/load <id>` | Load session |
-| `/sessions [query] [N]` | List saved sessions, or those whose id contains the query (case ignored); with N, only the N most recent of them (`/sessions steve 10`) |
+| `/sessions [n] [query]` | List saved sessions, or those whose id contains the query (case ignored); with n, only the n most recent of them (`/sessions 10 steve`) |
 | `/status` | Agent status, including the available superprompts |
 | `/model` | Show the current provider and model |
 | `/memory [clear [shared]]` | View memory; delete this persona's, or the shared one |

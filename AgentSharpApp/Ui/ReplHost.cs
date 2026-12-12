@@ -501,13 +501,32 @@ public class ReplHost
                 break;
 
             case CommandType.Personas:
-                // An optional filter lists only the personas whose name, nickname or an alias contains it.
-                var matches = PersonaRegistry.Current.Matching(command.Argument);
-                if (matches.Count == 0)
-                    AnsiConsole.MarkupLine($"[yellow]No Pando Intellectuals match[/] '{Markup.Escape(command.Argument ?? "")}'.");
+                // "[n] [filter]": Pando Intellectuals whose name, nickname or an alias contains the filter are listed
+                // first, then those whose text does; n keeps only the first n of them.
+                if (!SessionManager.TryParseListArgument(command.Argument, out var personaLimit, out var personaQuery))
+                {
+                    AnsiConsole.MarkupLine("[yellow]Usage: /personas [[n]] [[filter]] (n is the number of results to show)[/]");
+                    break;
+                }
+                var matches = PersonaRegistry.Current.Matching(personaQuery);
+                var mentions = PersonaRegistry.Current.Mentioning(personaQuery);
+                var total = matches.Count + mentions.Count;
+                if (total == 0)
+                    AnsiConsole.MarkupLine($"[yellow]No Pando Intellectuals match[/] '{Markup.Escape(personaQuery ?? "")}'.");
+                if (personaLimit is { } most)
+                {
+                    matches = matches.Take(most).ToArray();
+                    mentions = mentions.Take(most - matches.Count).ToArray();
+                }
                 foreach (var persona in matches)
                     AnsiConsole.MarkupLine($"  [bold]{Markup.Escape(persona.Key),-12}[/] {Markup.Escape(persona.Name)} - {Markup.Escape(persona.Role)}" +
                         (persona.Source == PersonaSource.BuiltIn ? "" : $" [dim][[{persona.Source.ToString().ToLowerInvariant()}]][/]"));
+                if (mentions.Count > 0)
+                    AnsiConsole.MarkupLine("[dim]Also mentioned in:[/]");
+                foreach (var (persona, snippet) in mentions)
+                    AnsiConsole.MarkupLine($"  [bold]{Markup.Escape(persona.Key),-12}[/] {Markup.Escape(persona.Name)} - [dim]{Markup.Escape(snippet)}[/]");
+                if (matches.Count + mentions.Count < total)
+                    AnsiConsole.MarkupLine($"[dim]Showing {matches.Count + mentions.Count} of {total}.[/]");
                 break;
 
             case CommandType.Return:
@@ -626,7 +645,7 @@ public class ReplHost
                 if (SessionManager.TryParseListArgument(command.Argument, out var sessionLimit, out var sessionQuery))
                     PrintSessions(sessionLimit, sessionQuery);
                 else
-                    AnsiConsole.MarkupLine("[yellow]Usage: /sessions [[query]] [[N]] (N is the number of most recent sessions to show)[/]");
+                    AnsiConsole.MarkupLine("[yellow]Usage: /sessions [[n]] [[query]] (n is the number of most recent sessions to show)[/]");
                 break;
 
             case CommandType.Status:
@@ -851,12 +870,12 @@ public class ReplHost
             .AddRow("/? <query>", "Ask the answer engine: sends the prompt \"ask_answer_engine <query>\"")
             .AddRow("/compact -N | +N | N", "Drop the oldest turns making up at least N% of the estimated tokens (-N), or keep only the most recent turns making up at least N% (+N or N). Saves the session first (with a .docx transcript) and again after, automatically, as <persona>-compact-before-<time> and -after-<time>")
             .AddRow("/clear, /cls [[persona]] [[prompt]]", $"Start a new conversation; optionally switch Pando Intellectual ({string.Join(", ", SystemPromptBuilder.AvailableSuperPrompts)}); /clear <saved-session-id> is /load <saved-session-id>")
-            .AddRow("/personas [[filter]]", "List the Pando Intellectuals, including ones created with create_digital (the alchemist's tool), or those whose name, nickname or alias contains the filter")
+            .AddRow("/personas [[n]] [[filter]]", "List the Pando Intellectuals, including ones created with create_digital (the alchemist's tool), or those whose name, nickname or alias contains the filter, then those whose superprompt or role mentions it; n shows only the first n")
             .AddRow("/handoff <persona> [[prompt]]", "Hand the conversation, with its history, to another Pando Intellectual, then submit the optional prompt to it; shows the handoff stack")
             .AddRow("/return [[reason]]", "Hand the conversation back to the Pando Intellectual that handed it over (the same history continues); shows the handoff stack. The stack is saved with /save and restored by /load")
             .AddRow("/save [[id]] [[--tools]] [[--thinking|--no-thinking]] [[--chain]] [[--memory]]", "Send a \"Checkpoint (/save)\" prompt, wait for the reply, then save the conversation (and a .docx transcript; without an id it is named <persona>-saved-<time>; the flags shape the transcript only)")
             .AddRow("/load, /resume <id|n>", "Continue a saved conversation, by id or as the n-th most recent (1 = newest) (sends a \"Resumed (/load)\" prompt and shows the reply)")
-            .AddRow("/sessions, /ls [[query]] [[N]]", "List saved conversations, or those whose id contains the query; N shows only the N most recent")
+            .AddRow("/sessions, /ls [[n]] [[query]]", "List saved conversations, or those whose id contains the query; n shows only the n most recent")
             .AddRow("/status", "Model, superprompts, handoff stack, tools, token usage, directory")
             .AddRow("/model", "Show the current provider and model")
             .AddRow("/memory, /mem [[clear [[shared]]]]", "Show memory; clear this Pando Intellectual's, or the shared one")
