@@ -189,6 +189,11 @@ public class SystemPromptBuilder
         if (_offerHandoff)
             sb.Append(BuildHandoffCatalog());
 
+        // Stated here, for every superprompt, because a line in a long one (or a user's own file) is easily missed.
+        sb.AppendLine("\n# Who you are");
+        sb.AppendLine($"When asked who you are, answer in your own voice and always say that you are {ResolveAgentName(_personaKey)}, " +
+                      "a Pando Intellectual. Use the words \"Pando Intellectual\" in the answer.");
+
         // Persistent memory (written via the "remember" tool, read back here)
         var shared = _memory?.GetForSystemPrompt();
         var own = _includePersonaMemory ? _memory?.ForPersona(_personaKey).GetForSystemPrompt() : null;

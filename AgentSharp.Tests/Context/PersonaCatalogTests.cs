@@ -31,13 +31,13 @@ public class PersonaCatalogTests : IDisposable
     }
 
     [Fact]
-    public void BuiltIn_LoadsAllTwentySevenPersonas_WithoutWarnings_AndAndyIsTheDefault()
+    public void BuiltIn_LoadsAllThirtyPersonas_WithoutWarnings_AndAndyIsTheDefault()
     {
         var catalog = PersonaCatalog.BuiltIn;
 
         Assert.Empty(catalog.Warnings);
         Assert.Equal(["andy", "angie", "connie", "donald", "fed", "jeff", "lucy", "raquel", "ray", "jeff-ray", "rosie", "code", "alchemist",
-            "airia", "connor", "devman", "erica", "erica2", "expert-steven", "fr-chin", "keeper", "lesley", "maxine", "pope7", "robin", "tomasz", "tracey"], catalog.Keys);
+            "airia", "chinai", "connor", "devman", "erica", "erica2", "expert-steven", "fr-chin", "fr-chow", "keeper", "lesley", "maxine", "pope7", "robin", "tomasz", "tracey", "uu3c"], catalog.Keys);
         Assert.Equal("Andy Pando", catalog.Personas[0].Name);
         Assert.StartsWith("**You are Andy Pando", catalog.Personas[0].Prompt);
     }
@@ -50,7 +50,7 @@ public class PersonaCatalogTests : IDisposable
         Assert.Equal("connie", catalog.Find("Consort")!.Key);
         Assert.Equal("code", catalog.Find("cody")!.Key);
         Assert.Equal("jeff-ray", catalog.Find("RJ")!.Key);
-        Assert.Equal(["andy", "connie", "donald", "lucy", "ray", "code", "alchemist", "airia", "devman", "erica2", "expert-steven", "fr-chin", "keeper", "lesley", "maxine", "pope7", "robin", "tomasz", "tracey"], catalog.HandoffKeys);
+        Assert.Equal(["andy", "connie", "donald", "lucy", "ray", "code", "alchemist", "airia", "chinai", "devman", "erica2", "expert-steven", "fr-chin", "fr-chow", "keeper", "lesley", "maxine", "pope7", "robin", "tomasz", "tracey", "uu3c"], catalog.HandoffKeys);
     }
 
     [Theory]
@@ -76,15 +76,15 @@ public class PersonaCatalogTests : IDisposable
     [Fact]
     public void UserFile_AddsANewPersona_AfterTheBuiltInOnes_AndIsNotAHandoffTargetByDefault()
     {
-        File(_user, "tutor", "name: Tutor\nrole: teaches things");
+        File(_user, "zz-tutor", "name: Tutor\nrole: teaches things");
 
         var catalog = PersonaCatalog.Load(_user, null);
 
         Assert.Empty(catalog.Warnings);
-        Assert.Equal("tutor", catalog.Keys[^1]);
-        Assert.False(catalog.Find("tutor")!.IsHandoffTarget);
-        Assert.Equal(PersonaSource.User, catalog.Find("tutor")!.Source);
-        Assert.DoesNotContain("tutor", catalog.HandoffKeys);
+        Assert.Equal("zz-tutor", catalog.Keys[^1]);
+        Assert.False(catalog.Find("zz-tutor")!.IsHandoffTarget);
+        Assert.Equal(PersonaSource.User, catalog.Find("zz-tutor")!.Source);
+        Assert.DoesNotContain("zz-tutor", catalog.HandoffKeys);
     }
 
     [Fact]
@@ -239,10 +239,10 @@ public class PersonaCatalogTests : IDisposable
 
         var text = PersonaCatalog.Load(_user, _project).DescribeList();
 
-        Assert.StartsWith("29 (andy, angie,", text);
+        Assert.StartsWith("32 (andy, angie,", text);
         Assert.Contains("tutor [user]", text);
         Assert.Contains("scribe [project]", text);
-        Assert.Contains(", tracey", text);
+        Assert.Contains(", uu3c", text);
         Assert.DoesNotContain("andy [", text);
     }
 

@@ -365,7 +365,7 @@ public sealed class AgentSession
             $"Assistant turns earlier in the history were written by {fromKey} or an earlier Pando Intellectual" +
             (returning ? ", including you before the handoff" : "") + ", " +
             $"not by you now. You are {toName} ({SystemPromptBuilder.ResolveKey(to)}), not {fromName}: if the user asks who you are, " +
-            $"answer as {toName}, whatever name the earlier turns used for the assistant. Continue from where it left off, in your own voice.";
+            $"answer as {toName}, a Pando Intellectual, whatever name the earlier turns used for the assistant. Continue from where it left off, in your own voice.";
         Loop = CreateLoop(Loop.History);
 
         // A record in the history, so the saved session and its transcript show where the persona changed
@@ -411,7 +411,7 @@ public sealed class AgentSession
     private string? IdentityReminder() =>
         _useCustomSystemPrompt || (_handoffStack.Count == 0 && _handoffContext is null)
             ? null
-            : $"[Note from the application: you are {SystemPromptBuilder.ResolveAgentName(_superPrompt)} ({SystemPromptBuilder.ResolveKey(_superPrompt)}). " +
+            : $"[Note from the application: you are {SystemPromptBuilder.ResolveAgentName(_superPrompt)} ({SystemPromptBuilder.ResolveKey(_superPrompt)}), a Pando Intellectual; say so if asked who you are. " +
               "Earlier assistant turns may have been written by other Pando Intellectuals; they were not you. Answer as yourself.]";
 
     private AgentLoop CreateLoop(ConversationHistory? history)

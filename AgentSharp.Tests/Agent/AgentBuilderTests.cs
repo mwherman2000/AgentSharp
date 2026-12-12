@@ -392,7 +392,8 @@ public class AgentBuilderTests
         await session.SendAsync("who are you");
 
         var sent = Text(llm.Requests[1].Messages);
-        Assert.Contains("you are Ray Pando (ray)", sent);
+        Assert.Contains("you are Ray Pando (ray), a Pando Intellectual", sent);
+        Assert.Contains("say that you are Ray Pando, a Pando Intellectual", session.SystemPrompt);
         Assert.DoesNotContain("Note from the application", Text(session.History.Messages));
     }
 
