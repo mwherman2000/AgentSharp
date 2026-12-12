@@ -231,13 +231,17 @@ while (running)
                     matches = matches.Take(most).ToArray();
                     mentions = mentions.Take(most - matches.Count).ToArray();
                 }
+                // Every result is one line in the same layout; only the text differs (the role, or where it was mentioned).
+                void Show(Persona persona, string text) =>
+                    Console.WriteLine($"  {persona.Key,-12} {persona.Name} - {text}" +
+                        (persona.Source == PersonaSource.BuiltIn ? "" : $" [{persona.Source.ToString().ToLowerInvariant()}]") +
+                        $" (used {uses?.GetValueOrDefault(persona.Key) ?? 0})");
                 foreach (var persona in matches)
-                    Console.WriteLine($"  {persona.Key,-12} {persona.Name} - {persona.Role}{(persona.Source == PersonaSource.BuiltIn ? "" : $" [{persona.Source.ToString().ToLowerInvariant()}]")}" +
-                        (uses?.GetValueOrDefault(persona.Key) is > 0 and var used ? $" (used {used})" : ""));
+                    Show(persona, persona.Role);
                 if (mentions.Count > 0)
                     Console.WriteLine("Also mentioned in:");
                 foreach (var (persona, snippet) in mentions)
-                    Console.WriteLine($"  {persona.Key,-12} {persona.Name} - {snippet}");
+                    Show(persona, snippet);
                 if (matches.Count + mentions.Count < found)
                     Console.WriteLine($"Showing {matches.Count + mentions.Count} of {found}.");
                 break;

@@ -524,14 +524,17 @@ public class ReplHost
                     matches = matches.Take(most).ToArray();
                     mentions = mentions.Take(most - matches.Count).ToArray();
                 }
-                foreach (var persona in matches)
-                    AnsiConsole.MarkupLine($"  [bold]{Markup.Escape(persona.Key),-12}[/] {Markup.Escape(persona.Name)} - {Markup.Escape(persona.Role)}" +
+                // Every result is one line in the same layout; only the text differs (the role, or where it was mentioned).
+                void Show(Persona persona, string text) =>
+                    AnsiConsole.MarkupLine($"  [bold]{Markup.Escape(persona.Key),-12}[/] {Markup.Escape(persona.Name)} - {Markup.Escape(text)}" +
                         (persona.Source == PersonaSource.BuiltIn ? "" : $" [dim][[{persona.Source.ToString().ToLowerInvariant()}]][/]") +
-                        (uses?.GetValueOrDefault(persona.Key) is > 0 and var used ? $" [dim](used {used})[/]" : ""));
+                        $" [dim](used {uses?.GetValueOrDefault(persona.Key) ?? 0})[/]");
+                foreach (var persona in matches)
+                    Show(persona, persona.Role);
                 if (mentions.Count > 0)
                     AnsiConsole.MarkupLine("[dim]Also mentioned in:[/]");
                 foreach (var (persona, snippet) in mentions)
-                    AnsiConsole.MarkupLine($"  [bold]{Markup.Escape(persona.Key),-12}[/] {Markup.Escape(persona.Name)} - [dim]{Markup.Escape(snippet)}[/]");
+                    Show(persona, snippet);
                 if (matches.Count + mentions.Count < total)
                     AnsiConsole.MarkupLine($"[dim]Showing {matches.Count + mentions.Count} of {total}.[/]");
                 break;
