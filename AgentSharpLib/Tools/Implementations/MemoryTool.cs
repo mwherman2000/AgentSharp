@@ -19,9 +19,9 @@ public class MemoryTool : ToolBase
     public override string Name => "remember";
     public override string Description =>
         "Record a fact, preference, or piece of context to persistent memory. " +
-        "Saved entries are automatically included in the system prompt of future " +
-        "sessions in this project: shared memory is seen by every persona, your own memory only by you " +
-        "(the current persona). Use this for information worth remembering " +
+        "Saved entries are automatically included in the superprompt of future " +
+        "sessions in this project: shared memory is seen by every Pando Intellectual, your own memory only by you " +
+        "(the current Pando Intellectual). Use this for information worth remembering " +
         "across conversations (user preferences, project conventions, recurring " +
         "gotchas) -- not for details only relevant to the current task.";
     public override ToolRiskLevel RiskLevel => ToolRiskLevel.Write;
@@ -47,7 +47,7 @@ public class MemoryTool : ToolBase
             {
                 type = "string",
                 @enum = new[] { "shared", "persona" },
-                description = "Who should see it. 'shared' (default): every persona, for facts about the user or the project. " +
+                description = "Who should see it. 'shared' (default): every Pando Intellectual, for facts about the user or the project. " +
                               "'persona': only you, for how you do your own work."
             }
         },

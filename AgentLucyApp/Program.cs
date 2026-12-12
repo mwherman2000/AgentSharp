@@ -211,7 +211,7 @@ while (running)
                 // An optional filter lists only the personas whose name, nickname or an alias contains it.
                 var matches = PersonaRegistry.Current.Matching(argument);
                 if (matches.Count == 0)
-                    Console.WriteLine($"No personas match '{argument}'.");
+                    Console.WriteLine($"No Pando Intellectuals match '{argument}'.");
                 foreach (var persona in matches)
                     Console.WriteLine($"  {persona.Key,-12} {persona.Name} - {persona.Role}{(persona.Source == PersonaSource.BuiltIn ? "" : $" [{persona.Source.ToString().ToLowerInvariant()}]")}");
                 break;

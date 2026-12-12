@@ -101,7 +101,7 @@ public class PersonaFileGrantTests : IDisposable
 
         Assert.True(viaWrite && viaEdit);
         Assert.Equal(2, prompt.Requests.Count);
-        Assert.All(prompt.Requests, r => Assert.Contains("changes the persona's header", r.DangerReason));
+        Assert.All(prompt.Requests, r => Assert.Contains("changes the Pando Intellectual's header", r.DangerReason));
     }
 
     [Fact]

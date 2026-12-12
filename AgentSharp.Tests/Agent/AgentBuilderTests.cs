@@ -305,7 +305,7 @@ public class AgentBuilderTests
             ["Provider", "Model", "Superprompt", "Superprompts", "Handoff stack", "Sync mode", "Debug autosave", "Timeout (streaming)",
              "Timeout (non-streaming)", "Max tokens", "Max iterations", "Tools", "Turns", "Messages", "Pre-compact session",
              "Context", "Tokens",
-             "Cache", "Session", "Directory", "Git branch", "Persona memory", "Shared memory"],
+             "Cache", "Session", "Directory", "Git branch", "Pando Intellectual memory", "Shared memory"],
             rows.Select(r => r.Label));
         Assert.Equal("Handoff stack: (empty)", rows.Single(r => r.Label == "Handoff stack").ToString());
     }
@@ -319,12 +319,12 @@ public class AgentBuilderTests
         async Task<string> File(string label) =>
             Path.GetFileName((await StatusReport.BuildAsync(session)).Single(r => r.Label == label).Value);
 
-        Assert.Equal("MEMORY.andy.md", await File("Persona memory"));
+        Assert.Equal("MEMORY.andy.md", await File("Pando Intellectual memory"));
         Assert.Equal("MEMORY.md", await File("Shared memory"));
 
         session.Handoff("ray");
 
-        Assert.Equal("MEMORY.ray.md", await File("Persona memory"));
+        Assert.Equal("MEMORY.ray.md", await File("Pando Intellectual memory"));
     }
 
     [Fact]
@@ -529,8 +529,8 @@ public class AgentBuilderTests
         var description = session.Tools.Get("handoff")!.Description;
 
         // An explicit request from the user always counts, in both places.
-        Assert.Contains("asks for a persona by name", description);
-        Assert.Contains("asks for a persona by name", session.SystemPrompt);
+        Assert.Contains("asks for a Pando Intellectual by name", description);
+        Assert.Contains("asks for a Pando Intellectual by name", session.SystemPrompt);
         // Says return needs a prior handoff, the switch is deferred, and one call per turn.
         Assert.Contains("only after the conversation was handed to you", description);
         Assert.Contains("next prompt", description);

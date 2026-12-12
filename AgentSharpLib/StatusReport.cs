@@ -57,7 +57,7 @@ public static class StatusReport
             new("Directory", session.Project.WorkingDirectory),
             new("Git branch", session.Project.GitBranch ?? "N/A"),
             // Under a custom system prompt there is no persona, so its "own" memory is the shared one.
-            MemoryRow("Persona memory", session.PersonaMemory == session.Memory ? null : session.PersonaMemory, session.Memory is null),
+            MemoryRow("Pando Intellectual memory", session.PersonaMemory == session.Memory ? null : session.PersonaMemory, session.Memory is null),
             MemoryRow("Shared memory", session.Memory, session.Memory is null),
         ];
     }

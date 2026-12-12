@@ -54,18 +54,18 @@ public sealed class HandoffTool : ToolBase
 
     public override string Name => "handoff";
     public override string Description =>
-        "Hand this conversation, with its full history, to another persona, or return it to the persona that " +
+        "Hand this conversation, with its full history, to another Pando Intellectual, or return it to the Pando Intellectual that " +
         "handed it to you. The switch takes effect when the current turn ends, so answer the current prompt " +
         "first and tell the user you are handing over; call this at most once per turn. " +
-        "Pass prompt, written as if the user had asked it, to have the new persona act on it right away as its first turn " +
-        "(without it the new persona waits for the user's next prompt). When the user's message is \"handoff <persona> <text>\" " +
-        "or otherwise addresses another persona, the <text> is meant for that persona: pass it as prompt, word for word, " +
+        "Pass prompt, written as if the user had asked it, to have the new Pando Intellectual act on it right away as its first turn " +
+        "(without it the new Pando Intellectual waits for the user's next prompt). When the user's message is \"handoff <persona> <text>\" " +
+        "or otherwise addresses another Pando Intellectual, the <text> is meant for that Pando Intellectual: pass it as prompt, word for word, " +
         "and do not answer it yourself; just say briefly that you are handing over. " +
-        "Use it when the user asks for a persona by name, or when another persona would clearly serve the " +
+        "Use it when the user asks for a Pando Intellectual by name, or when another Pando Intellectual would clearly serve the " +
         "request better than you; otherwise just answer. " +
         "Do not hand off work your own instructions define as your job unless the user asks for it: instructions " +
-        "being written in Consort Markdown is no reason to pass them to a persona who knows that language. " +
-        $"The persona argument is one of {string.Join(", ", _catalog().HandoffKeys)}, or \"{SystemPromptBuilder.ReturnTarget}\" " +
+        "being written in Consort Markdown is no reason to pass them to a Pando Intellectual who knows that language. " +
+        $"The Pando Intellectual argument is one of {string.Join(", ", _catalog().HandoffKeys)}, or \"{SystemPromptBuilder.ReturnTarget}\" " +
         "(who they are: " + string.Join("; ", _catalog().Personas.Where(p => p.IsHandoffTarget).Select(p => $"{p.Key}: {p.Role}")) + "). " +
         "(only after the conversation was handed to you) to give it back when your part is done or you cannot help.";
     public override ToolRiskLevel RiskLevel => ToolRiskLevel.ReadOnly;
@@ -98,9 +98,9 @@ public sealed class HandoffTool : ToolBase
             {
                 type = "string",
                 @enum = _catalog().HandoffKeys.Append(SystemPromptBuilder.ReturnTarget).ToArray(),
-                description = "The persona to hand the conversation to, or \"return\" to give it back to the persona that handed it to you"
+                description = "The Pando Intellectual to hand the conversation to, or \"return\" to give it back to the Pando Intellectual that handed it to you"
             },
-            prompt = new { type = "string", description = "Optional. A prompt, written as if the user had asked it, that the new persona answers immediately as its first turn: what the user needs and any context it must have. When the user wrote \"handoff <persona> <text>\", this is <text> word for word. Omit it to leave the new persona waiting for the user" }
+            prompt = new { type = "string", description = "Optional. A prompt, written as if the user had asked it, that the new Pando Intellectual answers immediately as its first turn: what the user needs and any context it must have. When the user wrote \"handoff <persona> <text>\", this is <text> word for word. Omit it to leave the new Pando Intellectual waiting for the user" }
         },
         required = new[] { "persona" }
     });
@@ -116,7 +116,7 @@ public sealed class HandoffTool : ToolBase
         if (persona.Trim().Equals(SystemPromptBuilder.ReturnTarget, StringComparison.OrdinalIgnoreCase))
         {
             if (_queue.ReturnTo is null)
-                return Task.FromResult(ToolResult.Error("Nothing to return to: this conversation was not handed to you by another persona."));
+                return Task.FromResult(ToolResult.Error("Nothing to return to: this conversation was not handed to you by another Pando Intellectual."));
             _queue.Request(SystemPromptBuilder.ReturnTarget, prompt);
             return Task.FromResult(ToolResult.Success(
                 $"Return to {_queue.ReturnTo} queued; it takes effect when this turn ends{(_queue.Pending?.Prompt is null ? ", and the next prompt goes to them" : ", and they act on your prompt at once")}. " +
@@ -138,7 +138,7 @@ public sealed class HandoffTool : ToolBase
         if (!_catalog().HandoffKeys.Contains(key))
             return Task.FromResult(ToolResult.Error(Unavailable(persona)));
         if (key == _queue.CurrentPersona)
-            return Task.FromResult(ToolResult.Error($"You already are {key}. Pick a different persona, or just answer."));
+            return Task.FromResult(ToolResult.Error($"You already are {key}. Pick a different Pando Intellectual, or just answer."));
 
         _queue.Request(key, prompt);
         return Task.FromResult(ToolResult.Success(
@@ -149,5 +149,5 @@ public sealed class HandoffTool : ToolBase
     }
 
     private string Unavailable(string persona) =>
-        $"Cannot hand off to '{persona}'. Valid personas: {string.Join(", ", _catalog().HandoffKeys)}.";
+        $"Cannot hand off to '{persona}'. Valid Pando Intellectuals: {string.Join(", ", _catalog().HandoffKeys)}.";
 }

@@ -1267,7 +1267,7 @@ public class AgentLoop
         var system = (long)((request.SystemPrompt?.Length ?? 0) / HistoryCompactor.CharsPerProseToken);
         var tools = (long)(System.Text.Json.JsonSerializer.Serialize(request.Tools).Length / HistoryCompactor.CharsPerStructuredToken);
         var messages = HistoryCompactor.EstimateTokens(request.Messages);
-        return $"Request sent: ~{system:N0} tokens of system prompt, ~{tools:N0} of tool definitions, ~{messages:N0} of messages ({request.Messages.Count} messages), estimated from the text by content type.";
+        return $"Request sent: ~{system:N0} tokens of superprompt, ~{tools:N0} of tool definitions, ~{messages:N0} of messages ({request.Messages.Count} messages), estimated from the text by content type.";
     }
 
     /// <summary>A "prompt is too long: N tokens" error carries the provider's real count for this history.</summary>
@@ -1455,7 +1455,7 @@ public class AgentLoop
         var hasAllow = input.TryGetProperty("tools", out var t) && t.ValueKind == JsonValueKind.Array;
         var toolLimit = (hasAllow ? $"only {string.Join(", ", Names("tools"))}" : "all tools")
             + (Names("deny").Any() ? $"; not {string.Join(", ", Names("deny"))}" : "");
-        return $"Create persona '{Field("nickname")}' in the {(scope.Length == 0 ? "user" : scope)} folder\n" +
+        return $"Create Pando Intellectual '{Field("nickname")}' in the {(scope.Length == 0 ? "user" : scope)} folder\n" +
                $"  Name:    {Field("name")}\n  Role:    {Field("role")}\n  Aliases: {(aliases.Length == 0 ? "(none)" : aliases)}\n" +
                $"  Handoff target: {(!input.TryGetProperty("handoff", out var h) || h.ValueKind != JsonValueKind.False ? "yes" : "no")}\n  Tools: {toolLimit}\n  Prompt:\n" +
                string.Join("\n", Field("prompt").Replace("\r\n", "\n").Split('\n').Select(l => "    | " + l));

@@ -362,7 +362,7 @@ public sealed class AgentSession
         _useCustomSystemPrompt = false;
         _handoffContext =
             $"This conversation was {verb} to you by {fromKey}.{because} " +
-            $"Assistant turns earlier in the history were written by {fromKey} or an earlier persona" +
+            $"Assistant turns earlier in the history were written by {fromKey} or an earlier Pando Intellectual" +
             (returning ? ", including you before the handoff" : "") + ", " +
             $"not by you now. You are {toName} ({SystemPromptBuilder.ResolveKey(to)}), not {fromName}: if the user asks who you are, " +
             $"answer as {toName}, whatever name the earlier turns used for the assistant. Continue from where it left off, in your own voice.";
@@ -412,7 +412,7 @@ public sealed class AgentSession
         _useCustomSystemPrompt || (_handoffStack.Count == 0 && _handoffContext is null)
             ? null
             : $"[Note from the application: you are {SystemPromptBuilder.ResolveAgentName(_superPrompt)} ({SystemPromptBuilder.ResolveKey(_superPrompt)}). " +
-              "Earlier assistant turns may have been written by other personas; they were not you. Answer as yourself.]";
+              "Earlier assistant turns may have been written by other Pando Intellectuals; they were not you. Answer as yourself.]";
 
     private AgentLoop CreateLoop(ConversationHistory? history)
     {

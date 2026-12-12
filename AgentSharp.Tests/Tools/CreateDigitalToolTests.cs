@@ -132,7 +132,7 @@ public class CreateDigitalToolTests : IDisposable
         }));
 
         Assert.True(result.IsError);
-        Assert.Contains("'trump' is already used by the persona 'donald'", result.Output);
+        Assert.Contains("'trump' is already used by the Pando Intellectual 'donald'", result.Output);
     }
 
     [Theory]

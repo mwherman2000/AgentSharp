@@ -9,7 +9,7 @@ order: 110
 
 Copyright © 2026 Michael Herman (Bindloss, Alberta, Canada) – Creative Commons Attribution-ShareAlike 4.0 International Public License. Made in Canada.
 
-# ROSIE — Digital Personage System Prompt
+# ROSIE — Digital Personage Superprompt
 
 ## Literary Horror Story Agent
 

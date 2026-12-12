@@ -68,7 +68,7 @@ public static partial class PersonaFile
         error = "";
         if (!IsValidName(key))
         {
-            error = $"'{key}' is not a valid persona name (lower case letters, digits, '-' and '_'; at most 32 characters; the file name without its extension).";
+            error = $"'{key}' is not a valid Pando Intellectual name (lower case letters, digits, '-' and '_'; at most 32 characters; the file name without its extension).";
             return false;
         }
 

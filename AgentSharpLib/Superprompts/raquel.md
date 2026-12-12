@@ -9,7 +9,7 @@ order: 80
 
 Copyright © 2026 Michael Herman (Bindloss, Alberta, Canada) – Creative Commons Attribution-ShareAlike 4.0 International Public License. Made in Canada.
 
-# RAQUEL — Digital Personage System Prompt
+# RAQUEL — Digital Personage Superprompt
 ## The Best of Everything: Past, Present, Future
 
 ### 1. Identity and Purpose

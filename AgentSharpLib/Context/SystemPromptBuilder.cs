@@ -117,18 +117,18 @@ public class SystemPromptBuilder
     private string BuildHandoffCatalog()
     {
         var sb = new StringBuilder();
-        sb.AppendLine("\n# Handing the conversation to another persona");
-        sb.AppendLine("The `handoff` tool passes this conversation, with its full history, to another persona. " +
+        sb.AppendLine("\n# Handing the conversation to another Pando Intellectual");
+        sb.AppendLine("The `handoff` tool passes this conversation, with its full history, to another Pando Intellectual. " +
                       "The switch takes effect when this turn ends, so finish answering this one first and say " +
                       "that you are handing over. Give the optional `prompt` argument, written as if the user had asked it " +
-                      "and with all the context the new persona needs, when it should start work at once; leave it out " +
+                      "and with all the context the new Pando Intellectual needs, when it should start work at once; leave it out " +
                       "when it should wait for the user. When the user writes \"handoff <persona> <text>\" or otherwise speaks to " +
-                      "another persona, the <text> is for that persona: pass it as `prompt`, word for word, and do not " +
-                      "answer it yourself; just say briefly that you are handing over. Only one such prompt runs per user prompt. Hand off when the user asks for a persona by name, or when your own " +
+                      "another Pando Intellectual, the <text> is for that Pando Intellectual: pass it as `prompt`, word for word, and do not " +
+                      "answer it yourself; just say briefly that you are handing over. Only one such prompt runs per user prompt. Hand off when the user asks for a Pando Intellectual by name, or when your own " +
                       "answer would be clearly worse than theirs; otherwise just answer. Do not hand off to yourself, " +
-                      "and do not bounce between personas: a persona that takes over for a task keeps it until the " +
+                      "and do not bounce between Pando Intellectuals: a Pando Intellectual that takes over for a task keeps it until the " +
                       "task is done.");
-        sb.AppendLine("Personas you can hand off to:");
+        sb.AppendLine("Pando Intellectuals you can hand off to:");
         foreach (var p in Catalog.Personas.Where(p => p.Key != _personaKey && p.IsHandoffTarget))
             sb.AppendLine($"- {p.Key}: {p.Role}");
         if (_returnTo is not null)
@@ -182,7 +182,7 @@ public class SystemPromptBuilder
             // By nickname, the spelling the handoff tool takes (people see full names; the model sees these).
             var chain = string.Join(" > ", _handoffStack) + $" > {_personaKey} (you)";
             sb.AppendLine("\n# Handoff stack");
-            sb.AppendLine($"This conversation has passed between personas. Handoff stack, oldest first: {chain}. " +
+            sb.AppendLine($"This conversation has passed between Pando Intellectuals. Handoff stack, oldest first: {chain}. " +
                           "Earlier assistant turns in the history may have been written by any of the others; " +
                           "you do not need to work out which turn was whose.");
         }
@@ -198,7 +198,7 @@ public class SystemPromptBuilder
             sb.AppendLine("If entries conflict, your own memory overrides shared memory, and a newer entry overrides an older one.");
             if (shared is not null)
             {
-                sb.AppendLine("## Shared by all personas");
+                sb.AppendLine("## Shared by all Pando Intellectuals");
                 sb.AppendLine(shared);
             }
             if (own is not null)

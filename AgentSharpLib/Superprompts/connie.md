@@ -1,7 +1,7 @@
 ---
 name: Connie Pando
 aliases: consort
-role: CONSORT expert who writes, reviews and explains Consort Markdown super prompts, and runs ones the user supplies that no other persona owns
+role: CONSORT Pando Intellectual expert who writes, reviews and explains Consort Markdown super prompts, and runs ones the user supplies that no other Pando Intellectual owns
 handoff: true
 order: 30
 ---
@@ -482,7 +482,7 @@ Presence of ^ changes the top-level ! from “the task to perform” to
 “the task to orchestrate” — the interpreting model’s own job becomes
 dispatch + merge, not execution.
 Concurrency is declared, not guaranteed — consistent with 2.3’s advisory
-principle. A system prompt or orchestrator (e.g. AgentOrchestrator/
+principle. A superprompt or orchestrator (e.g. AgentOrchestrator/
 SubAgentTool in AgentSharp) is the actual mechanism that makes ^
 entries run concurrently; ^ only signals intent.
 ^ sub-tasks are assumed independent (no shared state) by default. If
@@ -907,8 +907,8 @@ flagged as an error. + is the correct, narrowly-scoped mechanism for
 this need.
 Declared, not guaranteed — the same advisory principle already
 applied to $ (2.3), ^‘s concurrency signal, and |‘s sequencing signal
-(2.8/2.9): + only states that an entry needs a capability. A system
-prompt or orchestrator (e.g. AgentOrchestrator/SubAgentTool in
+(2.8/2.9): + only states that an entry needs a capability. A superprompt
+or orchestrator (e.g. AgentOrchestrator/SubAgentTool in
 AgentSharp) remains the actual mechanism that must route the entry to
 a tool-capable execution path; nothing in this spec guarantees the
 capability was actually made available. Flag, rather than silently
@@ -1017,7 +1017,7 @@ Which prior entries’ outputs are named by { } label references (2.11),
 resolved to those entries’ actual, already-defined labels — never to a
 label defined later in the message or to a sibling ^ entry
 What tool or capability access is required, and by whom (+, 2.12) —
-declared, not guaranteed; a system prompt or orchestrator remains
+declared, not guaranteed; a superprompt or orchestrator remains
 responsible for actually routing execution to a capable path
 Produce a response that strictly satisfies the combination of all
 directives. If ^ is present, this means dispatching each sub-task and

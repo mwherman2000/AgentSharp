@@ -41,10 +41,10 @@ public class CreateDigitalTool : ToolBase
 
     public override string Name => "create_digital";
     public override string Description =>
-        "Create a new persona from a finished definition: writes it as a file and makes it available in this session. " +
-        "The user is shown the complete persona and must approve it first. Use it only after the user has seen the full " +
-        "prompt and agreed to it. The new persona can be handed to straight away (the handoff tool and /handoff accept it) unless handoff is false, and the user can start it with /clear <nickname>. " +
-        "It never replaces an existing persona.";
+        "Create a new Pando Intellectual from a finished definition: writes it as a file and makes it available in this session. " +
+        "The user is shown the complete Pando Intellectual and must approve it first. Use it only after the user has seen the full " +
+        "prompt and agreed to it. The new Pando Intellectual can be handed to straight away (the handoff tool and /handoff accept it) unless handoff is false, and the user can start it with /clear <nickname>. " +
+        "It never replaces an existing Pando Intellectual.";
     public override ToolRiskLevel RiskLevel => ToolRiskLevel.Destructive;
 
     /// <summary>The persona that designs personas. No other persona is offered this tool or may call it.</summary>
@@ -56,14 +56,14 @@ public class CreateDigitalTool : ToolBase
         type = "object",
         properties = new
         {
-            nickname = new { type = "string", description = "Short name used to select the persona: lower case letters, digits, '-' and '_', at most 32 characters. It becomes the file name. Must not be in use." },
+            nickname = new { type = "string", description = "Short name used to select the Pando Intellectual: lower case letters, digits, '-' and '_', at most 32 characters. It becomes the file name. Must not be in use." },
             name = new { type = "string", description = "Display name on one line, for example \"Tess Pando\"" },
-            role = new { type = "string", description = "One line on what the persona is for. The other personas read this when deciding whether to hand over to it." },
-            prompt = new { type = "string", description = "The full persona prompt, in CONSORT, starting with the role in the second person (\"@ You are ...\")" },
-            aliases = new { type = "array", items = new { type = "string" }, description = "Optional other names that select the persona, with the same rules as the nickname" },
-            handoff = new { type = "boolean", description = "Whether other personas (and the handoff tool) may hand a conversation to this persona. Default true; use false for a persona that should only be started by the user." },
-            tools = new { type = "array", items = new { type = "string" }, description = "Optional allow-list: the only tools (by name, such as read_file) the persona may use, besides handoff. Omit it for every tool. An empty list means none." },
-            deny = new { type = "array", items = new { type = "string" }, description = "Optional tools (by name) the persona may not use, removed from whatever it would otherwise have. A persona can be restricted this way, never given more than the others have." },
+            role = new { type = "string", description = "One line on what the Pando Intellectual is for. The other Pando Intellectuals read this when deciding whether to hand over to it." },
+            prompt = new { type = "string", description = "The full Pando Intellectual prompt, in CONSORT, starting with the role in the second person (\"@ You are ...\")" },
+            aliases = new { type = "array", items = new { type = "string" }, description = "Optional other names that select the Pando Intellectual, with the same rules as the nickname" },
+            handoff = new { type = "boolean", description = "Whether other Pando Intellectuals (and the handoff tool) may hand a conversation to this Pando Intellectual. Default true; use false for a Pando Intellectual that should only be started by the user." },
+            tools = new { type = "array", items = new { type = "string" }, description = "Optional allow-list: the only tools (by name, such as read_file) the Pando Intellectual may use, besides handoff. Omit it for every tool. An empty list means none." },
+            deny = new { type = "array", items = new { type = "string" }, description = "Optional tools (by name) the Pando Intellectual may not use, removed from whatever it would otherwise have. A Pando Intellectual can be restricted this way, never given more than the others have." },
             scope = new { type = "string", @enum = new[] { "user", "project" }, description = "\"user\" (default) saves it for this user in every project; \"project\" saves it in this project's .agentsharp/superprompts folder" }
         },
         required = new[] { "nickname", "name", "role", "prompt" }
@@ -118,7 +118,7 @@ public class CreateDigitalTool : ToolBase
 
         // Check that the file reads back as a persona before it is written.
         if (!PersonaFile.TryParse(nickname, text, scope == "project" ? PersonaSource.Project : PersonaSource.User, path, out _, out var error))
-            return ToolResult.Error($"The persona file would not be valid: {error}");
+            return ToolResult.Error($"The Pando Intellectual file would not be valid: {error}");
 
         var tempPath = $"{path}.{Guid.NewGuid():N}.tmp";
         try
@@ -135,7 +135,7 @@ public class CreateDigitalTool : ToolBase
         catch (Exception ex)
         {
             try { File.Delete(tempPath); } catch { }
-            return ToolResult.Error($"Error writing the persona file: {ex.Message}");
+            return ToolResult.Error($"Error writing the Pando Intellectual file: {ex.Message}");
         }
 
         // Register it now rather than waiting for the file watcher.
@@ -146,11 +146,11 @@ public class CreateDigitalTool : ToolBase
         if (catalog.Find(nickname) is not { } created || created.Path != path)
         {
             var why = catalog.Warnings.FirstOrDefault(w => w.StartsWith(path, StringComparison.Ordinal));
-            return ToolResult.Error($"The file was written to {path} but the persona did not load{(why is null ? "." : $": {why}")}");
+            return ToolResult.Error($"The file was written to {path} but the Pando Intellectual did not load{(why is null ? "." : $": {why}")}");
         }
 
         return ToolResult.Success(
-            $"Created persona '{nickname}' ({name}) at {path}. It is available now: the user starts it with /clear {nickname}. " +
+            $"Created Pando Intellectual '{nickname}' ({name}) at {path}. It is available now: the user starts it with /clear {nickname}. " +
             (handoff
                 ? "It is a handoff target: the handoff tool and /handoff accept it now, and the user can start it with /clear."
                 : "It is not a handoff target (handoff: false); only the user can start it, with /clear or /handoff."));
@@ -188,11 +188,11 @@ public class CreateDigitalTool : ToolBase
         var catalog = _current();
         foreach (var n in aliases.Prepend(nickname))
             if (catalog.Find(n) is { } existing)
-                return $"'{n}' is already used by the persona '{existing.Key}'. Choose another name.";
+                return $"'{n}' is already used by the Pando Intellectual '{existing.Key}'. Choose another name.";
 
         var created = catalog.Personas.Count(p => p.Source != PersonaSource.BuiltIn);
         if (created >= MaxCreatedPersonas)
-            return $"There are already {created} created personas; the limit is {MaxCreatedPersonas}. Remove one first.";
+            return $"There are already {created} created Pando Intellectuals; the limit is {MaxCreatedPersonas}. Remove one first.";
         return null;
     }
 }

@@ -56,17 +56,17 @@ public static class CommandLineParser
         ("/help", "Show commands"),
         ("/? <query>", "Ask the answer engine: sends the prompt \"ask_answer_engine <query>\""),
         ("/exit", "Exit the agent"),
-        ("/clear [persona] [prompt]", "Start a new conversation, optionally as another persona and with a first prompt"),
-        ("/personas [filter]", "List the personas, or those whose name, nickname or alias contains the filter"),
-        ("/handoff <persona> [prompt]", "Hand the conversation, with its history, to another persona"),
-        ("/return [reason]", "Hand it back to the persona that handed it over"),
+        ("/clear [persona] [prompt]", "Start a new conversation, optionally as another Pando Intellectual and with a first prompt"),
+        ("/personas [filter]", "List the Pando Intellectuals, or those whose name, nickname or alias contains the filter"),
+        ("/handoff <persona> [prompt]", "Hand the conversation, with its history, to another Pando Intellectual"),
+        ("/return [reason]", "Hand it back to the Pando Intellectual that handed it over"),
         ("/compact -N | +N | N", "Drop the oldest turns (-N drops N%, +N keeps N%)"),
         ("/save [id]", "Save the session"),
         ("/load <id|n>", "Load a saved session, by id or as the n-th most recent (1 = newest)"),
         ("/sessions [query] [N]", "List saved sessions, or those whose id contains the query; N for the most recent"),
         ("/status", "Agent status"),
         ("/model", "Show the current provider and model"),
-        ("/memory [clear [shared]]", "View memory; delete this persona's, or the shared one"),
+        ("/memory [clear [shared]]", "View memory; delete this Pando Intellectual's, or the shared one"),
         ("/transcribe [name] [Qn] [--tools] [--thinking|--no-thinking] [--chain] [--memory]", "Write a Q&A transcript; --tools adds tool calls, --thinking (default) keeps thoughts, --no-thinking omits them, --chain adds the turns /compact dropped, --memory includes memories, Qn begins at that prompt"),
         ("/request", "Toggle request trace"),
         ("/history", "Toggle history trace"),
@@ -97,7 +97,7 @@ public static class CommandLineParser
     /// <summary>The persona line for --help: "andy (default), angie, ..." for the current registry, with
     /// <paramref name="defaultPersona"/> first.</summary>
     public static string SuperPromptHelp(string defaultPersona) =>
-        "Base persona/prompt: " + defaultPersona + " (default), " +
+        "Base Pando Intellectual/prompt: " + defaultPersona + " (default), " +
         string.Join(", ", Context.PersonaRegistry.Current.Keys.Where(k => k != defaultPersona));
 
     public static string DefaultConfigPath => Path.Combine(
