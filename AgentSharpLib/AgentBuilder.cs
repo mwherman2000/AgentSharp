@@ -43,6 +43,7 @@ public sealed class AgentBuilder
     private bool _subAgents = true;
     private bool _handoff = true;
     private SessionManager? _sessions;
+    private PersonaUsage? _personaUsage;
     private bool _memory = true;
     private bool _scanProject = true;
 
@@ -122,6 +123,14 @@ public sealed class AgentBuilder
         return this;
     }
 
+    /// <summary>Tally the prompts each persona answers, for the order /personas lists them in. Without
+    /// this nothing is counted. The session then keeps it as <see cref="AgentSession.PersonaUsage"/>.</summary>
+    public AgentBuilder WithPersonaUsage(PersonaUsage usage)
+    {
+        _personaUsage = usage;
+        return this;
+    }
+
     /// <summary>Don't register the handoff tool, which lets the model hand the conversation to
     /// another persona.</summary>
     public AgentBuilder WithoutHandoff()
@@ -196,6 +205,6 @@ public sealed class AgentBuilder
         foreach (var tool in _tools)
             tools.Register(tool);
 
-        return new AgentSession(llm, tools, approval, output, project, memory, maxTokens, maxIterations, superPrompt, _systemPrompt, usage, handoff, _sessions, toolScope);
+        return new AgentSession(llm, tools, approval, output, project, memory, maxTokens, maxIterations, superPrompt, _systemPrompt, usage, handoff, _sessions, toolScope) { PersonaUsage = _personaUsage };
     }
 }

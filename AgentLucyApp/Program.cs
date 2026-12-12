@@ -65,6 +65,7 @@ try
         .WithOutput(new ConsoleAgentOutput())
         .WithApprovalPrompt(new ConsoleApprovalPrompt(() => SystemPromptBuilder.ResolveAgentName(lucy.SuperPrompt)))
         .WithSessionManager(sessions)
+        .WithPersonaUsage(new PersonaUsage())
         .BuildAsync();
 }
 catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
@@ -216,6 +217,12 @@ while (running)
                 }
                 var matches = PersonaRegistry.Current.Matching(personaQuery);
                 var mentions = PersonaRegistry.Current.Mentioning(personaQuery);
+                var uses = lucy.PersonaUsage?.Counts();
+                if (lucy.PersonaUsage is { } tally)
+                {
+                    matches = tally.MostUsedFirst(matches, p => p.Key);
+                    mentions = tally.MostUsedFirst(mentions, m => m.Persona.Key);
+                }
                 var found = matches.Count + mentions.Count;
                 if (found == 0)
                     Console.WriteLine($"No Pando Intellectuals match '{personaQuery}'.");
@@ -225,7 +232,8 @@ while (running)
                     mentions = mentions.Take(most - matches.Count).ToArray();
                 }
                 foreach (var persona in matches)
-                    Console.WriteLine($"  {persona.Key,-12} {persona.Name} - {persona.Role}{(persona.Source == PersonaSource.BuiltIn ? "" : $" [{persona.Source.ToString().ToLowerInvariant()}]")}");
+                    Console.WriteLine($"  {persona.Key,-12} {persona.Name} - {persona.Role}{(persona.Source == PersonaSource.BuiltIn ? "" : $" [{persona.Source.ToString().ToLowerInvariant()}]")}" +
+                        (uses?.GetValueOrDefault(persona.Key) is > 0 and var used ? $" (used {used})" : ""));
                 if (mentions.Count > 0)
                     Console.WriteLine("Also mentioned in:");
                 foreach (var (persona, snippet) in mentions)

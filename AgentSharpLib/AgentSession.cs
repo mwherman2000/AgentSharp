@@ -62,6 +62,9 @@ public sealed class AgentSession
     public ConversationHistory History => Loop.History;
     public string SystemPrompt => Loop.SystemPrompt;
 
+    /// <summary>The tally of prompts answered by each persona, or null when none is kept.</summary>
+    public PersonaUsage? PersonaUsage { get; init; }
+
     /// <summary>Raised when a tool starts, whichever conversation is current: (toolName, inputSummary).</summary>
     public event Action<string, string>? OnToolStart;
 
@@ -124,6 +127,9 @@ public sealed class AgentSession
             if (kind == PromptKind.Ini)
                 Output.SystemPrompt(kind, History.QuestionCount + 1, message);
             Output.TurnStart(History.TurnCount + 1);
+            // Prompts the app itself sends (checkpoints, retries) are not uses of the persona.
+            if (kind is PromptKind.Std or PromptKind.Ini && !_useCustomSystemPrompt)
+                PersonaUsage?.Record(SystemPromptBuilder.ResolveKey(_superPrompt));
             reply = await (AgentFlags.SyncMode
                 ? Loop.RunTurnNonStreamingAsync(message, ct, kind)
                 : Loop.RunTurnStreamingAsync(message, ct, kind));

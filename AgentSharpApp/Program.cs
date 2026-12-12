@@ -77,6 +77,7 @@ internal class Program
                         .WithOutput(new SpectreAgentOutput())
                         .WithApprovalPrompt(new ConsoleApprovalPrompt())
                         .WithSessionManager(sessions)
+                        .WithPersonaUsage(new PersonaUsage())
                         .BuildAsync();
                 });
 

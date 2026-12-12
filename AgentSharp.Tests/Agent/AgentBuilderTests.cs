@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text;
+using AgentSharpLib.Memory;
 using AgentSharpLib;
 using AgentSharpLib.Agent;
 using AgentSharpLib.Agent.MultiAgent;
@@ -34,6 +35,30 @@ public class AgentBuilderTests
     /// <summary>A builder that touches neither the network, the filesystem scan, nor MEMORY.md.</summary>
     private static AgentBuilder Isolated(ILlmClient llm) =>
         new AgentBuilder().WithLlmClient(llm).WithoutProjectScan().WithoutMemory();
+
+    [Fact]
+    public async Task SendAsync_CountsThePromptForThePersonaInCharge()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "persona-usage-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var llm = new FakeStreamingLlmClient().Enqueue(Reply("one")).Enqueue(Reply("two")).Enqueue(Reply("three"));
+            var session = await Isolated(llm).WithSuperPrompt("andy").WithPersonaUsage(new PersonaUsage(dir)).BuildAsync();
+
+            await session.SendAsync("hi");
+            await session.SendAsync("checkpoint", kind: PromptKind.Chk);
+            session.Handoff("ray");
+            await session.SendAsync("hi again");
+
+            var counts = session.PersonaUsage!.Counts();
+            Assert.Equal(1, counts["andy"]);
+            Assert.Equal(1, counts["ray"]);
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+        }
+    }
 
     [Fact]
     public async Task SendAsync_RunsATurnAndRendersToOutput()
