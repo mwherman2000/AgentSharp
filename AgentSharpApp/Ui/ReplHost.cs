@@ -501,8 +501,8 @@ public class ReplHost
                 break;
 
             case CommandType.Personas:
-                // "[n] [filter]": Pando Intellectuals whose name, nickname or an alias contains the filter are listed
-                // first, then those whose text does; n keeps only the first n of them.
+                // "[n] [filter]": Pando Intellectuals whose name, nickname, alias or text contains the filter;
+                // n keeps only the first n of them.
                 if (!SessionManager.TryParseListArgument(command.Argument, out var personaLimit, out var personaQuery))
                 {
                     AnsiConsole.MarkupLine("[yellow]Usage: /personas [[n]] [[filter]] (n is the number of results to show)[/]");
@@ -510,33 +510,24 @@ public class ReplHost
                 }
                 var matches = PersonaRegistry.Current.Matching(personaQuery);
                 var mentions = PersonaRegistry.Current.Mentioning(personaQuery);
-                var uses = _session.PersonaUsage?.Counts();
+                // One list, whether the name or the text matched: most used first (name matches win ties), then cut to n.
+                // Every line has the same layout; only the text differs (the role, or where it was mentioned). "*" marks a match in the text only.
+                IReadOnlyList<(Persona Persona, string Text, string Mark)> results =
+                    [.. matches.Select(p => (p, p.Role, "")), .. mentions.Select(m => (m.Persona, m.Snippet, "*"))];
                 if (_session.PersonaUsage is { } tally)
-                {
-                    matches = tally.MostUsedFirst(matches, p => p.Key);
-                    mentions = tally.MostUsedFirst(mentions, m => m.Persona.Key);
-                }
-                var total = matches.Count + mentions.Count;
+                    results = tally.MostUsedFirst(results, r => r.Persona.Key);
+                var total = results.Count;
                 if (total == 0)
                     AnsiConsole.MarkupLine($"[yellow]No Pando Intellectuals match[/] '{Markup.Escape(personaQuery ?? "")}'.");
                 if (personaLimit is { } most)
-                {
-                    matches = matches.Take(most).ToArray();
-                    mentions = mentions.Take(most - matches.Count).ToArray();
-                }
-                // Every result is one line in the same layout; only the text differs (the role, or where it was mentioned).
-                void Show(Persona persona, string text) =>
-                    AnsiConsole.MarkupLine($"  [bold]{Markup.Escape(persona.Key),-12}[/] {Markup.Escape(persona.Name)} - {Markup.Escape(text)}" +
+                    results = results.Take(most).ToArray();
+                var uses = _session.PersonaUsage?.Counts();
+                foreach (var (persona, text, mark) in results)
+                    AnsiConsole.MarkupLine($"  [bold]{Markup.Escape(persona.Key + mark),-14}[/] {Markup.Escape(persona.Name)} - {Markup.Escape(text)}" +
                         (persona.Source == PersonaSource.BuiltIn ? "" : $" [dim][[{persona.Source.ToString().ToLowerInvariant()}]][/]") +
                         $" [dim](used {uses?.GetValueOrDefault(persona.Key) ?? 0})[/]");
-                foreach (var persona in matches)
-                    Show(persona, persona.Role);
-                if (mentions.Count > 0)
-                    AnsiConsole.MarkupLine("[dim]Also mentioned in:[/]");
-                foreach (var (persona, snippet) in mentions)
-                    Show(persona, snippet);
-                if (matches.Count + mentions.Count < total)
-                    AnsiConsole.MarkupLine($"[dim]Showing {matches.Count + mentions.Count} of {total}.[/]");
+                if (results.Count < total)
+                    AnsiConsole.MarkupLine($"[dim]Showing {results.Count} of {total}.[/]");
                 break;
 
             case CommandType.Return:
@@ -880,7 +871,7 @@ public class ReplHost
             .AddRow("/? <query>", "Ask the answer engine: sends the prompt \"ask_answer_engine <query>\"")
             .AddRow("/compact -N | +N | N", "Drop the oldest turns making up at least N% of the estimated tokens (-N), or keep only the most recent turns making up at least N% (+N or N). Saves the session first (with a .docx transcript) and again after, automatically, as <persona>-compact-before-<time> and -after-<time>")
             .AddRow("/clear, /cls [[persona]] [[prompt]]", $"Start a new conversation; optionally switch Pando Intellectual ({string.Join(", ", SystemPromptBuilder.AvailableSuperPrompts)}); /clear <saved-session-id> is /load <saved-session-id>")
-            .AddRow("/personas [[n]] [[filter]]", "List the Pando Intellectuals, including ones created with create_digital (the alchemist's tool), or those whose name, nickname or alias contains the filter, then those whose superprompt or role mentions it; n shows only the first n. Most used come first")
+            .AddRow("/personas [[n]] [[filter]]", "List the Pando Intellectuals, including ones created with create_digital (the alchemist's tool), or those whose name, nickname, alias, superprompt or role contains the filter; most used first, and n shows only the first n")
             .AddRow("/handoff <persona> [[prompt]]", "Hand the conversation, with its history, to another Pando Intellectual, then submit the optional prompt to it; shows the handoff stack")
             .AddRow("/return [[reason]]", "Hand the conversation back to the Pando Intellectual that handed it over (the same history continues); shows the handoff stack. The stack is saved with /save and restored by /load")
             .AddRow("/save [[id]] [[--tools]] [[--thinking|--no-thinking]] [[--chain]] [[--memory]]", "Send a \"Checkpoint (/save)\" prompt, wait for the reply, then save the conversation (and a .docx transcript; without an id it is named <persona>-saved-<time>; the flags shape the transcript only)")

@@ -120,7 +120,8 @@ public sealed class PersonaCatalog
     private static string Snippet(string line, string text)
     {
         const int Before = 40, Width = 90;
-        line = line.Trim();
+        // Without the markdown that opens a heading, list item or quote, or that marks bold.
+        line = line.Replace("**", "").Trim().TrimStart('#', '-', '*', '>', ' ');
         var at = Math.Max(0, line.IndexOf(text, StringComparison.OrdinalIgnoreCase));
         var start = line.Length <= Width ? 0 : Math.Max(0, at - Before);
         var length = Math.Min(line.Length - start, Math.Max(Width, text.Length));

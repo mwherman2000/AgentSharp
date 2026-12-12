@@ -209,7 +209,7 @@ while (running)
                 agentName = SystemPromptBuilder.ResolveAgentName(lucy.SuperPrompt);
                 break;
             case "/personas":
-                // "[n] [filter]": name, nickname and alias matches first, then mentions in the text; n keeps the first n.
+                // "[n] [filter]": matches by name, nickname, alias or text; n keeps the first n.
                 if (!SessionManager.TryParseListArgument(argument, out var personaLimit, out var personaQuery))
                 {
                     Console.WriteLine("Usage: /personas [n] [filter] (n is the number of results to show)");
@@ -217,33 +217,24 @@ while (running)
                 }
                 var matches = PersonaRegistry.Current.Matching(personaQuery);
                 var mentions = PersonaRegistry.Current.Mentioning(personaQuery);
-                var uses = lucy.PersonaUsage?.Counts();
+                // One list, whether the name or the text matched: most used first (name matches win ties), then cut to n.
+                // Every line has the same layout; only the text differs (the role, or where it was mentioned). "*" marks a match in the text only.
+                IReadOnlyList<(Persona Persona, string Text, string Mark)> results =
+                    [.. matches.Select(p => (p, p.Role, "")), .. mentions.Select(m => (m.Persona, m.Snippet, "*"))];
                 if (lucy.PersonaUsage is { } tally)
-                {
-                    matches = tally.MostUsedFirst(matches, p => p.Key);
-                    mentions = tally.MostUsedFirst(mentions, m => m.Persona.Key);
-                }
-                var found = matches.Count + mentions.Count;
+                    results = tally.MostUsedFirst(results, r => r.Persona.Key);
+                var found = results.Count;
                 if (found == 0)
                     Console.WriteLine($"No Pando Intellectuals match '{personaQuery}'.");
                 if (personaLimit is { } most)
-                {
-                    matches = matches.Take(most).ToArray();
-                    mentions = mentions.Take(most - matches.Count).ToArray();
-                }
-                // Every result is one line in the same layout; only the text differs (the role, or where it was mentioned).
-                void Show(Persona persona, string text) =>
-                    Console.WriteLine($"  {persona.Key,-12} {persona.Name} - {text}" +
+                    results = results.Take(most).ToArray();
+                var uses = lucy.PersonaUsage?.Counts();
+                foreach (var (persona, text, mark) in results)
+                    Console.WriteLine($"  {persona.Key + mark,-14} {persona.Name} - {text}" +
                         (persona.Source == PersonaSource.BuiltIn ? "" : $" [{persona.Source.ToString().ToLowerInvariant()}]") +
                         $" (used {uses?.GetValueOrDefault(persona.Key) ?? 0})");
-                foreach (var persona in matches)
-                    Show(persona, persona.Role);
-                if (mentions.Count > 0)
-                    Console.WriteLine("Also mentioned in:");
-                foreach (var (persona, snippet) in mentions)
-                    Show(persona, snippet);
-                if (matches.Count + mentions.Count < found)
-                    Console.WriteLine($"Showing {matches.Count + mentions.Count} of {found}.");
+                if (results.Count < found)
+                    Console.WriteLine($"Showing {results.Count} of {found}.");
                 break;
             case "/compact":
                 if (!HistoryCompactor.TryParse(argument, out var compactPercent, out var compactDropOldest))
@@ -601,7 +592,7 @@ static void PrintHelp(string agentName)
           /help, /h, /?                     Show this help
           /? <query>                        Ask the answer engine: sends the prompt "ask_answer_engine <query>"
           /clear, /cls [persona] [prompt]   Start a new conversation with {agentName}, or with another persona (for example alchemist)
-          /personas [n] [filter]            List the Pando Intellectuals, including ones created with create_digital; a filter matches names and aliases, then superprompt text; n shows the first n
+          /personas [n] [filter]            List the Pando Intellectuals, including ones created with create_digital; a filter matches names, aliases and superprompt text; most used first, n shows the first n
           /handoff <persona> [prompt]       Hand this conversation, with its history, to another persona, then submit the optional prompt to it
           /return [reason]                  Hand it back to the persona that handed it over (the stack is saved with /save)
           /compact -N | +N | N              Drop the oldest turns making up at least N% of the estimated tokens (-N), or keep the most recent turns making up at least N% (+N or N)
