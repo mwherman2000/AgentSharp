@@ -16,6 +16,9 @@ public class SessionManager
     /// <summary>Supplies the running environment to write into every save (set by the session that owns this manager).</summary>
     public Func<SessionEnvironment?>? EnvironmentProvider { get; set; }
 
+    /// <summary>Raised after a conversation has been written, by /save or an automatic save.</summary>
+    public event Action? Saved;
+
     public SessionManager(string? baseDir = null)
     {
         baseDir ??= Path.Combine(
@@ -55,6 +58,7 @@ public class SessionManager
             return null;
         }
 
+        Saved?.Invoke();
         return prepared.SafeId;
     }
 
@@ -78,6 +82,7 @@ public class SessionManager
             return null;
         }
 
+        Saved?.Invoke();
         return prepared.SafeId;
     }
 

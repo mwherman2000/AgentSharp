@@ -43,14 +43,17 @@ public class AgentBuilderTests
         try
         {
             var llm = new FakeStreamingLlmClient().Enqueue(Reply("one")).Enqueue(Reply("two")).Enqueue(Reply("three"));
-            var session = await Isolated(llm).WithSuperPrompt("andy").WithPersonaUsage(new PersonaUsage(dir)).BuildAsync();
+            var sessions = new SessionManager(dir);
+            var session = await Isolated(llm).WithSuperPrompt("andy").WithSessionManager(sessions)
+                .WithPersonaUsage(new PersonaUsage(dir)).BuildAsync();
 
             await session.SendAsync("hi");
             await session.SendAsync("checkpoint", kind: PromptKind.Chk);
             session.Handoff("ray");
             await session.SendAsync("hi again");
 
-            var counts = session.PersonaUsage!.Counts();
+            await sessions.SaveAsync(session.History, "tally");
+            var counts = new PersonaUsage(dir).Counts();   // what reached the file
             Assert.Equal(1, counts["andy"]);
             Assert.Equal(1, counts["ray"]);
         }

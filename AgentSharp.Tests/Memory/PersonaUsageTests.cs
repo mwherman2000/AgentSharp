@@ -18,6 +18,10 @@ public sealed class PersonaUsageTests : IDisposable
         usage.Record("ray");
         usage.Record("andy");
         usage.Record("Ray");
+        Assert.Equal(2, usage.Counts()["ray"]);
+        Assert.False(File.Exists(Path.Combine(_dir, "persona-usage.json")));   // nothing is written until a save
+        usage.Flush();
+        usage.Flush();   // counts are added once
 
         var reloaded = new PersonaUsage(_dir);
 
@@ -26,7 +30,7 @@ public sealed class PersonaUsageTests : IDisposable
     }
 
     [Fact]
-    public void ADamagedFile_CountsAsEmpty_AndIsNotOverwritten()
+    public void ADamagedFile_IsNotOverwritten()
     {
         Directory.CreateDirectory(_dir);
         var path = Path.Combine(_dir, "persona-usage.json");
@@ -34,8 +38,7 @@ public sealed class PersonaUsageTests : IDisposable
         var usage = new PersonaUsage(_dir);
 
         usage.Record("ray");
-
-        Assert.Empty(usage.Counts());
+        usage.Flush();
         Assert.Equal("not json", File.ReadAllText(path));
     }
 }
