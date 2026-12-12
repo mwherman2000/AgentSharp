@@ -37,14 +37,22 @@ public sealed class ToolInputStatusLine
     }
 
     /// <summary>Shows the line for a tool call being composed.</summary>
-    public void Start(string toolName) => Begin(elapsed => Format(toolName, _characters, elapsed) + HeartbeatSuffix());
+    public void Start(string toolName)
+    {
+        lock (_lock)
+        {
+            // The ping count restarts with the timer, so the line counts pings during this stretch only.
+            _pings = 0;
+            Begin(elapsed => Format(toolName, _characters, elapsed) + HeartbeatSuffix());
+        }
+    }
 
     /// <summary>Shows the line for a request the model has not started answering.</summary>
     public void StartWaiting()
     {
         lock (_lock)
         {
-            // A new request: a tool call later in the same response keeps these.
+            // A new request: the last-data timer and ping count start over.
             _sinceData.Reset();
             _pings = 0;
             Begin(elapsed => FormatWaiting(elapsed) + HeartbeatSuffix());
