@@ -156,8 +156,10 @@ public class AnswerEngineTool : ToolBase
                     Say($"Searching: {s.Query}");
                     break;
                 case SearchReturned r:
-                    _results += r.Count;
-                    Say($"  {r.Count} results");
+                    _results += r.Results.Count;
+                    Say($"  {r.Results.Count} results");
+                    foreach (var source in r.Results)
+                        Say($"    - {Describe(source)}");
                     break;
                 case SearchFailed f:
                     Say($"  search failed: {f.ErrorCode}");

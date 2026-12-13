@@ -384,7 +384,7 @@ public class AnthropicClient : ILlmClient
                         onProgress(new AnswerDelta(initial));
                     if ((string?)opened["type"] == "web_search_tool_result")
                         onProgress(opened["content"] is JsonArray results
-                            ? new SearchReturned(results.Count)
+                            ? new SearchReturned(results.Select(r => new WebSource((string?)r?["url"] ?? "", (string?)r?["title"] ?? "")).ToList())
                             : new SearchFailed((string?)opened["content"]?["error_code"] ?? "unknown"));
                     break;
 

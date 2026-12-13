@@ -33,8 +33,8 @@ public record WebSource(string Url, string Title);
 public abstract record SearchProgress;
 /// <summary>The provider started a search.</summary>
 public sealed record SearchStarted(string Query) : SearchProgress;
-/// <summary>A search came back with <paramref name="Count"/> results.</summary>
-public sealed record SearchReturned(int Count) : SearchProgress;
+/// <summary>A search came back with these results.</summary>
+public sealed record SearchReturned(IReadOnlyList<WebSource> Results) : SearchProgress;
 /// <summary>A search failed.</summary>
 public sealed record SearchFailed(string ErrorCode) : SearchProgress;
 /// <summary>The next piece of the answer's text.</summary>

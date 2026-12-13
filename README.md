@@ -61,7 +61,17 @@ AgentSharp resolves configuration in this order: CLI flags → environment varia
 
 Ollama needs no API key — just run `ollama serve` locally (default `http://localhost:11434/v1`).
 
-The `ask_answer_engine` tool, available to Andy, Connie, Fed and fr-chow, puts any question or prompt to the configured provider in a fresh context, with live web search on Anthropic, OpenAI, xAI, Gemini and (with `OLLAMA_API_KEY`) Ollama. Custom endpoints answer from model knowledge only, and the result says so. You approve every call. While it runs you see progress, and on Anthropic each search and the answer as it is written (behind a `|` bar).
+The `ask_answer_engine` tool, available to Andy, Connie, Fed and fr-chow, puts any question or prompt to the configured provider in a fresh context, with live web search on Anthropic, OpenAI, xAI, Gemini and (with `OLLAMA_API_KEY`) Ollama. Custom endpoints answer from model knowledge only, and the result says so. You approve every call. While it runs you see progress, and on Anthropic each search, its results and the answer as it is written (behind a `|` bar).
+
+How many searches `ask_answer_engine` runs, and so how many sets of results you get:
+
+| Provider | Searches | Results per search |
+|----------|----------|--------------------|
+| Anthropic | The model decides, up to 5 per request (`MaxWebSearches`). A paused request that is resumed sends the cap again, so the total can exceed 5 | Set by Anthropic, usually up to about 10 |
+| OpenAI, xAI, Gemini | The provider and model decide; no limit is set here | Set by the provider |
+| Ollama | One, using the query as written | At most 5 |
+
+To steer it, say so in the query ("search several different ways", "do one search only"). The model usually follows that, within the cap. More searches cost more and take longer.
 
 ### CLI flags
 

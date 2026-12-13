@@ -98,7 +98,7 @@ public class AnswerEngineToolTests
         Assert.Contains("often named.", result.Output);
         Assert.Contains("Widget guide <https://example.com/a>", result.Output);
         Assert.Equal(42, usage.TotalTokens);
-        Assert.Equal(["Searching: widget vendors", "  1 results", "| Acme is", "| often named."], output.Shown[1..^1]);
+        Assert.Equal(["Searching: widget vendors", "  1 results", "    - Widget guide <https://example.com/a>", "| Acme is", "| often named."], output.Shown[1..^1]);
     }
 
     [Fact]
