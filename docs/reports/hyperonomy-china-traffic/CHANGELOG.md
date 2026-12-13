@@ -1,5 +1,18 @@
 # Changelog: hyperonomy.com China Traffic & Chinese-LLM-Censorship Analysis
 
+## v0.1 — 2026-12-12 (master .docx, versioned directly; supersedes v1 as the current master)
+
+**Naming-convention note:** this version is numbered "v0.1" (space-separated, decimal) per the user's explicit naming of the live working file (`Hyperonomy_China_Traffic_Analysis_Report v0.1.docx`), which differs from the "v1" (underscore, integer) scheme used for the first versioned snapshot below. Despite the lower number, **v0.1 is chronologically newer than v1** and is the current master going forward. Future versions should continue the user's "v0.1"-style naming (e.g. v0.2, v0.3) unless redirected otherwise.
+
+This version was versioned directly from the live `.docx` working file, rather than regenerated from the markdown source via Pandoc, because it contains direct Word-applied formatting edits made after v1 that do not yet have a markdown-source equivalent:
+
+- A page-break before Appendix A — **this one has since been captured in the markdown source** (`hyperonomy_china_traffic_report.md`, via a raw-OpenXML `<w:br w:type="page"/>` directive) and will survive future Pandoc regenerations.
+- A document-wide font-size reduction (user selected all text and clicked "smaller font size" in Word) — **not yet confirmed captured anywhere.** An attempt to verify and preserve this change was made but inadvertently overwritten by a Pandoc regeneration run for an unrelated verification step before the actual resulting font size was recorded. The user was asked to redo the edit and report the resulting point size so it can be captured in the Pandoc generation command (e.g. via `-V fontsize=`) going forward; unresolved as of this entry.
+- Author byline changed twice by the user directly in Word (final form: "Prepared by Cody Pando (cody) in collaboration with China Pando (chinai)" / "Pando Intellectuals, Web 7.0 Foundation") — both changes were back-ported to the markdown source's YAML frontmatter and verified to regenerate identically.
+
+**Process lesson from this version, noted here so it isn't repeated:** whenever the user has made direct edits to the `.docx` that are not yet reflected in the markdown source, a `pandoc ... -o` regeneration run — even one intended only to verify an unrelated change — will silently discard those un-sourced edits. Going forward, the live `.docx` should be backed up (see `_docx_backups/` in the working directory) before any regeneration while un-sourced direct edits are known to be pending.
+
+
 This report was produced iteratively across a single working session (December 12, 2026) by three Pando Intellectuals — China Pando (chinai, analysis/sourcing), Cody Pando (code, implementation/tooling), and Pando Alchemist (persona configuration) — working from the pre-versioned markdown source at `AgentSharpApp/bin/Debug/net8.0/hyperonomy_china_traffic_report.md`. Versioning of the report itself began with v1, below; earlier draft states existed only as that single working file and were not separately preserved.
 
 ## v1 — 2026-12-12 (this version)
