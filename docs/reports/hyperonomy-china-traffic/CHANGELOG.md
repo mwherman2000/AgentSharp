@@ -1,5 +1,14 @@
 # Changelog: hyperonomy.com China Traffic & Chinese-LLM-Censorship Analysis
 
+## v0.3 — 2026-12-12 (page-number footer added, captured in the reference template)
+
+Adds a page-number footer ("Page N | M", using Word's standard `PAGE`/`NUMPAGES` field codes, right-aligned) that the user applied directly in Word to v0.2. Unlike the font-size and page-break fixes in earlier versions, this change could not be expressed via Pandoc markdown syntax or a raw-OpenXML inline block at all — a footer is a separate document part (`word/footer1.xml`) wired in through `[Content_Types].xml`, a relationship in `word/_rels/document.xml.rels`, and a `footerReference` inside the document's `sectPr`, none of which have a body-content equivalent.
+
+- Extracted the footer part and its wiring from the user's edited v0.2 `.docx`.
+- Transplanted it into `hyperonomy_reference_11pt.docx` (the Pandoc reference template introduced in v0.2): copied `footer1.xml` in, added the Content_Types override, added the relationship entry, and inserted a matching `footerReference` into the reference template's own `sectPr`. **This file was overwritten in place** (same filename, so the existing "always pass `--reference-doc=hyperonomy_reference_11pt.docx`" guidance from the v0.2 entry still holds without any command-line changes) — it is no longer font-only, it is now font-size-and-footer combined; treat any reference to "the 11pt reference template" in this changelog from v0.2 onward as including the footer too.
+- Verified with a throwaway test build before touching the live master: confirmed the footer part, its PAGE/NUMPAGES field codes, and the `sectPr` footerReference all appear correctly, and that the font size, page break, and embedded images were unaffected by the change.
+- Regenerated the live master from source with the updated reference template; re-verified all five properties together in the final file (footer present with both field codes, 11pt body text, Appendix-A page break, both map images, correct two-line author byline).
+
 ## v0.2 — 2026-12-12 (font-size fix, fully regenerated from markdown source)
 
 **Resolves the open font-size item from v0.1.** The document-wide 11pt body-text reduction (originally applied directly in Word, lost once in an earlier Pandoc regeneration, then confirmed present again in v0.1 on closer inspection — see v0.1 entry below) is now captured properly in the build pipeline rather than existing only as a one-off hand edit:
