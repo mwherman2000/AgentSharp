@@ -1,5 +1,18 @@
 # Changelog: hyperonomy.com China Traffic & Chinese-LLM-Censorship Analysis
 
+## v0.2 — 2026-12-12 (font-size fix, fully regenerated from markdown source)
+
+**Resolves the open font-size item from v0.1.** The document-wide 11pt body-text reduction (originally applied directly in Word, lost once in an earlier Pandoc regeneration, then confirmed present again in v0.1 on closer inspection — see v0.1 entry below) is now captured properly in the build pipeline rather than existing only as a one-off hand edit:
+
+- Confirmed, by inspecting `word/document.xml` directly, that v0.1's body text carried **1,117 instances of a `w:sz="22"` (11pt) run-level override** — i.e., the font-size reduction genuinely was present in v0.1; an earlier check had missed it by only inspecting the style-level `docDefaults` (which still showed the un-overridden 12pt default) rather than the actual per-run formatting Word wrote when applying "select all → shrink font."
+- Built a custom Pandoc reference template (`hyperonomy_reference_11pt.docx`, included in this directory) by taking Pandoc's own default reference document and changing its `docDefaults` body size from `sz="24"` (12pt) to `sz="22"` (11pt) — verified with a clean regex-scoped edit confined to the `docDefaults` block only, not a blanket find/replace.
+- Test-built the report with `--reference-doc=hyperonomy_reference_11pt.docx` into a throwaway file first and verified the resulting `docDefaults` and body-text size before touching the live master, per the process lesson logged in the v0.1 entry.
+- Regenerated the live master `.docx` from the markdown source using this reference template; verified afterward that all of the following survived the full regeneration: both embedded map images, the Appendix-A page break, the two-line author byline, and the new 11pt body size.
+
+**Naming:** continues the user's `v0.1`-style (space/decimal) versioning, confirmed as the convention to use going forward per explicit instruction.
+
+**Going forward:** any future Pandoc regeneration of this report should include `--reference-doc=hyperonomy_reference_11pt.docx` (relative to the working directory) so the 11pt body size persists; omitting it will silently revert body text to Pandoc's 12pt default, the same class of problem noted in the v0.1 entry.
+
 ## v0.1 — 2026-12-12 (master .docx, versioned directly; supersedes v1 as the current master)
 
 **Naming-convention note:** this version is numbered "v0.1" (space-separated, decimal) per the user's explicit naming of the live working file (`Hyperonomy_China_Traffic_Analysis_Report v0.1.docx`), which differs from the "v1" (underscore, integer) scheme used for the first versioned snapshot below. Despite the lower number, **v0.1 is chronologically newer than v1** and is the current master going forward. Future versions should continue the user's "v0.1"-style naming (e.g. v0.2, v0.3) unless redirected otherwise.
