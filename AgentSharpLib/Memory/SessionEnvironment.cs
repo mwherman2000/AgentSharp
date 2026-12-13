@@ -89,7 +89,8 @@ public sealed record SessionEnvironment
         Set("history trace", HistoryTrace, ref AgentFlags.HistoryTrace);
         Set("tools trace", ToolsTrace, ref AgentFlags.ToolsTrace);
         Set("request trace", RequestTrace, ref AgentFlags.RequestTrace);
-        Set("debug autosave", DebugAutosave, ref AgentFlags.DebugAutosave);
+        // Never turned on by a load: saves made while it was on by default all recorded "on".
+        if (!DebugAutosave) Set("debug autosave", false, ref AgentFlags.DebugAutosave);
         if (DebugAutosaveMinutes > 0 && DebugAutosaveMinutes != AgentFlags.DebugAutosaveMinutes)
         {
             AgentFlags.DebugAutosaveMinutes = DebugAutosaveMinutes;

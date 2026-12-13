@@ -29,6 +29,17 @@ public record LlmResponse
 /// <summary>A web page a search returned or an answer cited.</summary>
 public record WebSource(string Url, string Title);
 
+/// <summary>One step of a web search answer while it is still being produced.</summary>
+public abstract record SearchProgress;
+/// <summary>The provider started a search.</summary>
+public sealed record SearchStarted(string Query) : SearchProgress;
+/// <summary>A search came back with <paramref name="Count"/> results.</summary>
+public sealed record SearchReturned(int Count) : SearchProgress;
+/// <summary>A search failed.</summary>
+public sealed record SearchFailed(string ErrorCode) : SearchProgress;
+/// <summary>The next piece of the answer's text.</summary>
+public sealed record AnswerDelta(string Text) : SearchProgress;
+
 /// <summary>An answer given with the provider's server-side web search (see ILlmClient.AskWithWebSearchAsync).</summary>
 public record WebSearchAnswer
 {

@@ -62,7 +62,7 @@ public static class CommandLineParser
         ("/return [reason]", "Hand it back to the Pando Intellectual that handed it over"),
         ("/compact -N | +N | N", "Drop the oldest turns (-N drops N%, +N keeps N%)"),
         ("/save [id]", "Save the session"),
-        ("/load <id|n>", "Load a saved session, by id or as the n-th most recent (1 = newest)"),
+        ("/load <id|n>", "Load a saved session, by id or by its number in the last /sessions list"),
         ("/sessions [n] [query]", "List saved sessions, or those whose id contains the query; n for the most recent"),
         ("/status", "Agent status"),
         ("/model", "Show the current provider and model"),
@@ -73,7 +73,7 @@ public static class CommandLineParser
         ("/tools", "Toggle tools trace"),
         ("/sync", "Toggle SendAsync (non-streaming) vs StreamAsync (default)"),
         ("/heartbeat", "Toggle last-data and ping details on the waiting line"),
-        ("/debug --autosave [n]", "Toggle the debugger-attached autosave; n <= 0 stops it, n > 0 sets the interval in minutes, decimals allowed (default 1)"),
+        ("/debug --autosave [n]", "Toggle the debugger-attached autosave (off by default); n <= 0 stops it, n > 0 sets the interval in minutes, decimals allowed (default 1)"),
         ("/jaeger [endpoint]", "Switch OTel export to Jaeger"),
     ];
 

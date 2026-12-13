@@ -2,7 +2,9 @@ using System.Net;
 using System.Text.Json;
 using AgentSharp.Tests.Llm;
 using AgentSharpLib.Agent;
+using AgentSharpLib.Agent.MultiAgent;
 using AgentSharpLib.Llm;
+using AgentSharpLib.Output;
 using AgentSharpLib.Safety;
 using AgentSharpLib.Tools.Implementations;
 
@@ -44,6 +46,69 @@ public class AnswerEngineToolTests
         Assert.Contains("best widget vendors", result.Output);
         Assert.Contains("Widget guide <https://example.com/a>", result.Output);
         Assert.Equal(42, usage.TotalTokens);
+    }
+
+    private sealed class Lines : IAgentOutput
+    {
+        public List<string> Shown { get; } = [];
+        public void Info(string message) => Shown.Add(message);
+        public void Text(string text) { }
+        public void LineBreak() { }
+        public void Trace(string text) { }
+        public void Warning(string message) { }
+        public void Error(string message) { }
+        public void TransientError(Exception exception) { }
+        public void ToolAutoApproved(string toolName) { }
+        public void ToolSkipped(string toolTypeName, string reason) { }
+        public void SubAgentStarted(string name, string task, bool inBatch) { }
+        public void SubAgentFinished(string name, SubAgentStatus status, bool inBatch) { }
+        public void SubAgentBatchStarted(int count, int maxConcurrent) { }
+        public void SubAgentBatchFinished(int count) { }
+    }
+
+    [Fact]
+    public async Task StreamedSearch_ShowsProgress_AndReportsTheSameAnswer()
+    {
+        string[] events =
+        [
+            """{"type":"message_start","message":{"usage":{"input_tokens":30,"output_tokens":1}}}""",
+            """{"type":"content_block_start","index":0,"content_block":{"type":"server_tool_use","id":"s1","name":"web_search","input":{}}}""",
+            """{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"query\":\"widget "}}""",
+            """{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"vendors\"}"}}""",
+            """{"type":"content_block_stop","index":0}""",
+            """{"type":"content_block_start","index":1,"content_block":{"type":"web_search_tool_result","tool_use_id":"s1","content":[{"type":"web_search_result","url":"https://example.com/a","title":"Widget guide"}]}}""",
+            """{"type":"content_block_stop","index":1}""",
+            """{"type":"content_block_start","index":2,"content_block":{"type":"text","text":""}}""",
+            """{"type":"content_block_delta","index":2,"delta":{"type":"citations_delta","citation":{"url":"https://example.com/a","title":"Widget guide"}}}""",
+            """{"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"Acme is\noften "}}""",
+            """{"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"named."}}""",
+            """{"type":"content_block_stop","index":2}""",
+            """{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":12}}""",
+            """{"type":"message_stop"}""",
+        ];
+        var handler = new StubHttpMessageHandler(string.Concat(events.Select(e => $"data: {e}\n\n")));
+        var usage = new SessionUsage();
+        var output = new Lines();
+        var client = new AnthropicClient(new HttpClient(handler), "fake-api-key", "claude-sonnet-5");
+
+        var result = await new AnswerEngineTool(client, usage, output).ExecuteAsync(Query("Who sells widgets?"));
+
+        Assert.False(result.IsError);
+        Assert.Contains("Mode: live web search", result.Output);
+        Assert.Contains("often named.", result.Output);
+        Assert.Contains("Widget guide <https://example.com/a>", result.Output);
+        Assert.Equal(42, usage.TotalTokens);
+        Assert.Equal(["Searching: widget vendors", "  1 results", "| Acme is", "| often named."], output.Shown[1..^1]);
+    }
+
+    [Fact]
+    public async Task CutOffStream_IsAnError()
+    {
+        var client = new AnthropicClient(new HttpClient(new StubHttpMessageHandler(
+            "data: {\"type\":\"message_start\",\"message\":{}}\n\n")), "fake-api-key", "claude-sonnet-5");
+
+        await Assert.ThrowsAsync<HttpRequestException>(() =>
+            new AnswerEngineTool(client, output: new Lines()).ExecuteAsync(Query("Who sells widgets?")));
     }
 
     [Fact]

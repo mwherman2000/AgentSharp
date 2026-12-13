@@ -61,7 +61,7 @@ AgentSharp resolves configuration in this order: CLI flags → environment varia
 
 Ollama needs no API key — just run `ollama serve` locally (default `http://localhost:11434/v1`).
 
-The `ask_answer_engine` tool, available to Andy, Connie, Fed and fr-chow, puts any question or prompt to the configured provider in a fresh context, with live web search on Anthropic, OpenAI, xAI, Gemini and (with `OLLAMA_API_KEY`) Ollama. Custom endpoints answer from model knowledge only, and the result says so. You approve every call.
+The `ask_answer_engine` tool, available to Andy, Connie, Fed and fr-chow, puts any question or prompt to the configured provider in a fresh context, with live web search on Anthropic, OpenAI, xAI, Gemini and (with `OLLAMA_API_KEY`) Ollama. Custom endpoints answer from model knowledge only, and the result says so. You approve every call. While it runs you see progress, and on Anthropic each search and the answer as it is written (behind a `|` bar).
 
 ### CLI flags
 
@@ -108,7 +108,7 @@ dotnet run --project AgentSharpApp
 | `/return [reason]` | Hand it back to the persona that handed it over |
 | `/compact -N \| +N \| N` | Drop the oldest turns (`-N` drops N%, `+N` keeps N%); saves before and after |
 | `/save [id]` | Save session (with a `.docx` transcript) |
-| `/load <id>` | Load session |
+| `/load <id|n>` | Load a session, by id or by its number in the last `/sessions` list |
 | `/sessions [n] [query]` | List saved sessions, or those whose id contains the query (case ignored); with n, only the n most recent of them (`/sessions 10 steve`) |
 | `/status` | Agent status, including the available superprompts |
 | `/model` | Show the current provider and model |
@@ -118,7 +118,7 @@ dotnet run --project AgentSharpApp
 | `/history` | Toggle history trace |
 | `/tools` | Toggle tools trace |
 | `/sync` | Toggle non-streaming vs streaming responses |
-| `/debug --autosave [n]` | The debugger-attached autosave: while a debugger is attached, a `<persona>-debugging-<time>` session file is rewritten if the history changed (on by default, every minute). With no `n` it toggles; `n <= 0` stops it; `n > 0` turns it on with an `n`-minute interval (decimals allowed, `0.5` is 30 seconds; checked once a second) |
+| `/debug --autosave [n]` | The debugger-attached autosave: while a debugger is attached, a `<persona>-debugging-<time>` session file is rewritten if the history changed (off by default; every minute once on; `/load` never turns it on). With no `n` it toggles; `n <= 0` stops it; `n > 0` turns it on with an `n`-minute interval (decimals allowed, `0.5` is 30 seconds; checked once a second) |
 | `/heartbeat` | Toggle last-data and ping details on the "Waiting for model" line (streaming only; on by default) |
 | `/jaeger [endpoint]` | Switch OTel export to Jaeger (OTLP, default `http://localhost:4317`) |
 

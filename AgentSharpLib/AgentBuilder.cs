@@ -193,7 +193,7 @@ public sealed class AgentBuilder
             tools.Register(new SubAgentTool(orchestrator));
         }
         if (_builtInTools)
-            tools.Register(new AnswerEngineTool(llm, usage));
+            tools.Register(new AnswerEngineTool(llm, usage, output));
         if (memory is not null)
             tools.Register(new MemoryTool(memory, () => toolScope.Persona));
         // Not offered with a custom system prompt: a handoff would replace it with a persona.

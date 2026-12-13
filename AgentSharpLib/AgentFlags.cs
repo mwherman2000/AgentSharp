@@ -20,8 +20,8 @@ public static class AgentFlags
     public static bool Heartbeat = true;
 
     /// <summary>When true and a debugger is attached, the REPL rewrites a "debugging" session file every minute
-    /// (Stop Debugging kills the process without a signal). On by default; toggled via /debug --autosave.</summary>
-    public static bool DebugAutosave = true;
+    /// (Stop Debugging kills the process without a signal). Off by default; toggled via /debug --autosave.</summary>
+    public static bool DebugAutosave = false;
 
     /// <summary>Minutes between debug autosaves (see <see cref="DebugAutosave"/>). Set via /debug --autosave &lt;n&gt;.</summary>
     public static double DebugAutosaveMinutes = 1;

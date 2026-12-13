@@ -27,7 +27,8 @@ public partial class OpenAiCompatibleClient
         : "this provider's client has no web search";
 
     public async Task<WebSearchAnswer?> AskWithWebSearchAsync(
-        string systemPrompt, string question, int maxTokens, CancellationToken ct = default)
+        string systemPrompt, string question, int maxTokens, CancellationToken ct = default,
+        Action<SearchProgress>? onProgress = null) // not streamed here
     {
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeoutCts.CancelAfter(NonStreamingTimeout);

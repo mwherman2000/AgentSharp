@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace AgentSharpLib.Llm;
 
@@ -239,7 +240,8 @@ public class AnthropicClient : ILlmClient
             .Any(model.Contains) ? "web_search_20260209" : "web_search_20250305";
 
     public async Task<WebSearchAnswer?> AskWithWebSearchAsync(
-        string systemPrompt, string question, int maxTokens, CancellationToken ct = default)
+        string systemPrompt, string question, int maxTokens, CancellationToken ct = default,
+        Action<SearchProgress>? onProgress = null)
     {
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeoutCts.CancelAfter(NonStreamingTimeout);
@@ -256,7 +258,8 @@ public class AnthropicClient : ILlmClient
 
         for (var attempt = 0; attempt <= MaxPauseResumes; attempt++)
         {
-            var body = BuildWebSearchBody(systemPrompt, question, maxTokens, pausedContent, container);
+            var stream = onProgress is not null; // only worth streaming when someone is watching
+            var body = BuildWebSearchBody(systemPrompt, question, maxTokens, pausedContent, container, stream);
             using var httpRequest = new HttpRequestMessage(HttpMethod.Post, ApiUrl)
             {
                 Content = new StringContent(body, Encoding.UTF8, "application/json")
@@ -264,11 +267,14 @@ public class AnthropicClient : ILlmClient
             foreach (var header in _http.DefaultRequestHeaders)
                 httpRequest.Headers.TryAddWithoutValidation(header.Key, header.Value);
             httpRequest.Headers.Accept.Clear();
-            httpRequest.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+            httpRequest.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(stream ? "text/event-stream" : "application/json"));
 
-            using var response = await _http.SendAsync(httpRequest, timeoutCts.Token);
+            using var response = await _http.SendAsync(httpRequest,
+                stream ? HttpCompletionOption.ResponseHeadersRead : HttpCompletionOption.ResponseContentRead, timeoutCts.Token);
             await EnsureSuccessAsync(response, timeoutCts.Token);
-            using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync(timeoutCts.Token));
+            using var doc = JsonDocument.Parse(stream
+                ? await ReadStreamedMessageAsync(response, onProgress!, timeoutCts.Token)
+                : await response.Content.ReadAsStringAsync(timeoutCts.Token));
             var root = doc.RootElement;
 
             foreach (var block in root.GetProperty("content").EnumerateArray())
@@ -330,6 +336,109 @@ public class AnthropicClient : ILlmClient
         };
     }
 
+    /// <summary>
+    /// Reads a streamed reply, reporting progress as it arrives, and returns it as the JSON a non-streamed
+    /// request would have given, so both are read the same way. Stalls are cut off after StreamingTimeout.
+    /// </summary>
+    private async Task<string> ReadStreamedMessageAsync(
+        HttpResponseMessage response, Action<SearchProgress> onProgress, CancellationToken ct)
+    {
+        using var idleCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        idleCts.CancelAfter(_streamingTimeout);
+        using var stream = await response.Content.ReadAsStreamAsync(idleCts.Token);
+        using var reader = new StreamReader(stream);
+
+        var message = new JsonObject();
+        var content = new JsonArray();
+        var usage = new JsonObject();
+        var partialInput = new StringBuilder();
+        var complete = false;
+
+        void Merge(JsonNode? from, JsonObject into)
+        {
+            if (from is JsonObject source)
+                foreach (var (key, value) in source)
+                    if (value is not null) into[key] = value.DeepClone();
+        }
+
+        void Append(JsonObject block, string property, JsonNode? more) =>
+            block[property] = (string?)block[property] + (string?)more;
+
+        while (!complete && await reader.ReadLineAsync(idleCts.Token) is { } line)
+        {
+            idleCts.CancelAfter(_streamingTimeout);
+            if (!line.StartsWith("data: ") || JsonNode.Parse(line[6..]) is not JsonObject data) continue;
+
+            switch ((string?)data["type"])
+            {
+                case "message_start":
+                    Merge(data["message"]?["usage"], usage);
+                    Merge(data["message"]?["container"] is { } started ? new JsonObject { ["container"] = started.DeepClone() } : null, message);
+                    break;
+
+                case "content_block_start":
+                    var opened = data["content_block"]!.DeepClone().AsObject();
+                    content.Add(opened);
+                    partialInput.Clear();
+                    if ((string?)opened["type"] == "text" && (string?)opened["text"] is { Length: > 0 } initial)
+                        onProgress(new AnswerDelta(initial));
+                    if ((string?)opened["type"] == "web_search_tool_result")
+                        onProgress(opened["content"] is JsonArray results
+                            ? new SearchReturned(results.Count)
+                            : new SearchFailed((string?)opened["content"]?["error_code"] ?? "unknown"));
+                    break;
+
+                case "content_block_delta":
+                    var block = content[^1]!.AsObject();
+                    var delta = data["delta"]!;
+                    switch ((string?)delta["type"])
+                    {
+                        case "text_delta":
+                            Append(block, "text", delta["text"]);
+                            onProgress(new AnswerDelta((string)delta["text"]!));
+                            break;
+                        case "input_json_delta": partialInput.Append((string?)delta["partial_json"]); break;
+                        case "thinking_delta": Append(block, "thinking", delta["thinking"]); break;
+                        case "signature_delta": Append(block, "signature", delta["signature"]); break;
+                        case "citations_delta":
+                            if (block["citations"] is not JsonArray citations) block["citations"] = citations = new JsonArray();
+                            citations.Add(delta["citation"]!.DeepClone());
+                            break;
+                    }
+                    break;
+
+                case "content_block_stop":
+                    var closed = content[^1]!.AsObject();
+                    if (partialInput.Length > 0) closed["input"] = JsonNode.Parse(partialInput.ToString());
+                    partialInput.Clear();
+                    if ((string?)closed["type"] == "server_tool_use" && (string?)closed["name"] == "web_search"
+                        && (string?)closed["input"]?["query"] is { } searching)
+                        onProgress(new SearchStarted(searching));
+                    break;
+
+                case "message_delta":
+                    Merge(data["delta"], message);
+                    Merge(data["usage"], usage);
+                    break;
+
+                case "message_stop":
+                    complete = true;
+                    break;
+
+                case "error":
+                    throw new HttpRequestException($"Anthropic API stream error: {data["error"]?.ToJsonString()}");
+            }
+        }
+
+        // A cut-off stream must not pass for a finished answer.
+        if (!complete)
+            throw new HttpRequestException("Anthropic API stream ended before the answer was complete.");
+
+        message["content"] = content;
+        message["usage"] = usage;
+        return message.ToJsonString();
+    }
+
     private static void AddSource(Dictionary<string, WebSource> sources, JsonElement element)
     {
         if (element.TryGetProperty("url", out var url) && url.GetString() is { Length: > 0 } address)
@@ -338,7 +447,7 @@ public class AnthropicClient : ILlmClient
     }
 
     private string BuildWebSearchBody(
-        string systemPrompt, string question, int maxTokens, IReadOnlyList<JsonElement> pausedContent, string? container)
+        string systemPrompt, string question, int maxTokens, IReadOnlyList<JsonElement> pausedContent, string? container, bool stream)
     {
         using var ms = new MemoryStream();
         using (var writer = new Utf8JsonWriter(ms))
@@ -347,6 +456,8 @@ public class AnthropicClient : ILlmClient
             writer.WriteString("model", _model);
             writer.WriteNumber("max_tokens", maxTokens);
             writer.WriteString("system", systemPrompt);
+            if (stream)
+                writer.WriteBoolean("stream", true);
             if (container is not null)
                 writer.WriteString("container", container);
 

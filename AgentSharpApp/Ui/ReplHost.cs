@@ -569,7 +569,7 @@ public class ReplHost
             case CommandType.Load:
                 if (command.Argument is null)
                 {
-                    AnsiConsole.MarkupLine("[yellow]Usage: /load <session-id> | /load <n> (n-th most recent, 1 or more)[/]");
+                    AnsiConsole.MarkupLine("[yellow]Usage: /load <session-id> | /load <n> (number in the last /sessions list)[/]");
                     break;
                 }
                 var loadId = command.Argument.Trim();
@@ -579,10 +579,12 @@ public class ReplHost
                 {
                     if (nth < 1)
                     {
-                        AnsiConsole.MarkupLine("[red]/load <n>: n must be 1 or more (1 is the most recent session).[/]");
+                        AnsiConsole.MarkupLine("[red]/load <n>: n must be 1 or more (the number in the last /sessions list).[/]");
                         break;
                     }
-                    var recent = _sessions.ListSessions();
+                    // The numbers are those of the list last shown: a save since then (the debug autosave runs on a timer)
+                    // moves every session down one.
+                    var recent = _listedSessions ?? _sessions.ListSessions();
                     if (nth > recent.Count)
                     {
                         AnsiConsole.MarkupLine($"[red]/load {nth}:[/] only {recent.Count} saved session(s).");
@@ -823,6 +825,9 @@ public class ReplHost
         AnsiConsole.Write(new Rule().RuleStyle("dim"));
     }
 
+    /// <summary>The whole session list as of the last one shown, which /load &lt;n&gt; picks from.</summary>
+    private IReadOnlyList<SessionInfo>? _listedSessions;
+
     /// <summary>
     /// Lists saved sessions, same as the /sessions command. Also run once at
     /// startup, right after the welcome banner, so returning users see what's
@@ -832,7 +837,7 @@ public class ReplHost
     /// </summary>
     private void PrintSessions(int? limit = null, string? query = null)
     {
-        var all = _sessions.ListSessions();
+        var all = _listedSessions = _sessions.ListSessions();
         var matching = SessionManager.SelectSessions(all, query);
         var sessions = matching.Take(limit ?? matching.Count).ToList();
         if (sessions.Count == 0)
@@ -844,7 +849,7 @@ public class ReplHost
             .AddColumn("ID")
             .AddColumn("Created")
             .AddColumn("Questions");
-        // Numbered newest first, so the number is what /load <n> takes.
+        // Numbered newest first; the number is what /load <n> takes.
         foreach (var (number, s) in sessions)
             table.AddRow($"{number}. {Markup.Escape(s.Id)}",LocalTime.Format(s.CreatedAt, LocalTime.Minutes), s.QuestionCount.ToString());
         AnsiConsole.Write(table);
@@ -875,7 +880,7 @@ public class ReplHost
             .AddRow("/handoff <persona> [[prompt]]", "Hand the conversation, with its history, to another Pando Intellectual, then submit the optional prompt to it; shows the handoff stack")
             .AddRow("/return [[reason]]", "Hand the conversation back to the Pando Intellectual that handed it over (the same history continues); shows the handoff stack. The stack is saved with /save and restored by /load")
             .AddRow("/save [[id]] [[--tools]] [[--thinking|--no-thinking]] [[--chain]] [[--memory]]", "Send a \"Checkpoint (/save)\" prompt, wait for the reply, then save the conversation (and a .docx transcript; without an id it is named <persona>-saved-<time>; the flags shape the transcript only)")
-            .AddRow("/load, /resume <id|n>", "Continue a saved conversation, by id or as the n-th most recent (1 = newest) (sends a \"Resumed (/load)\" prompt and shows the reply)")
+            .AddRow("/load, /resume <id|n>", "Continue a saved conversation, by id or by its number in the last /sessions list (sends a \"Resumed (/load)\" prompt and shows the reply)")
             .AddRow("/sessions, /ls [[n]] [[query]]", "List saved conversations, or those whose id contains the query; n shows only the n most recent")
             .AddRow("/status", "Model, superprompts, handoff stack, tools, token usage, directory")
             .AddRow("/model", "Show the current provider and model")
@@ -889,7 +894,7 @@ public class ReplHost
             .AddColumn(new TableColumn("Command").Width(CommandColumnWidth))
             .AddColumn("Description")
             .AddRow("/sync", "Toggle streaming vs. non-streaming replies")
-            .AddRow("/debug --autosave [[n]]", "Toggle the debugger-attached autosave; n <= 0 stops it, n > 0 sets the interval in minutes, decimals allowed (default 1)")
+            .AddRow("/debug --autosave [[n]]", "Toggle the debugger-attached autosave (off by default); n <= 0 stops it, n > 0 sets the interval in minutes, decimals allowed (default 1)")
             .AddRow("/heartbeat", "Toggle last-data and ping details on the waiting line")
             .AddRow("/request", "Toggle dumping each request sent to the model")
             .AddRow("/history", "Toggle dumping the conversation history with each request")

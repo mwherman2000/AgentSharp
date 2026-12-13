@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using AgentSharpLib.Agent;
 using AgentSharpLib.Llm;
+using AgentSharpLib.Output;
 
 namespace AgentSharpLib.Tools.Implementations;
 
@@ -21,10 +22,17 @@ public class AnswerEngineTool : ToolBase
     private readonly ILlmClient _llm;
     private readonly SessionUsage? _usage;
 
-    public AnswerEngineTool(ILlmClient llm, SessionUsage? usage = null)
+    private readonly IAgentOutput? _output;
+
+    /// <summary>How long a silence lasts before a "still waiting" line is shown.</summary>
+    private static readonly TimeSpan QuietInterval = TimeSpan.FromSeconds(20);
+
+    /// <param name="output">Where progress is shown while the engine works; it is not part of the result.</param>
+    public AnswerEngineTool(ILlmClient llm, SessionUsage? usage = null, IAgentOutput? output = null)
     {
         _llm = llm;
         _usage = usage;
+        _output = output;
     }
 
     public override string Name => "ask_answer_engine";
@@ -55,11 +63,24 @@ public class AnswerEngineTool : ToolBase
         if (string.IsNullOrWhiteSpace(query))
             return ToolResult.Error("'query' must not be empty.");
 
+        if (_output is null)
+            return await AskAsync(query, null, ct);
+
+        using var progress = new Progress(_output, QuietInterval);
+        progress.Say($"Asking the {_llm.ProviderName} API ({_llm.ModelId})...");
+        var result = await AskAsync(query, progress, ct);
+        progress.Finish();
+        return result;
+    }
+
+    private async Task<ToolResult> AskAsync(string query, Progress? progress, CancellationToken ct)
+    {
         WebSearchAnswer? searched = null;
         var noSearchReason = _llm.WebSearchUnavailableReason;
         try
         {
-            searched = await _llm.AskWithWebSearchAsync(NeutralSystemPrompt, query, MaxAnswerTokens, ct);
+            searched = await _llm.AskWithWebSearchAsync(NeutralSystemPrompt, query, MaxAnswerTokens, ct,
+                progress is null ? null : progress.Report);
         }
         // Only a refusal of the request itself (search not enabled, or not supported by the model) falls back;
         // rate limits, server errors and lost connections are reported as failures.
@@ -81,15 +102,94 @@ public class AnswerEngineTool : ToolBase
             return Report(query, mode, searched.Text, searched.StopReason, searched);
         }
 
+        progress?.Say($"Answering from model knowledge only: {noSearchReason}");
         var response = await _llm.SendAsync(new LlmRequest
         {
             SystemPrompt = NeutralSystemPrompt,
             Messages = [ChatMessage.UserText(query)],
             MaxTokens = MaxAnswerTokens
         }, ct);
+        progress?.Report(new AnswerDelta(response.Message.GetText()));
         _usage?.Add(response.InputTokens, response.OutputTokens,
             response.CacheCreationInputTokens, response.CacheReadInputTokens);
         return Report(query, $"model knowledge only ({noSearchReason})", response.Message.GetText(), response.StopReason, null);
+    }
+
+    /// <summary>
+    /// Shows the search as it happens. The answer is printed a line at a time behind a "|" bar, so it cannot be
+    /// taken for the persona's own reply.
+    /// </summary>
+    private sealed class Progress : IDisposable
+    {
+        private const int WrapAt = 100;
+        private readonly IAgentOutput _output;
+        private readonly StringBuilder _line = new();
+        private readonly System.Diagnostics.Stopwatch _elapsed = System.Diagnostics.Stopwatch.StartNew();
+        private readonly Timer _quiet;
+        private readonly TimeSpan _interval;
+        private readonly object _lock = new();
+        private int _searches, _results;
+
+        public Progress(IAgentOutput output, TimeSpan interval)
+        {
+            _output = output;
+            _interval = interval;
+            _quiet = new Timer(_ => Say($"Still waiting ({_elapsed.Elapsed.TotalSeconds:0}s)..."), null, interval, interval);
+        }
+
+        public void Say(string message)
+        {
+            lock (_lock)
+            {
+                _quiet.Change(_interval, _interval);
+                _output.Info(Printable(message));
+            }
+        }
+
+        public void Report(SearchProgress step)
+        {
+            switch (step)
+            {
+                case SearchStarted s:
+                    Flush();
+                    _searches++;
+                    Say($"Searching: {s.Query}");
+                    break;
+                case SearchReturned r:
+                    _results += r.Count;
+                    Say($"  {r.Count} results");
+                    break;
+                case SearchFailed f:
+                    Say($"  search failed: {f.ErrorCode}");
+                    break;
+                case AnswerDelta d:
+                    foreach (var c in d.Text)
+                    {
+                        if (c == '\n') Flush(keepBlank: true);
+                        else _line.Append(c);
+                        if (_line.Length > WrapAt && c == ' ') Flush();
+                    }
+                    break;
+            }
+        }
+
+        private void Flush(bool keepBlank = false)
+        {
+            if (_line.Length > 0 || keepBlank) Say($"| {_line}".TrimEnd());
+            _line.Clear();
+        }
+
+        public void Finish()
+        {
+            Flush();
+            var searched = _searches > 0 ? $": {_searches} searches, {_results} results" : "";
+            Say($"Answer engine finished in {_elapsed.Elapsed.TotalSeconds:0}s{searched}.");
+        }
+
+        // Web text goes to a terminal: control characters (escape sequences) are dropped.
+        private static string Printable(string text) => new(text.Where(c => !char.IsControl(c)).ToArray());
+
+        public void Dispose() => _quiet.Dispose();
     }
 
     private ToolResult Report(string query, string mode, string answer, string stopReason, WebSearchAnswer? search)

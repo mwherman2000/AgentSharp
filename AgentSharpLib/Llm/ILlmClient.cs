@@ -50,8 +50,10 @@ public interface ILlmClient
     /// <summary>
     /// Ask one question, with no history and no tools but the provider's own live web search, which runs on the
     /// provider's side. Returns null when this client has no such search (the default).
+    /// A client that can stream the answer reports to <paramref name="onProgress"/> as it goes; the rest ignore it.
     /// </summary>
-    Task<WebSearchAnswer?> AskWithWebSearchAsync(string systemPrompt, string question, int maxTokens, CancellationToken ct = default)
+    Task<WebSearchAnswer?> AskWithWebSearchAsync(string systemPrompt, string question, int maxTokens,
+        CancellationToken ct = default, Action<SearchProgress>? onProgress = null)
         => Task.FromResult<WebSearchAnswer?>(null);
 
     /// <summary>Why <see cref="AskWithWebSearchAsync"/> returns null, in words fit for a report.</summary>
