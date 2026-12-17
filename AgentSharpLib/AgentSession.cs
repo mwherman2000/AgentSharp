@@ -288,10 +288,10 @@ public sealed class AgentSession
     /// <summary>
     /// The name a save is given when the user does not choose one: "{persona}-{kind}-{local date, 24-hour
     /// time and zone}", for example "ray-saved-2026-10-29_14-05-33-MDT". The persona is the one in charge
-    /// now. <see cref="AutoSave"/> uses it too, with its own kinds ("compact-before", "handoff-donald").
+    /// now (a custom system prompt is named after the persona the session was built with, like any other). <see cref="AutoSave"/> uses it too, with its own kinds ("compact-before", "handoff-donald").
     /// </summary>
     public string SaveName(string kind) =>
-        $"{(_useCustomSystemPrompt ? "custom" : SystemPromptBuilder.ResolveKey(_superPrompt))}-{kind}-{LocalTime.FileStamp(DateTimeOffset.Now)}";
+        $"{SystemPromptBuilder.ResolveKey(_superPrompt)}-{kind}-{LocalTime.FileStamp(DateTimeOffset.Now)}";
 
     /// <summary>
     /// Save the conversation now, programmatically: no checkpoint prompt and no model call, so it is

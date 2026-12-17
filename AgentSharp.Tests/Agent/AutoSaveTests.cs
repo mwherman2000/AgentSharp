@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using AgentSharpLib;
 using AgentSharpLib.Agent;
+using AgentSharpLib.Context;
 using AgentSharpLib.Transcripts;
 using AgentSharpLib.Llm;
 using AgentSharpLib.Memory;
@@ -58,12 +59,12 @@ public class AutoSaveTests : IDisposable
     }
 
     [Fact]
-    public async Task SaveName_ForACustomSystemPrompt_UsesCustom()
+    public async Task SaveName_ForACustomSystemPrompt_IsNamedLikeAPersona()
     {
         var session = await new AgentBuilder().WithLlmClient(new FakeStreamingLlmClient())
             .WithoutProjectScan().WithoutMemory().WithSystemPrompt("x").BuildAsync();
 
-        Assert.StartsWith("custom-saved-", session.SaveName("saved"));
+        Assert.StartsWith($"{SystemPromptBuilder.ResolveKey(null)}-saved-", session.SaveName("saved"));
     }
 
     [Fact]
