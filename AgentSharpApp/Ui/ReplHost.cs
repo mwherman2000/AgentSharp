@@ -39,7 +39,7 @@ public class ReplHost
     public async Task RunAsync(CancellationToken ct = default)
     {
         PrintWelcome();
-        PrintSessions(StartupSessionLimit);
+        PrintSessionChains(StartupSessionLimit);
 
         Console.CancelKeyPress += OnCancelKeyPress;
 
@@ -656,6 +656,13 @@ public class ReplHost
                     AnsiConsole.MarkupLine("[yellow]Usage: /sessions [[n]] [[query]] [[-chains]] (n is the number of most recent sessions to show; with -chains, of top-level sessions)[/]");
                 break;
 
+            case CommandType.Find:
+                if (SessionManager.TryParseFindArgument(command.Argument, StartupSessionLimit, out var findLimit, out var findText))
+                    PrintFindResults(findText, findLimit);
+                else
+                    AnsiConsole.MarkupLine("[yellow]Usage: /find [[n]] <text> (the first n hits, default 10, searching the most recent chain first)[/]");
+                break;
+
             case CommandType.Status:
                 // Every row is printed and also collected, so the same listing can be recorded in the history
                 // (and so in /save and the transcript) once it is complete.
@@ -904,6 +911,30 @@ public class ReplHost
             AnsiConsole.MarkupLine($"[dim]Showing the {shown.Count} most recent of {heads.Count} top-level sessions; /sessions -chains lists all.[/]");
     }
 
+    /// <summary>
+    /// /find: a chain search of the saved sessions for the text, newest chain first, printing the first <paramref name="limit"/> hits
+    /// with the session each is in (the number is the one /load takes).
+    /// </summary>
+    private void PrintFindResults(string text, int limit)
+    {
+        var all = _listedSessions = _sessions.ListSessions();
+        var numbers = all.Select((s, i) => (s.Id, Number: i + 1)).ToDictionary(x => x.Id, x => x.Number, StringComparer.OrdinalIgnoreCase);
+        var hits = _sessions.Find(text, limit, all);
+        if (hits.Count == 0)
+        {
+            AnsiConsole.MarkupLine($"[yellow]No saved session contains[/] '{Markup.Escape(text)}'.");
+            return;
+        }
+        foreach (var hit in hits)
+        {
+            var when = hit.Timestamp is { } t ? $", {LocalTime.Format(t, LocalTime.Minutes)}" : "";
+            AnsiConsole.MarkupLine($"[bold]{numbers[hit.SessionId]}. {Markup.Escape(hit.SessionId)}[/] [dim]message {hit.MessageNumber} ({Markup.Escape(hit.Role)}{when})[/]");
+            AnsiConsole.MarkupLine($"   {Markup.Escape(hit.Snippet)}");
+        }
+        if (hits.Count == limit)
+            AnsiConsole.MarkupLine($"[dim]First {limit} hits; /find {limit * 2} {Markup.Escape(text)} shows more. /load <n> continues a session.[/]");
+    }
+
     private static string ChainLabel(int number, SessionInfo s) =>
         $"{number}. {Markup.Escape(s.Id)} [dim]{LocalTime.Format(s.CreatedAt, LocalTime.Minutes)}, {s.QuestionCount} questions[/]";
 
@@ -932,6 +963,7 @@ public class ReplHost
             .AddRow("/save [[id]] [[--tools]] [[--thinking|--no-thinking]] [[--chain]] [[--memory]]", "Send a \"Checkpoint (/save)\" prompt, wait for the reply, then save the conversation (and a .docx transcript; without an id it is named <persona>-saved-<time>; the flags shape the transcript only)")
             .AddRow("/load, /resume <id|n>", "Continue a saved conversation, by id or by its number in the last /sessions list (sends a \"Resumed (/load)\" prompt and shows the reply)")
             .AddRow("/sessions, /ls [[n]] [[query]] [[-chains]]", "List saved conversations, or those whose id contains the query; n shows only the n most recent; -chains shows a nested hierarchy: each top-level session with the earlier sessions it continues (from /compact) nested under it, n counting top-level sessions")
+            .AddRow("/find [[n]] <text>", "Search the saved conversations for the text, most recent chain first (each chain from its latest session back through the sessions /compact saved), newest message first; shows the first n hits (default 10) with their session and message number")
             .AddRow("/status", "Model, superprompts, handoff stack, tools, token usage, directory")
             .AddRow("/model", "Show the current provider and model")
             .AddRow("/memory, /mem [[clear [[shared]]]]", "Show memory; clear this Pando Intellectual's, or the shared one")

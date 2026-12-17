@@ -145,6 +145,7 @@ public class SessionManagerTests : IDisposable
     [InlineData("-chains", true, null, null, true)]
     [InlineData("10 -chains", true, 10, null, true)]
     [InlineData("-chains 10", true, 10, null, true)]
+    [InlineData("10 -chain", true, 10, null, true)]
     [InlineData("3 --CHAINS ray", true, 3, "ray", true)]
     [InlineData("ray -chains", true, null, "ray", true)]
     [InlineData("0 -chains", false, null, null, true)]
@@ -156,6 +157,46 @@ public class SessionManagerTests : IDisposable
         Assert.Equal(expectedLimit, limit);
         Assert.Equal(expectedQuery, query);
         Assert.Equal(expectedChains, chains);
+    }
+
+    [Theory]
+    [InlineData("lentils", true, 10, "lentils")]
+    [InlineData("3 lentils", true, 3, "lentils")]
+    [InlineData(" 3   crop rotation ", true, 3, "crop rotation")]
+    [InlineData("2026", true, 10, "2026")]            // a lone number is the text
+    [InlineData("0 lentils", false, 10, "")]
+    [InlineData("", false, 10, "")]
+    [InlineData(null, false, 10, "")]
+    public void TryParseFindArgument_ReadsAnOptionalCountThenTheText(string? argument, bool ok, int expectedLimit, string expectedText)
+    {
+        Assert.Equal(ok, SessionManager.TryParseFindArgument(argument, 10, out var limit, out var text));
+        if (ok) { Assert.Equal(expectedLimit, limit); Assert.Equal(expectedText, text); }
+    }
+
+    [Fact]
+    public async Task Find_SearchesTheMostRecentChainFirst_NewestSessionAndMessageFirst_AndStopsAtN()
+    {
+        // Old chain: "old-a" <- "old-b". Recent chain: "new-a" <- "new-b". Every message mentions Lentils.
+        async Task Save(string id, string? previous, params string[] texts)
+        {
+            var history = new ConversationHistory { PreviousSessionId = previous };
+            foreach (var t in texts) history.AddUserMessage(t);
+            await _manager.SaveAsync(history, id);
+            await Task.Delay(20); // distinct CreatedAt, so ListSessions orders them
+        }
+        await Save("old-a", null, "old a lentils");
+        await Save("old-b", "old-a", "old b lentils one", "nothing here", "old b LENTILS two");
+        await Save("new-a", null, "new a lentils");
+        await Save("new-b", "new-a", "new b lentils");
+
+        var all = _manager.ListSessions();
+
+        var first = _manager.Find("lentils", 3, all);
+        Assert.Equal([("new-b", 1), ("new-a", 1), ("old-b", 3)], first.Select(h => (h.SessionId, h.MessageNumber)));
+        Assert.Contains("LENTILS", first[2].Snippet);
+
+        Assert.Equal(5, _manager.Find("lentils", 50, all).Count);
+        Assert.Empty(_manager.Find("rutabaga", 5, all));
     }
 
     [Fact]

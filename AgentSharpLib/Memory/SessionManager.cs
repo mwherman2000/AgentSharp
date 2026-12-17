@@ -249,14 +249,14 @@ public class SessionManager
     }
 
     /// <summary>
-    /// <see cref="TryParseListArgument(string?, out int?, out string?)"/> plus the "-chains" (or "--chains") switch, which may
+    /// <see cref="TryParseListArgument(string?, out int?, out string?)"/> plus the "-chains" switch ("--chains", "-chain" and "--chain" too), which may
     /// stand anywhere in the argument: "/sessions 10 -chains", "/sessions -chains ray".
     /// </summary>
     public static bool TryParseListArgument(string? argument, out int? limit, out string? query, out bool chains)
     {
         var tokens = (argument ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
-        chains = tokens.RemoveAll(t => t.Equals("-chains", StringComparison.OrdinalIgnoreCase)
-                                       || t.Equals("--chains", StringComparison.OrdinalIgnoreCase)) > 0;
+        string[] switches = ["-chains", "--chains", "-chain", "--chain"];
+        chains = tokens.RemoveAll(t => switches.Contains(t, StringComparer.OrdinalIgnoreCase)) > 0;
         return TryParseListArgument(string.Join(' ', tokens), out limit, out query);
     }
 
@@ -271,6 +271,89 @@ public class SessionManager
         var referenced = sessions.Where(s => s.PreviousSessionId is not null)
             .Select(s => s.PreviousSessionId!).ToHashSet(StringComparer.OrdinalIgnoreCase);
         return SelectSessions(sessions, query).Where(s => !referenced.Contains(s.Session.Id)).ToList();
+    }
+
+    /// <summary>
+    /// Reads the argument of /find: "[n] &lt;text&gt;", the text to search for and, optionally first, how many hits to return
+    /// (default <paramref name="defaultLimit"/>). A lone number is the text, not n. False if there is no text or n is not a whole
+    /// number of 1 or more.
+    /// </summary>
+    public static bool TryParseFindArgument(string? argument, int defaultLimit, out int limit, out string text)
+    {
+        limit = defaultLimit;
+        text = "";
+        var trimmed = argument?.Trim();
+        if (string.IsNullOrEmpty(trimmed)) return false;
+        var space = trimmed.IndexOf(' ');
+        if (space > 0 && trimmed[..space].All(char.IsAsciiDigit))
+        {
+            if (!int.TryParse(trimmed[..space], out limit) || limit < 1) return false;
+            trimmed = trimmed[space..].TrimStart();
+        }
+        text = trimmed;
+        return true;
+    }
+
+    /// <summary>
+    /// Chain search: looks for <paramref name="text"/> (case ignored) in the text of the messages (and tool results) of the saved
+    /// sessions and returns the first <paramref name="limit"/> hits. It starts with the most recent chain (see
+    /// <see cref="SelectChainHeads"/>) and goes down each chain from its latest session to the oldest one /compact saved; within a
+    /// session the newest message comes first. A message that appears in more than one file (an earlier save of the same
+    /// conversation) is reported once, from the first file that holds it.
+    /// </summary>
+    public IReadOnlyList<FindHit> Find(string text, int limit, IReadOnlyList<SessionInfo> sessions)
+    {
+        var hits = new List<FindHit>();
+        if (text.Length == 0 || limit < 1) return hits;
+        var byId = sessions.ToDictionary(s => s.Id, StringComparer.OrdinalIgnoreCase);
+        var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var seenMessages = new HashSet<(DateTimeOffset, string, string)>();
+
+        foreach (var (_, head) in SelectChainHeads(sessions))
+        {
+            for (var id = head.Id; id is not null && visited.Add(id); id = byId.TryGetValue(id, out var s) ? s.PreviousSessionId : null)
+            {
+                SessionData? data;
+                try { data = JsonSerializer.Deserialize<SessionData>(File.ReadAllText(GetSessionPath(Path.GetFileName(id))), JsonOptions); }
+                catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException) { continue; }
+                if (data is null) continue;
+
+                for (var i = data.Messages.Count - 1; i >= 0; i--)
+                {
+                    var message = data.Messages[i];
+                    var body = MessageText(message);
+                    var at = body.IndexOf(text, StringComparison.OrdinalIgnoreCase);
+                    if (at < 0) continue;
+                    if (message.Timestamp is { } stamp && !seenMessages.Add((stamp, message.Role, body))) continue;
+                    hits.Add(new FindHit(id, i + 1, message.Role, message.Timestamp, Snippet(body, at, text.Length)));
+                    if (hits.Count >= limit) return hits;
+                }
+            }
+        }
+        return hits;
+    }
+
+    private static string MessageText(SerializedMessage message)
+    {
+        var parts = new List<string>();
+        foreach (var block in message.Content)
+        {
+            if (block.ValueKind != JsonValueKind.Object || !block.TryGetProperty("type", out var type)) continue;
+            var field = type.GetString() switch { "text" => "text", "tool_result" => "content", _ => null };
+            if (field is not null && block.TryGetProperty(field, out var value) && value.ValueKind == JsonValueKind.String)
+                parts.Add(value.GetString() ?? "");
+        }
+        return string.Join('\n', parts);
+    }
+
+    /// <summary>About 60 characters either side of the match, whitespace collapsed to single spaces, with "..." where cut.</summary>
+    private static string Snippet(string body, int at, int length)
+    {
+        const int Context = 60;
+        var start = Math.Max(0, at - Context);
+        var end = Math.Min(body.Length, at + length + Context);
+        var text = System.Text.RegularExpressions.Regex.Replace(body[start..end], @"\s+", " ").Trim();
+        return $"{(start > 0 ? "..." : "")}{text}{(end < body.Length ? "..." : "")}";
     }
 
     /// <summary>
@@ -432,6 +515,9 @@ public record SerializedMessage
     public string? Kind { get; init; }
     public required List<JsonElement> Content { get; init; }
 }
+
+/// <summary>One /find hit: the session file, which message in it (1-based), who wrote it, when, and the text around the match.</summary>
+public record FindHit(string SessionId, int MessageNumber, string Role, DateTimeOffset? Timestamp, string Snippet);
 
 public record SessionInfo
 {
