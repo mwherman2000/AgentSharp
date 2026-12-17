@@ -249,6 +249,31 @@ public class SessionManager
     }
 
     /// <summary>
+    /// <see cref="TryParseListArgument(string?, out int?, out string?)"/> plus the "-chains" (or "--chains") switch, which may
+    /// stand anywhere in the argument: "/sessions 10 -chains", "/sessions -chains ray".
+    /// </summary>
+    public static bool TryParseListArgument(string? argument, out int? limit, out string? query, out bool chains)
+    {
+        var tokens = (argument ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
+        chains = tokens.RemoveAll(t => t.Equals("-chains", StringComparison.OrdinalIgnoreCase)
+                                       || t.Equals("--chains", StringComparison.OrdinalIgnoreCase)) > 0;
+        return TryParseListArgument(string.Join(' ', tokens), out limit, out query);
+    }
+
+    /// <summary>
+    /// The top-level sessions of the chains: those no other session names as its
+    /// <see cref="SessionInfo.PreviousSessionId"/>, i.e. the latest save of each conversation, newest first, optionally
+    /// only those whose id contains <paramref name="query"/>. Each keeps its number in the whole list.
+    /// </summary>
+    public static IReadOnlyList<(int Number, SessionInfo Session)> SelectChainHeads(
+        IReadOnlyList<SessionInfo> sessions, string? query = null)
+    {
+        var referenced = sessions.Where(s => s.PreviousSessionId is not null)
+            .Select(s => s.PreviousSessionId!).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return SelectSessions(sessions, query).Where(s => !referenced.Contains(s.Session.Id)).ToList();
+    }
+
+    /// <summary>
     /// The sessions whose id contains <paramref name="query"/> (case ignored), or all of them without one.
     /// Each keeps its number in the whole list, which is what /load &lt;n&gt; takes.
     /// </summary>
@@ -283,6 +308,7 @@ public class SessionManager
                         Id = session.Id,
                         CreatedAt = session.CreatedAt,
                         MessageCount = session.MessageCount,
+                        PreviousSessionId = session.PreviousSessionId,
                         QuestionCount = CountQuestions(session)
                     });
                 }
@@ -412,6 +438,8 @@ public record SessionInfo
     public required string Id { get; init; }
     public DateTime CreatedAt { get; init; }
     public int MessageCount { get; init; }
+    /// <summary>The session saved before the latest /compact, which this one continues; null if none.</summary>
+    public string? PreviousSessionId { get; init; }
     /// <summary>Prompts in the session (the number the REPL and transcripts count), a more meaningful size than messages.</summary>
     public int QuestionCount { get; init; }
 }

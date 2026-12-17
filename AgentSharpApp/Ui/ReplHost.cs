@@ -645,10 +645,15 @@ public class ReplHost
                 break;
 
             case CommandType.Sessions:
-                if (SessionManager.TryParseListArgument(command.Argument, out var sessionLimit, out var sessionQuery))
-                    PrintSessions(sessionLimit, sessionQuery);
+                if (SessionManager.TryParseListArgument(command.Argument, out var sessionLimit, out var sessionQuery, out var sessionChains))
+                {
+                    if (sessionChains)
+                        PrintSessionChains(sessionLimit, sessionQuery);
+                    else
+                        PrintSessions(sessionLimit, sessionQuery);
+                }
                 else
-                    AnsiConsole.MarkupLine("[yellow]Usage: /sessions [[n]] [[query]] (n is the number of most recent sessions to show)[/]");
+                    AnsiConsole.MarkupLine("[yellow]Usage: /sessions [[n]] [[query]] [[-chains]] (n is the number of most recent sessions to show; with -chains, of top-level sessions)[/]");
                 break;
 
             case CommandType.Status:
@@ -857,6 +862,51 @@ public class ReplHost
             AnsiConsole.MarkupLine($"[dim]Showing the {sessions.Count} most recent of {matching.Count} {(query is null ? "saved" : "matching")} sessions; /sessions lists all.[/]");
     }
 
+    /// <summary>
+    /// /sessions -chains: a nested hierarchy of session ids. Each top-level session (the latest save of a conversation; the
+    /// <paramref name="limit"/> most recent) has the session saved before its /compact nested under it, and that one's
+    /// predecessor under it, and so on. Numbers are the same as in the plain list, so /load &lt;n&gt; still works.
+    /// </summary>
+    private void PrintSessionChains(int? limit = null, string? query = null)
+    {
+        var all = _listedSessions = _sessions.ListSessions();
+        var heads = SessionManager.SelectChainHeads(all, query);
+        var shown = heads.Take(limit ?? heads.Count).ToList();
+        if (shown.Count == 0)
+        {
+            AnsiConsole.MarkupLine(query is null ? "[dim]No saved sessions.[/]" : $"[yellow]No sessions match[/] '{Markup.Escape(query)}'.");
+            return;
+        }
+        var numbers = all.Select((s, i) => (s.Id, Number: i + 1)).ToDictionary(x => x.Id, x => x.Number, StringComparer.OrdinalIgnoreCase);
+        var byId = all.ToDictionary(s => s.Id, StringComparer.OrdinalIgnoreCase);
+        var tree = new Tree("[bold]Session chains[/]");
+        foreach (var (number, head) in shown)
+        {
+            var node = tree.AddNode(ChainLabel(number, head));
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { head.Id };
+            var previousId = head.PreviousSessionId;
+            while (previousId is not null && seen.Add(previousId))
+            {
+                if (byId.TryGetValue(previousId, out var previous))
+                {
+                    node = node.AddNode(ChainLabel(numbers[previous.Id], previous));
+                    previousId = previous.PreviousSessionId;
+                }
+                else
+                {
+                    node.AddNode($"[dim]{Markup.Escape(previousId)} (file missing)[/]");
+                    break;
+                }
+            }
+        }
+        AnsiConsole.Write(tree);
+        if (shown.Count < heads.Count)
+            AnsiConsole.MarkupLine($"[dim]Showing the {shown.Count} most recent of {heads.Count} top-level sessions; /sessions -chains lists all.[/]");
+    }
+
+    private static string ChainLabel(int number, SessionInfo s) =>
+        $"{number}. {Markup.Escape(s.Id)} [dim]{LocalTime.Format(s.CreatedAt, LocalTime.Minutes)}, {s.QuestionCount} questions[/]";
+
     /// <summary>Whether /save under this id would replace a saved session or its transcript.</summary>
     private bool SaveTargetsExist(string id) =>
         _sessions.Exists(id) || (ConversationTranscript.PathFor(_session.Project.WorkingDirectory, id + ".docx") is { } docx && File.Exists(docx));
@@ -881,7 +931,7 @@ public class ReplHost
             .AddRow("/return [[reason]]", "Hand the conversation back to the Pando Intellectual that handed it over (the same history continues); shows the handoff stack. The stack is saved with /save and restored by /load")
             .AddRow("/save [[id]] [[--tools]] [[--thinking|--no-thinking]] [[--chain]] [[--memory]]", "Send a \"Checkpoint (/save)\" prompt, wait for the reply, then save the conversation (and a .docx transcript; without an id it is named <persona>-saved-<time>; the flags shape the transcript only)")
             .AddRow("/load, /resume <id|n>", "Continue a saved conversation, by id or by its number in the last /sessions list (sends a \"Resumed (/load)\" prompt and shows the reply)")
-            .AddRow("/sessions, /ls [[n]] [[query]]", "List saved conversations, or those whose id contains the query; n shows only the n most recent")
+            .AddRow("/sessions, /ls [[n]] [[query]] [[-chains]]", "List saved conversations, or those whose id contains the query; n shows only the n most recent; -chains shows a nested hierarchy: each top-level session with the earlier sessions it continues (from /compact) nested under it, n counting top-level sessions")
             .AddRow("/status", "Model, superprompts, handoff stack, tools, token usage, directory")
             .AddRow("/model", "Show the current provider and model")
             .AddRow("/memory, /mem [[clear [[shared]]]]", "Show memory; clear this Pando Intellectual's, or the shared one")

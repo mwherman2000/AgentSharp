@@ -141,6 +141,39 @@ public class SessionManagerTests : IDisposable
         Assert.Equal(expectedQuery, query);
     }
 
+    [Theory]
+    [InlineData("-chains", true, null, null, true)]
+    [InlineData("10 -chains", true, 10, null, true)]
+    [InlineData("-chains 10", true, 10, null, true)]
+    [InlineData("3 --CHAINS ray", true, 3, "ray", true)]
+    [InlineData("ray -chains", true, null, "ray", true)]
+    [InlineData("0 -chains", false, null, null, true)]
+    [InlineData("10 ray", true, 10, "ray", false)]
+    [InlineData(null, true, null, null, false)]
+    public void TryParseListArgument_ReadsTheChainsSwitchAnywhere(string? argument, bool ok, int? expectedLimit, string? expectedQuery, bool expectedChains)
+    {
+        Assert.Equal(ok, SessionManager.TryParseListArgument(argument, out var limit, out var query, out var chains));
+        Assert.Equal(expectedLimit, limit);
+        Assert.Equal(expectedQuery, query);
+        Assert.Equal(expectedChains, chains);
+    }
+
+    [Fact]
+    public void SelectChainHeads_SkipsSessionsAnotherSessionContinues_AndKeepsNumbers()
+    {
+        // Newest first, as ListSessions returns them: c continues b, b continues a; d stands alone.
+        SessionInfo[] all =
+        [
+            new() { Id = "d" },
+            new() { Id = "c", PreviousSessionId = "b" },
+            new() { Id = "b", PreviousSessionId = "a" },
+            new() { Id = "a" },
+        ];
+
+        Assert.Equal([(1, "d"), (2, "c")], SessionManager.SelectChainHeads(all).Select(h => (h.Number, h.Session.Id)));
+        Assert.Equal([(2, "c")], SessionManager.SelectChainHeads(all, "C").Select(h => (h.Number, h.Session.Id)));
+    }
+
     [Fact]
     public void SelectSessions_FiltersById_AndKeepsTheNumberLoadTakes()
     {
