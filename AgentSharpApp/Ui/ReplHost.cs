@@ -813,8 +813,8 @@ public class ReplHost
 
     private void PrintWelcome()
     {
-        AnsiConsole.Write(new FigletText("Pando Intellect").Color(Color.Blue));
-        AnsiConsole.MarkupLine($"[bold]AI Agent:[/] [green]{Markup.Escape(SystemPromptBuilder.ResolveAgentName(_session.SuperPrompt))}[/] - Built with patterns from Claude Code");
+        AnsiConsole.Write(new FigletText("Pando Intellects").Color(Color.Blue));
+        AnsiConsole.MarkupLine($"[bold]Agent[/] [green]{Markup.Escape(SystemPromptBuilder.ResolveAgentName(_session.SuperPrompt))}[/] Pando Intellectual at Web 7.0 Foundation");
         AnsiConsole.MarkupLine($"[dim]Provider: {_session.Llm.ProviderName} | Model: {_session.Llm.ModelId} | Max tokens: {_session.MaxTokens} | Tools: {_session.Tools.All.Count}[/]");
         if (_session.Project.IsGitRepo)
             AnsiConsole.MarkupLine($"[dim]Git: {_session.Project.GitBranch} | Dir: {_session.Project.WorkingDirectory}[/]");

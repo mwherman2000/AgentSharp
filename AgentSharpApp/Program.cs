@@ -31,7 +31,7 @@ internal class Program
 
         if (commandLine.ShowVersion)
         {
-            AnsiConsole.MarkupLine("[bold]Pando Intellect[/] v0.1.0");
+            AnsiConsole.MarkupLine("[bold]Pando Intellects[/] v0.1.0");
             return;
         }
 
@@ -120,7 +120,7 @@ internal class Program
 
         static void PrintUsage()
         {
-            AnsiConsole.MarkupLine("[bold]Pando Intellect[/] - AI Coding Agent CLI");
+            AnsiConsole.MarkupLine("[bold]Pando Intellects[/] - AI Coding Agent CLI");
             AnsiConsole.MarkupLine("Built with patterns from Claude Code\n");
             AnsiConsole.MarkupLine("[bold]USAGE:[/]");
             AnsiConsole.MarkupLine("  agentsharp                          Start interactive REPL");
