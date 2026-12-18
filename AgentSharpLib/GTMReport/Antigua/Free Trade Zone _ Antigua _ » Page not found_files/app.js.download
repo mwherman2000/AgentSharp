@@ -1,0 +1,51 @@
+﻿(function () {
+
+    var ftzApp = {
+
+        mainMenuOption: $("ul#mainNav li a"),
+
+        init: function () {
+            //var currentPageAddress = window.location;
+            var currentPageAddress = window.location.pathname.split('/');
+            var currentPage = currentPageAddress[currentPageAddress.length - 1];
+
+            currentPage = currentPage.toLocaleLowerCase().trim();
+            //console.log(currentPage);
+            //this.mainMenuOption.on('click', function (e) {
+            //    //console.log(this); e.preventDefault();
+            //    $(this).parent().addClass("active")
+            //            .siblings().removeClass("active");
+            //});
+
+            var alphabet = 'abcdefghijklmnopqrstuvwxyz'.split(''); console.log(alphabet);
+
+            for (var i = 0, y = this.mainMenuOption.length; i < y; i++){
+                var menuOption = $(this.mainMenuOption[i]).text().toLocaleLowerCase().trim();
+
+                if (menuOption === currentPage) {
+                    ftzApp.setActiveMenuOption(this.mainMenuOption[i]);
+                };
+
+                if (menuOption !== currentPage) {
+                    ftzApp.removeActiveMenuOption(this.mainMenuOption[i]);
+                }
+            }
+
+            if (!currentPage) {
+                ftzApp.setActiveMenuOption(this.mainMenuOption[0]);
+            }
+        },
+
+        setActiveMenuOption: function (element) {
+            $(element).parent().addClass("active")
+                .siblings().removeClass("active");
+        },
+
+        removeActiveMenuOption: function (element) {
+            $(element).parent().removeClass("active");         
+        }
+    }
+
+    ftzApp.init();
+
+})()
