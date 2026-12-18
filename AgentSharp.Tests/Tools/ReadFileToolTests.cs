@@ -235,6 +235,179 @@ public class ReadFileToolTests : IDisposable
     }
 
     [Fact]
+    public async Task SavedHtml_ImageInFilesFolder_PointsAtTheLocalFile()
+    {
+        var filePath = Path.Combine(_tempDir, "My Page.html");
+        var filesDir = Path.Combine(_tempDir, "My Page_files");
+        Directory.CreateDirectory(filesDir);
+        await File.WriteAllBytesAsync(Path.Combine(filesDir, "logo one.png"), [1, 2, 3]);
+        await File.WriteAllTextAsync(filePath,
+            "<!-- saved from url=(0027)https://example.com/profile -->\n" +
+            "<p>Hi</p><img src=\"My%20Page_files/logo%20one.png\" alt=\"logo\">" +
+            "<img src=\"My Page_files/missing.png\" alt=\"gone\">");
+
+        var result = await ReadAsync(filePath);
+
+        var expected = Path.Combine(filesDir, "logo one.png").Replace('\\', '/');
+        Assert.Contains(expected, result.Output);
+        Assert.DoesNotContain("example.com/My%20Page_files/logo", result.Output);
+        // a relative src with no file on disk still falls back to the original site
+        Assert.Contains("https://example.com/My Page_files/missing.png", result.Output);
+    }
+
+    private async Task<string> SavedPageWithFramesAsync(string body, params (string name, string html)[] frames)
+    {
+        var filePath = Path.Combine(_tempDir, "Page.html");
+        var filesDir = Path.Combine(_tempDir, "Page_files");
+        Directory.CreateDirectory(filesDir);
+        foreach (var (name, html) in frames)
+            await File.WriteAllTextAsync(Path.Combine(filesDir, name), html);
+        await File.WriteAllTextAsync(filePath, "<!-- saved from url=(0027)https://example.com/profile -->\n" + body);
+        return (await ReadAsync(filePath)).Output;
+    }
+
+    [Fact]
+    public async Task SavedHtml_ContentFrame_IsSplicedIn_RecursivelyWithItsImages()
+    {
+        var output = await SavedPageWithFramesAsync(
+            "<p>Parent text</p><iframe src=\"./Page_files/a.html\"></iframe>",
+            ("a.html", "<html><body><h2>Frame A reviews</h2><iframe src=\"b.html\"></iframe></body></html>"),
+            ("b.html", "<html><body><p>Nested frame B text</p><img src=\"pic.png\" alt=\"pic\"></body></html>"),
+            ("pic.png", "x"));
+
+        Assert.Contains("Parent text", output);
+        Assert.Contains("Frame A reviews", output);
+        Assert.Contains("Nested frame B text", output);
+        Assert.Contains("Page_files/pic.png", output);
+        Assert.DoesNotContain("not captured", output);
+    }
+
+    [Fact]
+    public async Task SavedHtml_AdTrackingHiddenAndEmptyFrames_AreDropped_WithNoStub()
+    {
+        var output = await SavedPageWithFramesAsync(
+            "<p>Main</p>" +
+            "<iframe title=\"advertisement\" src=\"./Page_files/ad1.html\"></iframe>" +
+            "<iframe src=\"./Page_files/ads.html\"></iframe>" +
+            "<iframe width=\"0\" height=\"0\" src=\"./Page_files/q.html\"></iframe>" +
+            "<iframe aria-hidden=\"true\" src=\"./Page_files/h.html\"></iframe>" +
+            "<iframe style=\"opacity: 0; z-index: -1\" src=\"./Page_files/o.html\"></iframe>" +
+            "<iframe src=\"//www.googletagmanager.com/ns.html?id=GTM-1\"></iframe>" +
+            "<iframe src=\"./Page_files/empty.html\"></iframe>",
+            ("ad1.html", "<body>BUY NOW promoted AD1</body>"),
+            ("ads.html", "<body>Starlink AD2</body>"),
+            ("q.html", "<body>QUIET PIXEL</body>"),
+            ("h.html", "<body>HIDDEN FRAME</body>"),
+            ("o.html", "<body>INVISIBLE OVERLAY</body>"),
+            ("empty.html", "<html><body><script>x()</script></body></html>"));
+
+        Assert.Contains("Main", output);
+        foreach (var gone in new[] { "AD1", "AD2", "PIXEL", "HIDDEN", "INVISIBLE", "not captured", "iframe" })
+            Assert.DoesNotContain(gone, output);
+    }
+
+    [Fact]
+    public async Task SavedHtml_FrameThatCannotBeLoaded_LeavesAStubAndANote()
+    {
+        var output = await SavedPageWithFramesAsync(
+            "<p>Main</p><iframe src=\"./Page_files/gone.html\"></iframe><iframe src=\"https://widgets.example.org/reviews\"></iframe>");
+
+        Assert.Contains("Embedded frame not captured: ./Page", output);
+        Assert.Contains("Embedded frame not captured: https://widgets.example.org/reviews", output);
+        Assert.Contains("file not found", output);
+        Assert.Contains("external, not captured", output);
+    }
+
+    [Fact]
+    public async Task SavedHtml_FrameWhoseTextIsAlreadyOnTheParent_IsNotDuplicated()
+    {
+        var output = await SavedPageWithFramesAsync(
+            "<p>Skip to search</p><iframe src=\"./Page_files/dup.html\"></iframe>",
+            ("dup.html", "<body>Skip to search</body>"));
+
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(output, "Skip to search"));
+    }
+
+    [Fact]
+    public async Task SavedHtml_CircularFrames_DoNotLoopForever()
+    {
+        var output = await SavedPageWithFramesAsync(
+            "<iframe src=\"./Page_files/x.html\"></iframe>",
+            ("x.html", "<body><p>X text</p><iframe src=\"y.html\"></iframe></body>"),
+            ("y.html", "<body><p>Y text</p><iframe src=\"x.html\"></iframe></body>"));
+
+        Assert.Contains("X text", output);
+        Assert.Contains("Y text", output);
+        Assert.Contains("circular", output);
+    }
+
+    [Fact]
+    public async Task SavedHtml_UiMarkupIsBypassed_ButEveryWordIsKept()
+    {
+        var output = await SavedPageWithFramesAsync(
+            "<div class=\"c1\" data-x=\"1\"><span class=\"n\">Brayden Gingrich</span><div class=\"d\"><time datetime=\"2025-04-08\">Apr 8, 2025</time></div></div>" +
+            "<button class=\"b\" type=\"button\"><span>Show subratings</span></button>" +
+            "<form action=\"/s\"><input name=\"q\" value=\"HIDDENVALUE\"><select><option>OPTIONTEXT</option></select><label>Search label</label></form>" +
+            "<div hidden>HIDDENATTR</div><dotlottie-player src=\"x.lottie\"></dotlottie-player>" +
+            "<p><a href=\"https://example.com/p\" class=\"lnk\" tabindex=\"0\">Profile</a></p>");
+
+        Assert.Contains("Brayden Gingrich", output);
+        Assert.Contains("Apr 8, 2025", output);
+        Assert.DoesNotContain("GingrichApr", output);
+        Assert.Contains("Show subratings", output);
+        Assert.Contains("Search label", output);
+        Assert.Contains("[Profile](https://example.com/p)", output);
+        foreach (var gone in new[] { "<div", "<span", "<button", "<form", "class=", "data-x", "tabindex", "dotlottie", "HIDDENVALUE", "OPTIONTEXT", "HIDDENATTR" })
+            Assert.DoesNotContain(gone, output);
+    }
+
+    [Fact]
+    public async Task LiveFrameSource_SplicesContentFrame_DropsAds_AndNotesFailures()
+    {
+        var handler = new StubHandler(new Dictionary<string, (string type, string body, int status)>
+        {
+            ["https://example.com/reviews"] = ("text/html", "<body><h2>Live reviews</h2><img src=\"/s/star.png\" alt=\"star\"></body>", 200),
+            ["https://example.com/broken"] = ("text/html", "x", 500),
+            ["https://example.com/script-only"] = ("text/html", "<body><script>render()</script></body>", 200),
+        });
+        using var http = new HttpClient(handler);
+        var html = "<p>Parent</p>" +
+                   "<iframe src=\"/reviews\"></iframe>" +
+                   "<iframe src=\"https://doubleclick.net/ad\"></iframe>" +
+                   "<iframe src=\"/broken\"></iframe>" +
+                   "<iframe src=\"/script-only\"></iframe>";
+
+        var (markdown, notes) = await CrawlWebTool.ConvertToMarkdownAsync(
+            html, new Uri("https://example.com/page"), default,
+            liveFrames: new LiveFrameSource(http, new Uri("https://example.com/page")));
+
+        Assert.Contains("Live reviews", markdown);
+        Assert.Contains("https://example.com/s/star.png", markdown);
+        Assert.DoesNotContain("doubleclick", markdown);
+        Assert.Equal(["https://example.com/reviews", "https://example.com/broken", "https://example.com/script-only"], handler.Requested);
+        Assert.Contains(notes, n => n.Contains("/broken") && n.Contains("HTTP 500"));
+        Assert.Contains(notes, n => n.Contains("/script-only") && n.Contains("no readable text"));
+        Assert.Contains("Embedded frame not captured: /broken", markdown);
+    }
+
+    private sealed class StubHandler(Dictionary<string, (string type, string body, int status)> map) : HttpMessageHandler
+    {
+        public List<string> Requested { get; } = [];
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Requested.Add(request.RequestUri!.AbsoluteUri);
+            if (!map.TryGetValue(request.RequestUri.AbsoluteUri, out var r))
+                return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.NotFound));
+            var resp = new HttpResponseMessage((System.Net.HttpStatusCode)r.status)
+            {
+                Content = new StringContent(r.body, System.Text.Encoding.UTF8, r.type)
+            };
+            return Task.FromResult(resp);
+        }
+    }
+
+    [Fact]
     public void HasCorrectMetadata()
     {
         Assert.Equal("read_file", _tool.Name);

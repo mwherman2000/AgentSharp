@@ -732,7 +732,7 @@ public class CrawlWebTool : ToolBase
         // on unresolved images right when a long post makes it most likely to fire.
         if (unresolvedImages.Count > 0)
         {
-            result += "\n\n[UNRESOLVED IMAGES -- flag these, do not drop them silently]\n" +
+            result += "\n\n[NOT CAPTURED -- images or frames left out; flag these, do not drop them silently]\n" +
                       string.Join('\n', unresolvedImages.Select(src => $"- {src}"));
         }
 
@@ -747,7 +747,8 @@ public class CrawlWebTool : ToolBase
     /// back separately, per the "never dropped silently" requirement.
     /// </summary>
     internal static async Task<(string markdown, List<string> unresolvedImages)> ConvertToMarkdownAsync(
-        string html, Uri postUri, CancellationToken ct)
+        string html, Uri postUri, CancellationToken ct, string? localDir = null,
+        bool cleanMarkup = false, FrameSource? liveFrames = null)
     {
         var unresolvedImages = new List<string>();
 
@@ -765,6 +766,12 @@ public class CrawlWebTool : ToolBase
         // <template> too: its contents are inert (never displayed), live in a separate fragment that the selector above
         // cannot reach, and pass through to the Markdown whole -- LinkedIn's saved profile page carries 2.4M characters of
         // CSS in a <style> inside one.
+        // A saved page's content frames are local files: splice their text in (ads/tracking frames are removed),
+        // before the noise pass below would delete every iframe whole. Needs the style attributes still in place.
+        var frameSource = liveFrames ?? (localDir is not null ? new LocalFrameSource(localDir) : null);
+        if (frameSource is not null)
+            await FrameInliner.InlineAsync(document, frameSource, unresolvedImages, ct);
+
         foreach (var noise in document.QuerySelectorAll("script, style, noscript, iframe, svg, link, meta, template"))
             noise.Remove();
 
@@ -776,6 +783,9 @@ public class CrawlWebTool : ToolBase
         foreach (var styled in document.QuerySelectorAll("[style]"))
             styled.RemoveAttribute("style");
 
+        if (cleanMarkup)
+            StripMarkup(document);
+
         foreach (var img in document.QuerySelectorAll("img"))
         {
             var src = FirstNonEmpty(img.GetAttribute("src"), img.GetAttribute("data-src"), img.GetAttribute("data-lazy-src"));
@@ -785,6 +795,23 @@ public class CrawlWebTool : ToolBase
                 unresolvedImages.Add("(no src attribute)");
                 img.Remove();
                 continue;
+            }
+
+            // A browser-saved page keeps its images next to it (Name_files/x.png) and points a relative src at
+            // them. Resolving that against the page's original URL gives a link that doesn't exist, so when the
+            // caller says where the page lives on disk, a relative src that names a real local file becomes that
+            // file's path instead. Nothing is read or downloaded here -- it only makes the reference usable.
+            if (localDir is not null && Path.IsPathRooted(src) && File.Exists(src))
+                continue; // already a local file path (set when a frame's images were resolved)
+
+            if (localDir is not null && !Uri.TryCreate(src, UriKind.Absolute, out _) && !src.StartsWith("//"))
+            {
+                var local = TryResolveLocalImage(localDir, src);
+                if (local is not null)
+                {
+                    img.SetAttribute("src", local);
+                    continue;
+                }
             }
 
             // A data: URI's payload IS its src -- often tens of thousands of base64
@@ -815,7 +842,7 @@ public class CrawlWebTool : ToolBase
         var converter = new Converter(new Config
         {
             GithubFlavored = true,
-            Tags = { Unknown = Config.UnknownTagsOption.PassThrough },
+            Tags = { Unknown = cleanMarkup ? Config.UnknownTagsOption.Bypass : Config.UnknownTagsOption.PassThrough },
             Formatting = { RemoveComments = true },
             Links = { SmartHref = true }
         });
@@ -832,6 +859,45 @@ public class CrawlWebTool : ToolBase
         // best-effort fallback already does -- noisier, but not silently mistaken.
         var markdown = converter.Convert(document.Body?.InnerHtml ?? html);
         return (markdown.Trim(), unresolvedImages);
+    }
+
+    // For a whole saved page, the leftover raw HTML is UI machinery, not content. Elements with nothing a reader
+    // sees are removed; every other unknown tag is bypassed by the converter (its text is kept, the tag is not);
+    // and attributes that carry no content (class, id, data-*, aria-*...) are stripped so what remains is small.
+    private static readonly HashSet<string> KeptAttributes = new(StringComparer.OrdinalIgnoreCase)
+        { "href", "src", "data-src", "data-lazy-src", "alt", "title", "colspan", "rowspan", "start" };
+
+    private const string SpacedAfter =
+        "div, span, button, time, label, section, article, aside, header, footer, nav, form, figure, figcaption, small, summary, details";
+
+    private static void StripMarkup(AngleSharp.Dom.IDocument document)
+    {
+        foreach (var gone in document.QuerySelectorAll(
+                     "input, select, textarea, dotlottie-player, canvas, video, audio, source, track, dialog, [hidden]"))
+            gone.Remove();
+
+        // Bypassing a tag also removes the boundary between neighbouring elements ("Brayden Gingrich" + "Apr 8, 2025"
+        // would read "Brayden GingrichApr 8, 2025"), so each container gets a space after it. Markdown collapses extras.
+        foreach (var el in document.QuerySelectorAll(SpacedAfter).ToList())
+            el.After(document.CreateTextNode(" "));
+
+        foreach (var el in document.All)
+            foreach (var attr in el.Attributes.Where(a => !KeptAttributes.Contains(a.Name)).ToList())
+                el.RemoveAttribute(attr.Name);
+    }
+
+    internal static string? TryResolveLocalImage(string localDir, string src)
+    {
+        try
+        {
+            var relative = Uri.UnescapeDataString(src.Split('?', '#')[0]).Replace('/', Path.DirectorySeparatorChar);
+            var full = Path.GetFullPath(Path.Combine(localDir, relative));
+            return File.Exists(full) ? full.Replace('\\', '/') : null;
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return null;
+        }
     }
 
     private static string? FirstNonEmpty(params string?[] values) =>

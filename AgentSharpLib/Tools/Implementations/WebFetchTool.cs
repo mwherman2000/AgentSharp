@@ -61,7 +61,7 @@ public class WebFetchTool : ToolBase
             string result;
             List<string> unresolvedImages = [];
             if (LooksLikeHtml(mediaType, body))
-                (result, unresolvedImages) = await CrawlWebTool.ConvertToMarkdownAsync(body, uri, ct);
+                (result, unresolvedImages) = await CrawlWebTool.ConvertToMarkdownAsync(body, uri, ct, liveFrames: new LiveFrameSource(Http, uri));
             else
                 result = body;
 
@@ -72,7 +72,7 @@ public class WebFetchTool : ToolBase
             // "never dropped silently" contract as CrawlWebTool's fetch_post.
             if (unresolvedImages.Count > 0)
             {
-                result += "\n\n[UNRESOLVED IMAGES -- flag these, do not drop them silently]\n" +
+                result += "\n\n[NOT CAPTURED -- images or frames left out; flag these, do not drop them silently]\n" +
                           string.Join('\n', unresolvedImages.Select(src => $"- {src}"));
             }
 

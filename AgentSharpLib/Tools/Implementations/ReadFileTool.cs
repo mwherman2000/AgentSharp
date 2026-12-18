@@ -48,12 +48,12 @@ public class ReadFileTool : ToolBase
             {
                 var html = await File.ReadAllTextAsync(path, ct);
                 var baseUri = saved.SourceUrl ?? new Uri(path);
-                var (markdown, unresolved) = await CrawlWebTool.ConvertToMarkdownAsync(html, baseUri, ct);
+                var (markdown, unresolved) = await CrawlWebTool.ConvertToMarkdownAsync(html, baseUri, ct, Path.GetDirectoryName(path), cleanMarkup: true);
                 var header = $"[Saved web page ({saved.Evidence}), converted to Markdown" +
                              (saved.SourceUrl is null ? "" : $"; source: {saved.SourceUrl}") +
                              "; pass raw=true for the HTML itself]\n\n";
                 if (unresolved.Count > 0)
-                    markdown += "\n\n[UNRESOLVED IMAGES -- flag these, do not drop them silently]\n" +
+                    markdown += "\n\n[NOT CAPTURED -- images or frames left out; flag these, do not drop them silently]\n" +
                                 string.Join('\n', unresolved.Select(src => $"- {src}"));
                 return ToolResult.Success(header + markdown);
             }
