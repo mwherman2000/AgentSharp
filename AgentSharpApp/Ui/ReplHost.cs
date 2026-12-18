@@ -925,12 +925,36 @@ public class ReplHost
             AnsiConsole.MarkupLine($"[yellow]No saved session contains[/] '{Markup.Escape(text)}'.");
             return;
         }
-        foreach (var hit in hits)
+        // The same nesting as /sessions -chains: each chain that has a hit, newest first, from its latest session down to the
+        // last session with a hit (sessions between with none are dimmed); each hit sits under the session file it is in.
+        var byId = all.ToDictionary(s => s.Id, StringComparer.OrdinalIgnoreCase);
+        var hitsBySession = hits.ToLookup(h => h.SessionId, StringComparer.OrdinalIgnoreCase);
+        var tree = new Tree($"[bold]Found '{Markup.Escape(text)}'[/]");
+        foreach (var (_, head) in SessionManager.SelectChainHeads(all))
         {
-            var when = hit.Timestamp is { } t ? $", {LocalTime.Format(t, LocalTime.Minutes)}" : "";
-            AnsiConsole.MarkupLine($"[bold]{numbers[hit.SessionId]}. {Markup.Escape(hit.SessionId)}[/] [dim]message {hit.MessageNumber} ({Markup.Escape(hit.Role)}{when})[/]");
-            AnsiConsole.MarkupLine($"   {Markup.Escape(hit.Snippet)}");
+            var chain = new List<SessionInfo>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            for (var s = head; s is not null && seen.Add(s.Id); s = s.PreviousSessionId is { } p && byId.TryGetValue(p, out var prev) ? prev : null)
+                chain.Add(s);
+            var last = chain.FindLastIndex(s => hitsBySession.Contains(s.Id));
+            if (last < 0) continue;
+
+            IHasTreeNodes parent = tree;
+            for (var i = 0; i <= last; i++)
+            {
+                var session = chain[i];
+                var isHit = hitsBySession.Contains(session.Id);
+                var label = ChainLabel(numbers[session.Id], session);
+                var node = parent.AddNode(isHit ? label : $"[dim]{label}[/]");
+                foreach (var hit in hitsBySession[session.Id])
+                {
+                    var when = hit.Timestamp is { } t ? $", {LocalTime.Format(t, LocalTime.Minutes)}" : "";
+                    node.AddNode($"[bold]{hit.MessageNumber}/{hit.MessageCount}[/] [dim]({Markup.Escape(hit.Role)}{when})[/] {Markup.Escape(hit.Snippet)}");
+                }
+                parent = node;
+            }
         }
+        AnsiConsole.Write(tree);
         if (hits.Count == limit)
             AnsiConsole.MarkupLine($"[dim]First {limit} hits; /find {limit * 2} {Markup.Escape(text)} shows more. /load <n> continues a session.[/]");
     }

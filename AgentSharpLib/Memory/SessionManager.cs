@@ -325,7 +325,7 @@ public class SessionManager
                     var at = body.IndexOf(text, StringComparison.OrdinalIgnoreCase);
                     if (at < 0) continue;
                     if (message.Timestamp is { } stamp && !seenMessages.Add((stamp, message.Role, body))) continue;
-                    hits.Add(new FindHit(id, i + 1, message.Role, message.Timestamp, Snippet(body, at, text.Length)));
+                    hits.Add(new FindHit(id, i + 1, data.Messages.Count, message.Role, message.Timestamp, Snippet(body, at, text.Length)));
                     if (hits.Count >= limit) return hits;
                 }
             }
@@ -517,7 +517,7 @@ public record SerializedMessage
 }
 
 /// <summary>One /find hit: the session file, which message in it (1-based), who wrote it, when, and the text around the match.</summary>
-public record FindHit(string SessionId, int MessageNumber, string Role, DateTimeOffset? Timestamp, string Snippet);
+public record FindHit(string SessionId, int MessageNumber, int MessageCount, string Role, DateTimeOffset? Timestamp, string Snippet);
 
 public record SessionInfo
 {

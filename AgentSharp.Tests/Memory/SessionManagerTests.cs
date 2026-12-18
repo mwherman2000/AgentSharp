@@ -194,6 +194,7 @@ public class SessionManagerTests : IDisposable
         var first = _manager.Find("lentils", 3, all);
         Assert.Equal([("new-b", 1), ("new-a", 1), ("old-b", 3)], first.Select(h => (h.SessionId, h.MessageNumber)));
         Assert.Contains("LENTILS", first[2].Snippet);
+        Assert.Equal([1, 1, 3], first.Select(h => h.MessageCount)); // each file's size, for "message 3 of 3"
 
         Assert.Equal(5, _manager.Find("lentils", 50, all).Count);
         Assert.Empty(_manager.Find("rutabaga", 5, all));
