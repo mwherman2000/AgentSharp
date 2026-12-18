@@ -657,10 +657,10 @@ public class ReplHost
                 break;
 
             case CommandType.Find:
-                if (SessionManager.TryParseFindArgument(command.Argument, StartupSessionLimit, out var findLimit, out var findText))
-                    PrintFindResults(findText, findLimit);
+                if (SessionManager.TryParseFindArgument(command.Argument, StartupSessionLimit, out var findLimit, out var findText, out var findWholeWord))
+                    PrintFindResults(findText, findLimit, findWholeWord);
                 else
-                    AnsiConsole.MarkupLine("[yellow]Usage: /find [[n]] <text> (the first n hits, default 10, searching the most recent chain first)[/]");
+                    AnsiConsole.MarkupLine("[yellow]Usage: /find [[n]] <text> | /find [[n]] \"word\" (the first n hits, default 10, searching the most recent chain first; in quotes, whole words only)[/]");
                 break;
 
             case CommandType.Status:
@@ -915,21 +915,22 @@ public class ReplHost
     /// /find: a chain search of the saved sessions for the text, newest chain first, printing the first <paramref name="limit"/> hits
     /// with the session each is in (the number is the one /load takes).
     /// </summary>
-    private void PrintFindResults(string text, int limit)
+    private void PrintFindResults(string text, int limit, bool wholeWord = false)
     {
         var all = _listedSessions = _sessions.ListSessions();
         var numbers = all.Select((s, i) => (s.Id, Number: i + 1)).ToDictionary(x => x.Id, x => x.Number, StringComparer.OrdinalIgnoreCase);
-        var hits = _sessions.Find(text, limit, all);
+        var hits = _sessions.Find(text, limit, all, wholeWord);
+        var shownText = wholeWord ? $"\"{text}\"" : text;
         if (hits.Count == 0)
         {
-            AnsiConsole.MarkupLine($"[yellow]No saved session contains[/] '{Markup.Escape(text)}'.");
+            AnsiConsole.MarkupLine($"[yellow]No saved session contains[/] {(wholeWord ? "the word " : "")}'{Markup.Escape(text)}'.");
             return;
         }
         // The same nesting as /sessions -chains: each chain that has a hit, newest first, from its latest session down to the
         // last session with a hit (sessions between with none are dimmed); each hit sits under the session file it is in.
         var byId = all.ToDictionary(s => s.Id, StringComparer.OrdinalIgnoreCase);
         var hitsBySession = hits.ToLookup(h => h.SessionId, StringComparer.OrdinalIgnoreCase);
-        var tree = new Tree($"[bold]Found '{Markup.Escape(text)}'[/]");
+        var tree = new Tree($"[bold]Found {(wholeWord ? "the word " : "")}'{Markup.Escape(text)}'[/]");
         foreach (var (_, head) in SessionManager.SelectChainHeads(all))
         {
             var chain = new List<SessionInfo>();
@@ -949,14 +950,14 @@ public class ReplHost
                 foreach (var hit in hitsBySession[session.Id])
                 {
                     var when = hit.Timestamp is { } t ? $", {LocalTime.Format(t, LocalTime.Minutes)}" : "";
-                    node.AddNode($"[bold]{hit.MessageNumber}/{hit.MessageCount}[/] [dim]({Markup.Escape(hit.Role)}{when})[/] {Markup.Escape(hit.Snippet)}");
+                    node.AddNode($"[grey]{hit.MessageNumber}/{hit.MessageCount}[/] [aqua]({Markup.Escape(hit.Role)}{when})[/] [white]{Markup.Escape(hit.Snippet)}[/]");
                 }
                 parent = node;
             }
         }
         AnsiConsole.Write(tree);
         if (hits.Count == limit)
-            AnsiConsole.MarkupLine($"[dim]First {limit} hits; /find {limit * 2} {Markup.Escape(text)} shows more. /load <n> continues a session.[/]");
+            AnsiConsole.MarkupLine($"[dim]First {limit} hits; /find {limit * 2} {Markup.Escape(shownText)} shows more. /load <n> continues a session.[/]");
     }
 
     private static string ChainLabel(int number, SessionInfo s) =>
@@ -987,7 +988,7 @@ public class ReplHost
             .AddRow("/save [[id]] [[--tools]] [[--thinking|--no-thinking]] [[--chain]] [[--memory]]", "Send a \"Checkpoint (/save)\" prompt, wait for the reply, then save the conversation (and a .docx transcript; without an id it is named <persona>-saved-<time>; the flags shape the transcript only)")
             .AddRow("/load, /resume <id|n>", "Continue a saved conversation, by id or by its number in the last /sessions list (sends a \"Resumed (/load)\" prompt and shows the reply)")
             .AddRow("/sessions, /ls [[n]] [[query]] [[-chains]]", "List saved conversations, or those whose id contains the query; n shows only the n most recent; -chains shows a nested hierarchy: each top-level session with the earlier sessions it continues (from /compact) nested under it, n counting top-level sessions")
-            .AddRow("/find [[n]] <text>", "Search the saved conversations for the text, most recent chain first (each chain from its latest session back through the sessions /compact saved), newest message first; shows the first n hits (default 10) with their session and message number")
+            .AddRow("/find [[n]] <text>", "Search the saved conversations for the text, most recent chain first (each chain from its latest session back through the sessions /compact saved), newest message first; shows the first n hits (default 10) with their session and message number. In double quotes (/find 20 \"fart\") it matches whole words only: the characters either side must not be letters or digits, and a word may contain ' _ - or & between letters or digits (fart's, fart-knocker, snake_fart are not \"fart\"); a search containing a . (\"fart.com\", \"3.14\") is bounded at the start only, so it also finds fart.com.au and 3.14159")
             .AddRow("/status", "Model, superprompts, handoff stack, tools, token usage, directory")
             .AddRow("/model", "Show the current provider and model")
             .AddRow("/memory, /mem [[clear [[shared]]]]", "Show memory; clear this Pando Intellectual's, or the shared one")

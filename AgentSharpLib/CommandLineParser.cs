@@ -64,7 +64,7 @@ public static class CommandLineParser
         ("/save [id]", "Save the session"),
         ("/load <id|n>", "Load a saved session, by id or by its number in the last /sessions list"),
         ("/sessions [n] [query] [-chains]", "List saved sessions, or those whose id contains the query; n for the most recent; -chains nests each session's /compact predecessors"),
-        ("/find [n] <text>", "Search saved sessions for the text, most recent chain first; shows the first n hits (default 10)"),
+        ("/find [n] <text>", "Search saved sessions for the text, most recent chain first; shows the first n hits (default 10); in double quotes, whole words only"),
         ("/status", "Agent status"),
         ("/model", "Show the current provider and model"),
         ("/memory [clear [shared]]", "View memory; delete this Pando Intellectual's, or the shared one"),

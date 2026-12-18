@@ -276,12 +276,14 @@ public class SessionManager
     /// <summary>
     /// Reads the argument of /find: "[n] &lt;text&gt;", the text to search for and, optionally first, how many hits to return
     /// (default <paramref name="defaultLimit"/>). A lone number is the text, not n. False if there is no text or n is not a whole
-    /// number of 1 or more.
+    /// number of 1 or more. Text in double quotes (<c>/find 20 "fart"</c>) is a whole-word search: <paramref name="wholeWord"/> is
+    /// true and <paramref name="text"/> is what is inside the quotes.
     /// </summary>
-    public static bool TryParseFindArgument(string? argument, int defaultLimit, out int limit, out string text)
+    public static bool TryParseFindArgument(string? argument, int defaultLimit, out int limit, out string text, out bool wholeWord)
     {
         limit = defaultLimit;
         text = "";
+        wholeWord = false;
         var trimmed = argument?.Trim();
         if (string.IsNullOrEmpty(trimmed)) return false;
         var space = trimmed.IndexOf(' ');
@@ -290,8 +292,33 @@ public class SessionManager
             if (!int.TryParse(trimmed[..space], out limit) || limit < 1) return false;
             trimmed = trimmed[space..].TrimStart();
         }
+        if (trimmed.Length >= 2 && trimmed[0] == '"' && trimmed[^1] == '"')
+        {
+            var quoted = trimmed[1..^1].Trim();
+            if (quoted.Length == 0) return false; // nothing between the quotes
+            wholeWord = true;
+            trimmed = quoted;
+        }
         text = trimmed;
-        return true;
+        return trimmed.Length > 0;
+    }
+
+    /// <summary>
+    /// Matches <paramref name="text"/> where it is not part of a longer word. A word is letters and digits, which may be joined by an
+    /// apostrophe (straight or curly), underscore, hyphen or ampersand when a letter or digit follows it: "fart's", "fart-knocker",
+    /// "snake_fart" and "AT&amp;T" are each one word, so searching "fart" does not find them; "fart-", "'fart'", "(fart)" and "fart!" are
+    /// the word "fart", and a period ends a word ("fart." at the end of a sentence).
+    /// A search text that contains a period ("fart.com", "3.14") is a dotted name or number, which may run on after it ("fart.com.au",
+    /// "fart.comic", "3.14159"), so only its start is bounded: it must not begin inside a longer word ("myfart.com", "13.14").
+    /// Case ignored.
+    /// </summary>
+    internal static System.Text.RegularExpressions.Regex WholeWordPattern(string text)
+    {
+        const string alnum = @"[\p{L}\p{N}]", joiner = @"['’_\-&]";
+        var before = $@"(?<!{alnum})(?<!{alnum}{joiner})";
+        var after = text.Contains('.') ? "" : $@"(?!{alnum})(?!{joiner}{alnum})";
+        return new($@"{before}{System.Text.RegularExpressions.Regex.Escape(text)}{after}",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
     }
 
     /// <summary>
@@ -301,10 +328,11 @@ public class SessionManager
     /// session the newest message comes first. A message that appears in more than one file (an earlier save of the same
     /// conversation) is reported once, from the first file that holds it.
     /// </summary>
-    public IReadOnlyList<FindHit> Find(string text, int limit, IReadOnlyList<SessionInfo> sessions)
+    public IReadOnlyList<FindHit> Find(string text, int limit, IReadOnlyList<SessionInfo> sessions, bool wholeWord = false)
     {
         var hits = new List<FindHit>();
         if (text.Length == 0 || limit < 1) return hits;
+        var wordPattern = wholeWord ? WholeWordPattern(text) : null;
         var byId = sessions.ToDictionary(s => s.Id, StringComparer.OrdinalIgnoreCase);
         var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var seenMessages = new HashSet<(DateTimeOffset, string, string)>();
@@ -319,17 +347,24 @@ public class SessionManager
                 if (data is null) continue;
 
                 var personas = PersonaNames(id, data);
+                var toolNames = ToolNames(data);
                 for (var i = data.Messages.Count - 1; i >= 0; i--)
                 {
                     var message = data.Messages[i];
                     var body = MessageText(message);
-                    var at = body.IndexOf(text, StringComparison.OrdinalIgnoreCase);
+                    var at = wordPattern is null ? body.IndexOf(text, StringComparison.OrdinalIgnoreCase) : wordPattern.Match(body) is { Success: true } m ? m.Index : -1;
                     if (at < 0) continue;
                     if (message.Timestamp is { } stamp && !seenMessages.Add((stamp, message.Role, body))) continue;
                     // Who wrote it: "user", the persona's full name for an assistant reply, or the kind of local record.
-                    var who = message.Role != "assistant" ? message.Role : message.Kind switch
+                    var who = message.Role switch
                     {
-                        "hnd" => "handoff", "cmp" => "compact", "sts" => "status", "err" => "error", _ => personas[i]
+                        "assistant" => message.Kind switch
+                        {
+                            "hnd" => "handoff", "cmp" => "compact", "sts" => "status", "err" => "error", _ => personas[i]
+                        },
+                        // A tool's output travels as a user-role message but is not something the user typed.
+                        _ when ToolResultName(message, toolNames) is { } tool => tool,
+                        _ => message.Kind switch { "sys" => "system", "chk" => "checkpoint", _ => message.Role }
                     };
                     hits.Add(new FindHit(id, i + 1, data.Messages.Count, who, message.Timestamp, Snippet(body, at, text.Length)));
                     if (hits.Count >= limit) return hits;
@@ -369,6 +404,28 @@ public class SessionManager
             names[i] = current;
         }
         return names;
+    }
+
+    /// <summary>Each tool call's id mapped to the tool's name, so a result can say which tool produced it.</summary>
+    private static Dictionary<string, string> ToolNames(SessionData data)
+    {
+        var names = new Dictionary<string, string>();
+        foreach (var block in data.Messages.SelectMany(m => m.Content))
+            if (block.ValueKind == JsonValueKind.Object && block.TryGetProperty("type", out var type) && type.GetString() == "tool_use"
+                && block.TryGetProperty("id", out var toolId) && block.TryGetProperty("name", out var name)
+                && toolId.GetString() is { } key && name.GetString() is { } toolName)
+                names[key] = toolName;
+        return names;
+    }
+
+    /// <summary>The name of the tool whose result this message carries ("tool" if unknown); null if it carries no tool result.</summary>
+    private static string? ToolResultName(SerializedMessage message, Dictionary<string, string> toolNames)
+    {
+        foreach (var block in message.Content)
+            if (block.ValueKind == JsonValueKind.Object && block.TryGetProperty("type", out var type) && type.GetString() == "tool_result")
+                return block.TryGetProperty("tool_use_id", out var useId) && useId.GetString() is { } key && toolNames.TryGetValue(key, out var name)
+                    ? name : "tool";
+        return null;
     }
 
     private static string MessageText(SerializedMessage message)

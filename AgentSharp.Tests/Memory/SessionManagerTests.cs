@@ -169,8 +169,67 @@ public class SessionManagerTests : IDisposable
     [InlineData(null, false, 10, "")]
     public void TryParseFindArgument_ReadsAnOptionalCountThenTheText(string? argument, bool ok, int expectedLimit, string expectedText)
     {
-        Assert.Equal(ok, SessionManager.TryParseFindArgument(argument, 10, out var limit, out var text));
-        if (ok) { Assert.Equal(expectedLimit, limit); Assert.Equal(expectedText, text); }
+        Assert.Equal(ok, SessionManager.TryParseFindArgument(argument, 10, out var limit, out var text, out var wholeWord));
+        if (ok) { Assert.Equal(expectedLimit, limit); Assert.Equal(expectedText, text); Assert.False(wholeWord); }
+    }
+
+    [Theory]
+    [InlineData("\"fart\"", 10, "fart")]
+    [InlineData("20 \"fart\"", 20, "fart")]
+    [InlineData("3   \"crop rotation\" ", 3, "crop rotation")]
+    public void TryParseFindArgument_TextInDoubleQuotesIsAWholeWordSearch(string argument, int expectedLimit, string expectedText)
+    {
+        Assert.True(SessionManager.TryParseFindArgument(argument, 10, out var limit, out var text, out var wholeWord));
+        Assert.Equal(expectedLimit, limit);
+        Assert.Equal(expectedText, text);
+        Assert.True(wholeWord);
+    }
+
+    [Theory]
+    [InlineData("\"\"")]
+    [InlineData("\" \"")]
+    [InlineData("20 \"\"")]
+    public void TryParseFindArgument_EmptyQuotesAreNotASearch(string argument) =>
+        Assert.False(SessionManager.TryParseFindArgument(argument, 10, out _, out _, out _));
+
+    [Theory]
+    [InlineData("fart", "That was a fart. Next.", true)]          // a period ends a word
+    [InlineData("fart", "see fart.com today", true)]
+    [InlineData("fart.com", "see fart.com today", true)]
+    [InlineData("fart.com", "go to fart.com.", true)]
+    [InlineData("fart.com", "go to fart.com.au", true)]           // a dotted name may run on after a period
+    [InlineData("fart.com", "go to https://www.fart.com/x", true)]
+    [InlineData("fart.com", "go to fart.comic", true)]            // a dotted search is bounded at the start only
+    [InlineData("fart.com", "go to myfart.com", false)]
+    [InlineData("fart.com", "go to fart.com-x", true)]
+    [InlineData("3.14", "pi is 3.14.", true)]
+    [InlineData("3.14", "pi is 3.14159", true)]                   // a dotted number may run on into more digits
+    [InlineData("3.14", "pi is 3.14x", true)]
+    [InlineData("3.14", "pi is 13.14", false)]
+    [InlineData("3", "pi is 3.14", true)]                         // no dot in the search: only a whole word
+    [InlineData("3", "pi is 31", false)]
+    [InlineData("e.g.", "words, e.g. these", true)]
+    public void WholeWordPattern_LetsADottedSearchRunOnAfterAPeriodOrDigits(string search, string body, bool expected) =>
+        Assert.Equal(expected, SessionManager.WholeWordPattern(search).IsMatch(body));
+
+    [Fact]
+    public async Task Find_InDoubleQuotes_MatchesOnlyWholeWords()
+    {
+        var history = new ConversationHistory();
+        history.AddUserMessage("a farting noise");        // inside a longer word
+        history.AddUserMessage("so FART!");                // special character after
+        history.AddUserMessage("(fart) and \"fart\"");     // special characters either side
+        history.AddUserMessage("xfart and 9fart and fartx"); // letters/digits next to it
+        history.AddUserMessage("a fart");                  // whitespace before, end of text after
+        history.AddUserMessage("snake_fart");              // an underscore joins words
+        history.AddUserMessage("the fart's smell and the curly fart\u2019s");  // so does an apostrophe, straight or curly
+        history.AddUserMessage("fart-knocker and re-fart and AT&fart");        // and a hyphen or ampersand
+        history.AddUserMessage("'fart' - then fart- and _fart");               // joiners with no letter beyond them do not
+        await _manager.SaveAsync(history, "andy-saved-w");
+        var all = _manager.ListSessions();
+
+        Assert.Equal([9, 5, 3, 2], _manager.Find("fart", 10, all, wholeWord: true).Select(h => h.MessageNumber));
+        Assert.Equal([9, 8, 7, 6, 5, 4, 3, 2, 1], _manager.Find("fart", 10, all).Select(h => h.MessageNumber)); // unquoted: every occurrence
     }
 
     [Fact]
@@ -217,6 +276,24 @@ public class SessionManagerTests : IDisposable
 
         // Newest first: Andy (after the return), Lesley, then Andy again before the first handoff.
         Assert.Equal(["Andy Pando", "Lesley Pando", "Andy Pando"], who);
+    }
+
+    [Fact]
+    public async Task Find_LabelsAToolResultByItsTool_NotAsUserInput()
+    {
+        var history = new ConversationHistory();
+        history.AddUserMessage("lentils please");
+        history.AddAssistantMessage(new AgentSharpLib.Llm.ChatMessage
+        {
+            Role = AgentSharpLib.Llm.MessageRole.Assistant,
+            Content = [new AgentSharpLib.Llm.ToolUseBlock { Id = "t1", Name = "ask_answer_engine", Input = System.Text.Json.JsonDocument.Parse("{}").RootElement.Clone() }]
+        });
+        history.AddRestored(AgentSharpLib.Llm.ChatMessage.ToolResults([new AgentSharpLib.Llm.ToolResultBlock { ToolUseId = "t1", Content = "lentils are pulses" }]));
+        await _manager.SaveAsync(history, "andy-saved-y");
+
+        var who = _manager.Find("lentils", 10, _manager.ListSessions()).Select(h => h.Role).ToList();
+
+        Assert.Equal(["ask_answer_engine", "user"], who);
     }
 
     [Fact]
