@@ -69,7 +69,7 @@ public class SubAgent
                 isolatedTools.Register(tool);
         }
 
-        _loop = new AgentLoop(llm, isolatedTools, approval, subAgentPrompt, maxTokens: maxTokens, maxIterations: maxIterations, output: output, sessionUsage: sessionUsage)
+        _loop = new AgentLoop(llm, isolatedTools, approval, subAgentPrompt, maxTokens: maxTokens, maxIterations: maxIterations, output: output, sessionUsage: sessionUsage?.ForSubAgent())
         { Identity = Identity };
     }
 

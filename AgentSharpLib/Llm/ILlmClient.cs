@@ -56,6 +56,9 @@ public interface ILlmClient
         CancellationToken ct = default, Action<SearchProgress>? onProgress = null)
         => Task.FromResult<WebSearchAnswer?>(null);
 
+    /// <summary>The provider's id for the most recent request (for a support ticket), or null when the client does not keep one.</summary>
+    string? LastRequestId => null;
+
     /// <summary>Why <see cref="AskWithWebSearchAsync"/> returns null, in words fit for a report.</summary>
     string WebSearchUnavailableReason => "this provider's client has no web search";
 

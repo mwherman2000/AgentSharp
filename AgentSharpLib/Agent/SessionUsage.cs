@@ -16,6 +16,24 @@ public sealed class SessionUsage
     private long _outputTokens;
     private long _cacheCreationTokens;
     private long _cacheReadTokens;
+    private long _subAgentTokens;
+    private readonly SessionUsage? _parent;
+
+    public SessionUsage() { Stats = new SessionStats(); }
+
+    private SessionUsage(SessionUsage parent) { _parent = parent; Stats = parent.Stats; }
+
+    /// <summary>Tool, wait and retry statistics for the whole session; shared with every sub-agent's view of this usage.</summary>
+    public SessionStats Stats { get; }
+
+    /// <summary>
+    /// A view of this usage for one sub-agent: whatever it records is added here too, and counted separately as sub-agent
+    /// tokens, so the session total stays complete and /status can say how much of it the sub-agents used.
+    /// </summary>
+    public SessionUsage ForSubAgent() => new(this);
+
+    /// <summary>Tokens of every kind used by sub-agents (already part of <see cref="TotalTokens"/>).</summary>
+    public long SubAgentTokens => Interlocked.Read(ref _subAgentTokens);
 
     /// <summary>When the session started (local time).</summary>
     public DateTime StartedAt { get; } = DateTime.Now;
@@ -38,6 +56,12 @@ public sealed class SessionUsage
         Interlocked.Add(ref _outputTokens, outputTokens);
         Interlocked.Add(ref _cacheCreationTokens, cacheCreationTokens);
         Interlocked.Add(ref _cacheReadTokens, cacheReadTokens);
+
+        if (_parent is not null)
+        {
+            _parent.Add(inputTokens, outputTokens, cacheCreationTokens, cacheReadTokens);
+            Interlocked.Add(ref _parent._subAgentTokens, (long)inputTokens + outputTokens + cacheCreationTokens + cacheReadTokens);
+        }
     }
 
     /// <summary>Elapsed time as h:mm:ss (days folded into the hours).</summary>

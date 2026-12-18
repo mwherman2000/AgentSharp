@@ -19,6 +19,9 @@ public class SessionManager
     /// <summary>Raised after a conversation has been written, by /save or an automatic save.</summary>
     public event Action? Saved;
 
+    /// <summary>The most recent save made through this manager: which, when, how many messages it held, and how exact its token count is.</summary>
+    public LastSave? LastSaved { get; private set; }
+
     public SessionManager(string? baseDir = null)
     {
         baseDir ??= Path.Combine(
@@ -58,9 +61,18 @@ public class SessionManager
             return null;
         }
 
+        NoteSaved(prepared.SafeId, history);
         Saved?.Invoke();
         return prepared.SafeId;
     }
+
+    private void NoteSaved(string id, ConversationHistory history) =>
+        LastSaved = new LastSave(id, DateTimeOffset.Now, history.Count, history.ContextTokens().Kind switch
+        {
+            TokenCountKind.Actual => "exact",
+            TokenCountKind.Calibrated => "scaled from the last provider count",
+            _ => "estimated from the text",
+        });
 
     /// <summary>
     /// Writes the provider's exact token count into a session already saved. A save is written first so it can never be
@@ -79,6 +91,8 @@ public class SessionManager
             node["provider_tokens"] = tokens;
             File.WriteAllText(tempPath, node.ToJsonString(JsonOptions));
             File.Move(tempPath, path, overwrite: true);
+            if (LastSaved is { } last && last.Id == Path.GetFileName(sessionId))
+                LastSaved = last with { TokenCount = "exact" };
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
@@ -108,6 +122,7 @@ public class SessionManager
             return null;
         }
 
+        NoteSaved(prepared.SafeId, history);
         Saved?.Invoke();
         return prepared.SafeId;
     }
@@ -666,6 +681,9 @@ public record SerializedMessage
 
 /// <summary>One /find hit: the session file, which message in it (1-based), who wrote it, when, and the text around the match.</summary>
 public record FindHit(string SessionId, int MessageNumber, int MessageCount, string Role, DateTimeOffset? Timestamp, string Snippet);
+
+/// <summary>The latest save: <paramref name="TokenCount"/> says how its token count was arrived at ("exact", "scaled from the last provider count", "estimated from the text").</summary>
+public sealed record LastSave(string Id, DateTimeOffset At, int MessageCount, string TokenCount);
 
 public record SessionInfo
 {

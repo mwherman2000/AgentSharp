@@ -107,6 +107,7 @@ public class AnthropicClient : ILlmClient
             httpRequest.Headers.TryAddWithoutValidation(header.Key, header.Value);
 
         using var response = await _http.SendAsync(httpRequest, ct);
+        NoteRequestId(response);
         await EnsureSuccessAsync(response, ct);
 
         var json = await response.Content.ReadAsStringAsync(ct);
@@ -154,6 +155,7 @@ public class AnthropicClient : ILlmClient
             httpRequest.Headers.TryAddWithoutValidation(header.Key, header.Value);
 
         using var response = await _http.SendAsync(httpRequest, HttpCompletionOption.ResponseHeadersRead, ct);
+        NoteRequestId(response);
         await EnsureSuccessAsync(response, ct);
         idleCts.CancelAfter(_streamingTimeout); // headers arrived -- restart the idle clock for the body
 
@@ -212,7 +214,7 @@ public class AnthropicClient : ILlmClient
             foreach (var header in _http.DefaultRequestHeaders)
                 httpRequest.Headers.TryAddWithoutValidation(header.Key, header.Value);
 
-            using var response = await _http.SendAsync(httpRequest, timeoutCts.Token);
+            using var response = await _http.SendAsync(httpRequest, timeoutCts.Token); // not noted: /status counts tokens, which must not replace the last model request's id
             var body = await response.Content.ReadAsStringAsync(timeoutCts.Token);
             if (response.IsSuccessStatusCode)
             {
@@ -227,6 +229,17 @@ public class AnthropicClient : ILlmClient
         {
             return null;
         }
+    }
+
+    private string? _lastRequestId;
+
+    /// <summary>The id Anthropic gave the most recent request (its "request-id" header), for a support ticket.</summary>
+    public string? LastRequestId => _lastRequestId;
+
+    private void NoteRequestId(HttpResponseMessage response)
+    {
+        if (response.Headers.TryGetValues("request-id", out var values) && values.FirstOrDefault() is { Length: > 0 } id)
+            _lastRequestId = id;
     }
 
     /// <summary>The prompt's size in a usage object: input plus the cache-written and cache-read counts.</summary>
@@ -277,6 +290,7 @@ public class AnthropicClient : ILlmClient
 
             using var response = await _http.SendAsync(httpRequest,
                 stream ? HttpCompletionOption.ResponseHeadersRead : HttpCompletionOption.ResponseContentRead, timeoutCts.Token);
+        NoteRequestId(response);
             await EnsureSuccessAsync(response, timeoutCts.Token);
             using var doc = JsonDocument.Parse(stream
                 ? await ReadStreamedMessageAsync(response, onProgress!, timeoutCts.Token)

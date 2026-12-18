@@ -332,8 +332,8 @@ public class AgentBuilderTests
         Assert.Equal(
             ["Provider", "Model", "Superprompt", "Superprompts", "Handoff stack", "Sync mode", "Debug autosave", "Timeout (streaming)",
              "Timeout (non-streaming)", "Max tokens", "Max iterations", "Tools", "Turns", "Messages", "Pre-compact session",
-             "Context", "Tokens",
-             "Cache", "Session", "Directory", "Git branch", "Pando Intellectual memory", "Shared memory"],
+             "Context", "Context by source", "Largest in context", "Estimator", "Tokens", "Cache", "Session", "Tool calls", "Model waits",
+             "Iterations", "Evidence gaps", "Last saved", "Last request id", "Directory", "Git branch", "Pando Intellectual memory", "Shared memory"],
             rows.Select(r => r.Label));
         Assert.Equal("Handoff stack: (empty)", rows.Single(r => r.Label == "Handoff stack").ToString());
     }

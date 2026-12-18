@@ -199,6 +199,24 @@ public class AgentLoop
 
     public ConversationHistory History => _history;
 
+    /// <summary>How many iterations (model requests, each followed by its tool calls) the last turn used; 0 before any turn.</summary>
+    public int LastTurnIterations { get; private set; }
+
+    /// <summary>The most iterations one turn may use.</summary>
+    public int MaxIterations => _maxIterations;
+
+    /// <summary>Real tokens per estimated token, once the provider has given a count for this conversation; null before.</summary>
+    public double? TokenScale => _history.TokenScale;
+
+    /// <summary>Where this conversation's tokens are going: estimated shares by source, and the largest tool results.</summary>
+    public ContextBreakdown AnalyzeContext()
+    {
+        var request = BuildRequest();
+        var system = (long)((request.SystemPrompt?.Length ?? 0) / HistoryCompactor.CharsPerProseToken);
+        var tools = (long)(System.Text.Json.JsonSerializer.Serialize(request.Tools).Length / HistoryCompactor.CharsPerStructuredToken);
+        return ContextBreakdown.Analyze(_history.Messages, system, tools);
+    }
+
     /// <summary>The system prompt this AgentLoop was built with.</summary>
     public string SystemPrompt => _systemPrompt;
 
@@ -289,6 +307,7 @@ public class AgentLoop
     /// finished on its last allowed iteration ends with it equal to the limit.</summary>
     private void WarnIfOutOfIterations(int iterations)
     {
+        LastTurnIterations = Math.Min(iterations, _maxIterations);
         if (iterations <= _maxIterations) return;
         _output.Warning($"Warning: Agent loop reached maximum iterations ({_maxIterations}). Stopping. " +
             "Send \"continue\" to carry on, or raise the limit with --max-iterations <n> or the AGENT_MAX_ITERATIONS environment variable.");
@@ -464,10 +483,12 @@ public class AgentLoop
             var attemptCt = attemptCts?.Token ?? ct;
 
             var waiting = false;
+            var waitClock = new System.Diagnostics.Stopwatch();
             void EndModelWait()
             {
                 if (!waiting) return;
                 waiting = false;
+                _sessionUsage?.Stats.RecordModelWait(waitClock.Elapsed);
                 _output.ModelWaitEnded();
             }
 
@@ -476,6 +497,7 @@ public class AgentLoop
                 try
                 {
                     waiting = true;
+                    waitClock.Restart();
                     _output.ModelWaitStarted();
                     await foreach (var evt in _llm.StreamAsync(request, attemptCt))
                     {
@@ -486,6 +508,7 @@ public class AgentLoop
                         switch (evt)
                         {
                             case StreamHeartbeat hb:
+                                _sessionUsage?.Stats.RecordHeartbeat(hb.IsPing);
                                 _output.Heartbeat(hb.IsPing);
                                 break;
 
@@ -625,6 +648,7 @@ public class AgentLoop
                 consecutiveStreamErrors++;
                 streamError = true;
                 llmActivity?.SetStatus(ActivityStatusCode.Error, ex.Message);
+                _sessionUsage?.Stats.RecordRetry();
                 _output.TransientError(ex);
 
                 // A dropped connection with nothing received yet: is the network down? If so, wait for it.
@@ -829,6 +853,7 @@ public class AgentLoop
                 // treatment as streaming's "no content at all" case.
                 consecutiveErrors++;
                 llmActivity?.SetStatus(ActivityStatusCode.Error, ex.Message);
+                _sessionUsage?.Stats.RecordRetry();
                 _output.TransientError(ex);
 
                 // A dropped connection: is the network down? If so, wait for it (see the streaming path).
@@ -1360,6 +1385,13 @@ public class AgentLoop
             _turnToolExecutions++;
             _totalToolExecutions++;
 
+            // One place that reports a call's end: the host's callback, and the session's per-tool statistics.
+            void EndTool(ToolResult result, TimeSpan elapsed = default, bool denied = false)
+            {
+                _sessionUsage?.Stats.RecordTool(toolUse.Name, elapsed, result.IsError, denied);
+                OnToolEnd?.Invoke(toolUse.Name, result);
+            }
+
             using var toolActivity = StartSpan($"tool.{toolUse.Name}");
             toolActivity?.SetTag("tool.id", toolUse.Id);
             toolActivity?.SetTag("tool.name", toolUse.Name);
@@ -1378,7 +1410,7 @@ public class AgentLoop
                     Content = parseErrorResult.Output,
                     IsError = true
                 });
-                OnToolEnd?.Invoke(toolUse.Name, parseErrorResult);
+                EndTool(parseErrorResult);
                 continue;
             }
 
@@ -1396,7 +1428,7 @@ public class AgentLoop
                     Content = notAllowedResult.Output,
                     IsError = true
                 });
-                OnToolEnd?.Invoke(toolUse.Name, notAllowedResult);
+                EndTool(notAllowedResult);
                 continue;
             }
 
@@ -1419,13 +1451,15 @@ public class AgentLoop
                         Content = deniedResult.Output,
                         IsError = true
                     });
-                    OnToolEnd?.Invoke(toolUse.Name, deniedResult);
+                    EndTool(deniedResult, denied: true);
                     continue;
                 }
             }
 
             // Execute the tool
+            var runClock = System.Diagnostics.Stopwatch.StartNew();
             var result = await _tools.ExecuteAsync(toolUse.Name, toolUse.Input, ct);
+            runClock.Stop();
 
             toolActivity?.SetTag("tool.is_error", result.IsError);
             toolActivity?.SetTag("tool.output.length", result.Output.Length);
@@ -1439,7 +1473,7 @@ public class AgentLoop
                 IsError = result.IsError
             });
 
-            OnToolEnd?.Invoke(toolUse.Name, result);
+            EndTool(result, runClock.Elapsed);
         }
 
         return toolResults;
