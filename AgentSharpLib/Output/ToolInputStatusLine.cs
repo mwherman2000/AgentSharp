@@ -23,6 +23,7 @@ public sealed class ToolInputStatusLine
     private int _drawnLength;
     private readonly Stopwatch _sinceData = new(); // not running until the request has received something
     private int _pings;
+    private long _promptTokens;                    // the provider's count for this request's prompt; 0 until it says
 
     /// <param name="write">Writes text to the console as it is, with no added line break.</param>
     /// <param name="width">The console width; the line is cut to fit so it never wraps.</param>
@@ -55,6 +56,7 @@ public sealed class ToolInputStatusLine
             // A new request: the last-data timer and ping count start over.
             _sinceData.Reset();
             _pings = 0;
+            _promptTokens = 0;
             Begin(elapsed => FormatWaiting(elapsed) + HeartbeatSuffix());
         }
     }
@@ -89,12 +91,34 @@ public sealed class ToolInputStatusLine
         }
     }
 
-    private string HeartbeatSuffix() =>
-        AgentFlags.Heartbeat ? FormatHeartbeat(_sinceData.IsRunning ? _sinceData.Elapsed : null, _pings) : "";
+    /// <summary>Records the provider's token count for this request's prompt; shown with the heartbeat.</summary>
+    public void PromptTokens(long tokens)
+    {
+        lock (_lock) _promptTokens = tokens;
+    }
 
-    internal static string FormatHeartbeat(TimeSpan? sinceData, int pings) => sinceData is { } since
-        ? $" ({pings} {(pings == 1 ? "ping" : "pings")}, {Time(since)})"
-        : " (nothing received yet)";
+    private string HeartbeatSuffix() => AgentFlags.Heartbeat
+        ? FormatHeartbeat(_sinceData.IsRunning ? _sinceData.Elapsed : null, _pings, _promptTokens,
+            _characters > 0 ? (long)(_characters / AgentSharpLib.Agent.HistoryCompactor.CharsPerStructuredToken) : null)
+        : "";
+
+    /// <summary>
+    /// " (2 pings, 1m 05s; 1,098,968 tokens in, ~1,200 out)": pings so far, time since any data, and the tokens the
+    /// provider counted in the prompt (exact) and the tool call composed so far (estimated, from its characters).
+    /// A ping itself carries no count; these are the last figures the stream gave.
+    /// </summary>
+    internal static string FormatHeartbeat(TimeSpan? sinceData, int pings, long promptTokens = 0, long? outputEstimate = null)
+    {
+        if (sinceData is not { } since) return " (nothing received yet)";
+        var tokens = promptTokens > 0 || outputEstimate > 0
+            ? "; " + string.Join(", ", new[]
+              {
+                  promptTokens > 0 ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{promptTokens:N0} tokens in") : null,
+                  outputEstimate > 0 ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"~{outputEstimate:N0} out") : null,
+              }.Where(t => t is not null))
+            : "";
+        return $" ({pings} {(pings == 1 ? "ping" : "pings")}, {Time(since)}{tokens})";
+    }
 
     public void Stop()
     {

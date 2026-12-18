@@ -584,6 +584,8 @@ public class AgentLoop
                                 lastOutputTokens = ui.OutputTokens;
                                 lastCacheCreationTokens = ui.CacheCreationInputTokens;
                                 lastCacheReadTokens = ui.CacheReadInputTokens;
+                                if ((long)ui.InputTokens + ui.CacheCreationInputTokens + ui.CacheReadInputTokens is > 0 and var promptTokens)
+                                    _output.PromptTokens(promptTokens);
                                 llmActivity?.SetTag("llm.usage.input_tokens", ui.InputTokens);
                                 llmActivity?.SetTag("llm.usage.output_tokens", ui.OutputTokens);
                                 llmActivity?.SetTag("llm.usage.cache_creation_tokens", ui.CacheCreationInputTokens);

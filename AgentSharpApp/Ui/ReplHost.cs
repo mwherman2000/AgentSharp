@@ -333,6 +333,9 @@ public class ReplHost
             // (bounded to a few seconds, and it cannot throw), so it can't hold up or break the save.
             var savedTranscriptPath = WriteTranscript($"{sessionId}.docx", saveOptions);
             await _session.Loop.RefreshTokenCountAsync(ct);
+            // The save is already on disk without a count; add the provider's, so /load lists the real figure, not a guess.
+            if (_session.Loop.EstimateContextTokens() is (var counted, TokenCountKind.Actual))
+                _sessions.RecordProviderTokens(sessionId, counted);
             AnsiConsole.MarkupLine($"[green]Session saved:[/] {Markup.Escape(sessionId)} ({_session.History.Count} messages, {_session.History.QuestionCount} questions, {_session.Loop.DescribeTokenCount()})");
             if (savedTranscriptPath is not null)
                 AnsiConsole.MarkupLine($"[green]Transcript written:[/] {savedTranscriptPath}");
@@ -962,14 +965,14 @@ public class ReplHost
 
     private string ChainLabel(int number, SessionInfo s) =>
         $"{number}. {Markup.Escape(s.Id)} [dim]{LocalTime.Format(s.CreatedAt, LocalTime.Minutes)}, {s.QuestionCount} questions,[/] " +
-        TokenLabel(s.Tokens, _session.Loop.ContextWindowTokens, s.TokensEstimated);
+        TokenLabel(s.Tokens, _session.Loop.ContextWindowTokens, s.TokensEstimated, s.TokensCalibrated);
 
-    /// <summary>"1,264,618 tokens (126%)", or "1,065,345* tokens (106%)" when the count is an estimate; red once over the context window (the session can no longer be sent).</summary>
-    internal static string TokenLabel(long tokens, int contextWindow, bool estimated)
+    /// <summary>"1,264,618 tokens (126%)"; "~1,264,618 tokens (126%)" when it is the provider's count scaled for later growth; "1,065,345* tokens (106%)" when it is only an estimate. Red once over the context window (the session can no longer be sent).</summary>
+    internal static string TokenLabel(long tokens, int contextWindow, bool estimated, bool calibrated = false)
     {
         var percent = tokens * 100 / Math.Max(contextWindow, 1);
         var colour = tokens > contextWindow ? "red" : percent >= 80 ? "yellow" : "dim";
-        return $"[{colour}]{tokens:N0}{(estimated ? "*" : "")} tokens ({percent}%)[/]";
+        return $"[{colour}]{(calibrated ? "~" : "")}{tokens:N0}{(estimated ? "*" : "")} tokens ({percent}%)[/]";
     }
 
     /// <summary>Whether /save under this id would replace a saved session or its transcript.</summary>

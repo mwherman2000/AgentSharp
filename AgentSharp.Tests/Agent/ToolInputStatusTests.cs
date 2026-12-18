@@ -15,6 +15,7 @@ public class ToolInputStatusTests
         public List<string> Events { get; } = [];
         public void ModelWaitStarted() => Events.Add("wait");
         public void Heartbeat(bool isPing) => Events.Add(isPing ? "ping" : "data");
+        public void PromptTokens(long tokens) => Events.Add($"tokens {tokens}");
         public void ModelWaitEnded() => Events.Add("answering");
         public void ToolInputStarted(string toolName) => Events.Add($"start {toolName}");
         public void ToolInputReceived(int totalCharacters) => Events.Add($"received {totalCharacters}");
@@ -90,6 +91,27 @@ public class ToolInputStatusTests
 
         Assert.Equal(["wait", "data", "ping", "answering"], output.Events.Take(4));
     }
+
+    [Fact]
+    public async Task ThePromptTokenCount_IsReported_BeforeTheHeartbeatsThatFollowIt()
+    {
+        var llm = new FakeStreamingLlmClient();
+        llm.Enqueue(new UsageInfo(1_000, 1, CacheCreationInputTokens: 200, CacheReadInputTokens: 5_000), new StreamHeartbeat(IsPing: true),
+            new TextDelta("Done."), new StreamDone("end_turn"));
+        var output = new Recorder();
+
+        await NewLoop(llm, output).RunTurnStreamingAsync("hi");
+
+        Assert.Equal(["wait", "tokens 6200", "ping", "answering"], output.Events.Take(4));   // input + cache written + cache read
+    }
+
+    [Theory]
+    [InlineData(65, 2, 1_098_968, null, " (2 pings, 1m 05s; 1,098,968 tokens in)")]
+    [InlineData(65, 2, 1_098_968, 1_200, " (2 pings, 1m 05s; 1,098,968 tokens in, ~1,200 out)")]
+    [InlineData(3, 1, 0, 40, " (1 ping, 3s; ~40 out)")]
+    [InlineData(3, 1, 0, null, " (1 ping, 3s)")]
+    public void HeartbeatText_ShowsTheTokenCounts_WhenKnown(int seconds, int pings, long promptTokens, int? outputEstimate, string expected) =>
+        Assert.Equal(expected, ToolInputStatusLine.FormatHeartbeat(TimeSpan.FromSeconds(seconds), pings, promptTokens, outputEstimate));
 
     [Theory]
     [InlineData(null, 0, " (nothing received yet)")]

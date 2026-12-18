@@ -145,13 +145,15 @@ public class AnswerEngineTool : ToolBase
 
         // Same feedback as the chat stream's waiting line (/heartbeat toggles it): pings so far and time since any data.
         private int _pings;
+        private long _promptTokens, _answerChars;
         private readonly System.Diagnostics.Stopwatch _sinceData = new();
 
         private string HeartbeatSuffix()
         {
             lock (_lock)
                 return AgentFlags.Heartbeat
-                    ? ToolInputStatusLine.FormatHeartbeat(_sinceData.IsRunning ? _sinceData.Elapsed : null, _pings)
+                    ? ToolInputStatusLine.FormatHeartbeat(_sinceData.IsRunning ? _sinceData.Elapsed : null, _pings, _promptTokens,
+                        _answerChars > 0 ? (long)(_answerChars / AgentSharpLib.Agent.HistoryCompactor.CharsPerProseToken) : null)
                     : "";
         }
 
@@ -175,6 +177,9 @@ public class AnswerEngineTool : ToolBase
                         if (h.IsPing) _pings++;
                     }
                     break;
+                case SearchUsage u:
+                    lock (_lock) _promptTokens = u.PromptTokens;
+                    break;
                 case SearchStarted s:
                     Flush();
                     _searches++;
@@ -190,6 +195,7 @@ public class AnswerEngineTool : ToolBase
                     Say($"  search failed: {f.ErrorCode}");
                     break;
                 case AnswerDelta d:
+                    lock (_lock) _answerChars += d.Text.Length;
                     foreach (var c in d.Text)
                     {
                         if (c == '\n') Flush(keepBlank: true);

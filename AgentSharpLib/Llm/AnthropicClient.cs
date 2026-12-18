@@ -229,6 +229,12 @@ public class AnthropicClient : ILlmClient
         }
     }
 
+    /// <summary>The prompt's size in a usage object: input plus the cache-written and cache-read counts.</summary>
+    private static long PromptTokensIn(JsonNode? usage) =>
+        usage is JsonObject u
+            ? ((long?)u["input_tokens"] ?? 0) + ((long?)u["cache_creation_input_tokens"] ?? 0) + ((long?)u["cache_read_input_tokens"] ?? 0)
+            : 0;
+
     /// <summary>How many times a paused server-side turn is resumed before the partial answer is returned.</summary>
     private const int MaxPauseResumes = 5;
     private const int MaxWebSearches = 5;
@@ -384,6 +390,8 @@ public class AnthropicClient : ILlmClient
             {
                 case "message_start":
                     Merge(data["message"]?["usage"], usage);
+                    if (PromptTokensIn(data["message"]?["usage"]) is > 0 and var promptTokens)
+                        onProgress(new SearchUsage(promptTokens));
                     Merge(data["message"]?["container"] is { } started ? new JsonObject { ["container"] = started.DeepClone() } : null, message);
                     break;
 

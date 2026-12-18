@@ -78,6 +78,8 @@ public sealed class SpectreAgentOutput : IAgentOutput
 
     public void Heartbeat(bool isPing) => _toolInput.Heartbeat(isPing);
 
+    public void PromptTokens(long tokens) => _toolInput.PromptTokens(tokens);
+
     public void ToolInputStarted(string toolName)
     {
         if (!Console.IsOutputRedirected) _toolInput.Start(toolName);

@@ -67,6 +67,10 @@ public interface IAgentOutput
     /// Only streaming turns report this; the default does nothing.</summary>
     void Heartbeat(bool isPing) { }
 
+    /// <summary>The provider has said how many tokens this request's prompt has (input plus cache), which it does at the
+    /// start of the reply, before any answer. A host may show it beside the heartbeat. The default does nothing.</summary>
+    void PromptTokens(long tokens) { }
+
     /// <summary>The model has started composing a call to a tool. Its input arrives silently, which can take
     /// minutes for a large one, so a host may show progress. Only streaming turns report this; the default does
     /// nothing, as for the two methods below.</summary>

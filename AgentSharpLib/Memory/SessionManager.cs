@@ -63,6 +63,32 @@ public class SessionManager
     }
 
     /// <summary>
+    /// Writes the provider's exact token count into a session already saved. A save is written first so it can never be
+    /// held up by the provider; the count arrives a moment later and is added to the same file here. Never throws:
+    /// returns false if the file is missing, unreadable or cannot be rewritten.
+    /// </summary>
+    public bool RecordProviderTokens(string sessionId, long tokens)
+    {
+        var path = GetSessionPath(Path.GetFileName(sessionId));
+        var tempPath = $"{path}.{Guid.NewGuid():N}.tmp";
+        try
+        {
+            if (tokens <= 0 || !File.Exists(path)) return false;
+            if (System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(path)) is not System.Text.Json.Nodes.JsonObject node) return false;
+            node.Remove("calibrated_tokens");
+            node["provider_tokens"] = tokens;
+            File.WriteAllText(tempPath, node.ToJsonString(JsonOptions));
+            File.Move(tempPath, path, overwrite: true);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            try { File.Delete(tempPath); } catch (Exception) { /* nothing left to clean */ }
+            return false;
+        }
+    }
+
+    /// <summary>
     /// <see cref="SaveAsync"/> for callers that cannot await -- the automatic saves taken in the
     /// middle of a handoff or a /compact. Same file, same rules; returns null on the same failures.
     /// </summary>
@@ -110,8 +136,10 @@ public class SessionManager
             HandoffStack = handoff?.Stack.ToList(),
             HandoffPersona = handoff?.Persona,
             Environment = EnvironmentProvider?.Invoke(),
-            // Only the provider's exact count is kept; an estimate is recomputed from the messages when listed.
+            // The provider's exact count when there is one; else the last exact count scaled for what was added since
+            // (an autosave or shutdown save cannot ask the provider); else nothing, and an estimate is made when listed.
             ProviderTokens = history.ContextTokens() is (var tokens, TokenCountKind.Actual) ? tokens : null,
+            CalibratedTokens = history.ContextTokens() is (var scaled, TokenCountKind.Calibrated) ? scaled : null,
             Messages = history.Messages.Select(SerializeMessage).ToList()
         };
 
@@ -490,8 +518,9 @@ public class SessionManager
                         MessageCount = session.MessageCount,
                         PreviousSessionId = session.PreviousSessionId,
                         QuestionCount = CountQuestions(session),
-                        Tokens = session.ProviderTokens ?? EstimateTokens(session),
-                        TokensEstimated = session.ProviderTokens is null
+                        Tokens = session.ProviderTokens ?? session.CalibratedTokens ?? EstimateTokens(session),
+                        TokensCalibrated = session.ProviderTokens is null && session.CalibratedTokens is not null,
+                        TokensEstimated = session.ProviderTokens is null && session.CalibratedTokens is null
                     });
                 }
             }
@@ -517,9 +546,15 @@ public class SessionManager
     /// </summary>
     private static long EstimateTokens(SessionData session)
     {
-        try { return HistoryCompactor.EstimateTokens(session.Messages.Select(DeserializeMessage)); }
+        try { return HistoryCompactor.EstimateTokens(session.Messages.Select(DeserializeMessage)) + EstimatedRequestOverheadTokens; }
         catch (Exception) { return 0; } // never let a size estimate hide a session from the list
     }
+
+    /// <summary>
+    /// The system prompt and tool definitions every request carries, which a saved session does not hold: about 28,000 for
+    /// a typical persona (Andy: ~21,300 + ~6,600). Added to a listing estimate so it is not short by that much.
+    /// </summary>
+    public const long EstimatedRequestOverheadTokens = 28_000;
 
     private static bool HasText(JsonElement block) =>
         block.ValueKind == JsonValueKind.Object
@@ -614,6 +649,8 @@ public record SessionData
     public SessionEnvironment? Environment { get; init; }
     /// <summary>The provider's own token count for the last request, when it was exact at save time; absent otherwise and in older sessions.</summary>
     public long? ProviderTokens { get; init; }
+    /// <summary>When there was no exact count: the last exact count plus the growth since, scaled (an estimate anchored to a real figure). Absent otherwise.</summary>
+    public long? CalibratedTokens { get; init; }
     public required List<SerializedMessage> Messages { get; init; }
 }
 
@@ -639,8 +676,10 @@ public record SessionInfo
     public string? PreviousSessionId { get; init; }
     /// <summary>Prompts in the session (the number the REPL and transcripts count), a more meaningful size than messages.</summary>
     public int QuestionCount { get; init; }
-    /// <summary>The session's size in tokens: the provider's count when the save recorded one, else <see cref="TokensEstimated"/> from the message text.</summary>
+    /// <summary>The session's size in tokens: the provider's count when the save recorded one, else that count scaled for later growth (<see cref="TokensCalibrated"/>), else an estimate from the message text (<see cref="TokensEstimated"/>).</summary>
     public long Tokens { get; init; }
-    /// <summary>True when <see cref="Tokens"/> is an estimate (no provider count was saved): it leaves out the system prompt and tools, so the real figure is higher.</summary>
+    /// <summary>True when <see cref="Tokens"/> is a pure estimate from the message text (no provider count was ever saved), plus a typical ~28,000 for the system prompt and tools.</summary>
     public bool TokensEstimated { get; init; }
+    /// <summary>True when <see cref="Tokens"/> is the provider's last count scaled for what was added after it: close, but not exact.</summary>
+    public bool TokensCalibrated { get; init; }
 }

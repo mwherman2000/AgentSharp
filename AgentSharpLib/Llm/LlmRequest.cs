@@ -43,6 +43,8 @@ public sealed record AnswerDelta(string Text) : SearchProgress;
 /// <summary>Something arrived on the stream. <paramref name="IsPing"/> is a keep-alive that carries no answer data, and does not
 /// count as progress: a stream that only pings is stalled.</summary>
 public sealed record SearchHeartbeat(bool IsPing) : SearchProgress;
+/// <summary>The provider said how many tokens the request's prompt has (input plus cache), at the start of the reply: known long before the answer.</summary>
+public sealed record SearchUsage(long PromptTokens) : SearchProgress;
 
 /// <summary>An answer given with the provider's server-side web search (see ILlmClient.AskWithWebSearchAsync).</summary>
 public record WebSearchAnswer

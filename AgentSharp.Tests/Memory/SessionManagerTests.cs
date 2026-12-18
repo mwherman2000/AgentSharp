@@ -128,7 +128,7 @@ public class SessionManagerTests : IDisposable
 
         var info = Assert.Single(_manager.ListSessions());
 
-        Assert.Equal(2_000, info.Tokens);
+        Assert.Equal(2_000 + SessionManager.EstimatedRequestOverheadTokens, info.Tokens); // messages plus a typical system prompt and tools
         Assert.True(info.TokensEstimated); // no provider count was ever recorded
     }
 
@@ -148,7 +148,7 @@ public class SessionManagerTests : IDisposable
     }
 
     [Fact]
-    public async Task ListSessions_Estimates_WhenMessagesWereAddedAfterTheProvidersCount()
+    public async Task ListSessions_ScalesTheProvidersCount_WhenMessagesWereAddedAfterIt()
     {
         var history = new ConversationHistory();
         history.AddUserMessage(new string('a', 4000));
@@ -158,8 +158,27 @@ public class SessionManagerTests : IDisposable
 
         var info = Assert.Single(_manager.ListSessions());
 
-        Assert.True(info.TokensEstimated);
-        Assert.Equal(2_000, info.Tokens);
+        Assert.False(info.TokensEstimated);
+        Assert.True(info.TokensCalibrated);
+        Assert.Equal(22_000, info.Tokens); // 20,000 counted + 1,000 estimated growth x scale 2.0 (the cap)
+    }
+
+    [Fact]
+    public async Task RecordProviderTokens_AddsTheExactCountToASavedSession_WhichThenListsAsExact()
+    {
+        var history = new ConversationHistory();
+        history.AddUserMessage(new string('a', 4000));
+        var id = await _manager.SaveAsync(history, "later-counted");
+        Assert.True(Assert.Single(_manager.ListSessions()).TokensEstimated);
+
+        Assert.True(_manager.RecordProviderTokens(id!, 1_098_968));
+        var info = Assert.Single(_manager.ListSessions());
+
+        Assert.Equal(1_098_968, info.Tokens);
+        Assert.False(info.TokensEstimated);
+        Assert.False(info.TokensCalibrated);
+        Assert.Equal(1, _manager.Load(id!)!.Messages.Count);   // the rest of the file is untouched
+        Assert.False(_manager.RecordProviderTokens("no-such-session", 5));
     }
 
     [Theory]
@@ -169,6 +188,10 @@ public class SessionManagerTests : IDisposable
     [InlineData(40_000, 1_000_000, false, "dim", "40,000 tokens (4%)")]
     public void TokenLabel_ShowsTokensAndPercentOfTheWindow_StarWhenEstimated_RedOnceOver(long tokens, int window, bool estimated, string colour, string text)
         => Assert.Equal($"[{colour}]{text}[/]", AgentSharpApp.Ui.ReplHost.TokenLabel(tokens, window, estimated));
+
+    [Fact]
+    public void TokenLabel_MarksAScaledCountWithATilde()
+        => Assert.Equal("[red]~1,098,968 tokens (109%)[/]", AgentSharpApp.Ui.ReplHost.TokenLabel(1_098_968, 1_000_000, estimated: false, calibrated: true));
 
     [Theory]
     [InlineData(null, true, null, null)]
