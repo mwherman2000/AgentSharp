@@ -17,7 +17,7 @@ public class AnthropicClient : ILlmClient
     private readonly string _model;
     private readonly TimeSpan _streamingTimeout;
     private const string ApiUrl = "https://api.anthropic.com/v1/messages";
-    private static readonly TimeSpan CountTokensTimeout = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan CountTokensTimeout = TimeSpan.FromSeconds(60);
     private const string CountTokensUrl = "https://api.anthropic.com/v1/messages/count_tokens";
     private const string ApiVersion = "2023-06-01";
 

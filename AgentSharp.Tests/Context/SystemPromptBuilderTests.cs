@@ -22,6 +22,15 @@ public class SystemPromptBuilderTests : IDisposable
     }
 
     [Fact]
+    public void Build_CarriesTheDateButNotTheTimeOfDay_SoTheProviderCacheSurvivesARestart()
+    {
+        var prompt = new SystemPromptBuilder(_project).Build();
+
+        var line = prompt.Split('\n').Single(l => l.StartsWith("- Current date:", StringComparison.Ordinal)).TrimEnd();
+        Assert.Matches(@"^- Current date: \d{4}-\d{2}-\d{2} \S+$", line);   // a date and a zone, no HH:mm
+    }
+
+    [Fact]
     public void Build_OmitsMemorySection_WhenNoMemoryProvided()
     {
         var prompt = new SystemPromptBuilder(_project).Build();

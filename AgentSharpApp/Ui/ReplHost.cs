@@ -333,6 +333,7 @@ public class ReplHost
             // (bounded to a few seconds, and it cannot throw), so it can't hold up or break the save.
             var savedTranscriptPath = WriteTranscript($"{sessionId}.docx", saveOptions);
             await _session.Loop.RefreshTokenCountAsync(ct);
+            WarnIfCountNotExact();
             // The save is already on disk without a count; add the provider's, so /load lists the real figure, not a guess.
             if (_session.Loop.EstimateContextTokens() is (var counted, TokenCountKind.Actual))
                 _sessions.RecordProviderTokens(sessionId, counted);
@@ -639,7 +640,9 @@ public class ReplHost
                     if (otherDifferences.Count > 0)
                         AnsiConsole.MarkupLine($"[yellow]Saved under different settings (not changed):[/] {Markup.Escape(string.Join("; ", otherDifferences))}");
                 }
+                _sessions.NoteLoaded(loadId, _session.History); // before the resume turn: the file holds exactly this conversation
                 await _session.Loop.RefreshTokenCountAsync(ct); // the provider's own count, when it will say
+                WarnIfCountNotExact();
                 AnsiConsole.MarkupLine($"[green]Session loaded:[/] {Markup.Escape(loadId)} ({history.Count} messages, {history.QuestionCount} questions, {_session.Loop.DescribeTokenCount()})");
                 if (_session.HandoffStack.Count > 0)
                     AnsiConsole.MarkupLine($"[bold]Handoff stack:[/] {Markup.Escape(_session.DescribeHandoffStack())}");
@@ -973,6 +976,13 @@ public class ReplHost
         var percent = tokens * 100 / Math.Max(contextWindow, 1);
         var colour = tokens > contextWindow ? "red" : percent >= 80 ? "yellow" : "dim";
         return $"[{colour}]{(calibrated ? "~" : "")}{tokens:N0}{(estimated ? "*" : "")} tokens ({percent}%)[/]";
+    }
+
+    /// <summary>Says so when the provider would not give an exact token count, so the figure shown (and saved) is not mistaken for one.</summary>
+    private void WarnIfCountNotExact()
+    {
+        if (_session.Loop.EstimateContextTokens().Kind != TokenCountKind.Actual)
+            AnsiConsole.MarkupLine("[yellow]The provider did not give an exact token count (timed out or unavailable); the count shown is scaled or estimated.[/]");
     }
 
     /// <summary>Whether /save under this id would replace a saved session or its transcript.</summary>

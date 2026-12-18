@@ -37,4 +37,5 @@ public static class LocalTime
 
     public const string Seconds = "yyyy-MM-dd HH:mm:ss";
     public const string Minutes = "yyyy-MM-dd HH:mm";
+    public const string Date = "yyyy-MM-dd";
 }

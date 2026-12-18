@@ -206,6 +206,28 @@ public class StatusMetricsTests
     }
 
     [Fact]
+    public void LastSaved_AfterALoad_NamesTheLoadedSession_NotTheAutosaveOfTheOneReplaced()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "agentsharp_lastload_" + Guid.NewGuid().ToString("N")[..8]);
+        try
+        {
+            var sessions = new SessionManager(dir);
+            var old = new ConversationHistory();
+            old.AddUserMessage("one");
+            var saved = new ConversationHistory();
+            saved.AddUserMessage("a"); saved.AddAssistantMessage([new TextBlock { Text = "b" }]);
+            var savedId = sessions.Save(saved, "the-saved-one")!;
+            sessions.Save(old, "load-autosave");                 // the autosave of the conversation being replaced
+
+            var loaded = sessions.Load(savedId)!;
+            sessions.NoteLoaded(savedId, loaded);
+
+            Assert.Equal((savedId, 2), (sessions.LastSaved!.Id, sessions.LastSaved.MessageCount));
+        }
+        finally { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void FormatSize_UsesTheRightUnit()
     {
         Assert.Equal("12 bytes", StatusReport.FormatSize(12));

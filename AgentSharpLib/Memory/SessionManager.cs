@@ -66,6 +66,12 @@ public class SessionManager
         return prepared.SafeId;
     }
 
+    /// <summary>
+    /// Records that <paramref name="history"/> was just loaded from the saved session <paramref name="id"/>, so "last saved"
+    /// names that session (its file already holds this conversation) rather than the autosave of the one it replaced.
+    /// </summary>
+    public void NoteLoaded(string id, ConversationHistory history) => NoteSaved(Path.GetFileName(id), history);
+
     private void NoteSaved(string id, ConversationHistory history) =>
         LastSaved = new LastSave(id, DateTimeOffset.Now, history.Count, history.ContextTokens().Kind switch
         {
