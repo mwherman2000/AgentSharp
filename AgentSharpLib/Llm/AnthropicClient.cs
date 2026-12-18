@@ -366,8 +366,19 @@ public class AnthropicClient : ILlmClient
 
         while (!complete && await reader.ReadLineAsync(idleCts.Token) is { } line)
         {
-            idleCts.CancelAfter(_streamingTimeout);
+            if (line.StartsWith(':') || line == "event: ping")
+            {
+                onProgress(new SearchHeartbeat(IsPing: true));
+                continue;
+            }
             if (!line.StartsWith("data: ") || JsonNode.Parse(line[6..]) is not JsonObject data) continue;
+
+            // Only real events push the stall deadline back out. A ping proves the connection is open, not that the
+            // answer is coming, so a server that sends nothing but pings (e.g. a search that never returns) times out
+            // after StreamingTimeout instead of waiting forever.
+            var isPing = (string?)data["type"] == "ping";
+            onProgress(new SearchHeartbeat(isPing));
+            if (!isPing) idleCts.CancelAfter(_streamingTimeout);
 
             switch ((string?)data["type"])
             {

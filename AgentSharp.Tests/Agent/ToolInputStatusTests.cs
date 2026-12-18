@@ -98,6 +98,13 @@ public class ToolInputStatusTests
     public void HeartbeatText_ShowsTheLastDataAndPings(int? seconds, int pings, string expected) => Assert.Equal(expected,
         ToolInputStatusLine.FormatHeartbeat(seconds is { } s ? TimeSpan.FromSeconds(s) : null, pings));
 
+    [Theory]
+    [InlineData(8, "8s")]
+    [InlineData(60, "1m 00s")]
+    [InlineData(128, "2m 08s")]   // the answer engine's "Still waiting (2m 08s)..." rather than "(128s)"
+    public void Time_IsSecondsUnderAMinute_ThenMinutesAndSeconds(int seconds, string expected) =>
+        Assert.Equal(expected, ToolInputStatusLine.Time(TimeSpan.FromSeconds(seconds)));
+
     [Fact]
     public void WaitingText_ShowsElapsedTime() =>
         Assert.Equal("  Waiting for model... 2m 05s", ToolInputStatusLine.FormatWaiting(TimeSpan.FromSeconds(125)));

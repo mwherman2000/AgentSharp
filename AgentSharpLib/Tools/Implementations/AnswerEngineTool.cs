@@ -84,6 +84,12 @@ public class AnswerEngineTool : ToolBase
         }
         // Only a refusal of the request itself (search not enabled, or not supported by the model) falls back;
         // rate limits, server errors and lost connections are reported as failures.
+        // Not the user's Ctrl+C: the stream went quiet for longer than the timeout (--timeout / AGENT_TIMEOUT_MINUTES).
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return ToolResult.Error("The answer engine stopped responding: no answer data arrived before the timeout, " +
+                "so the request was abandoned. Try again, or ask a narrower question.");
+        }
         catch (HttpRequestException ex) when (ex.StatusCode is HttpStatusCode.BadRequest
             or HttpStatusCode.Forbidden or HttpStatusCode.NotFound)
         {
@@ -134,7 +140,19 @@ public class AnswerEngineTool : ToolBase
         {
             _output = output;
             _interval = interval;
-            _quiet = new Timer(_ => Say($"Still waiting ({_elapsed.Elapsed.TotalSeconds:0}s)..."), null, interval, interval);
+            _quiet = new Timer(_ => Say($"Still waiting ({ToolInputStatusLine.Time(_elapsed.Elapsed)}){HeartbeatSuffix()}..."), null, interval, interval);
+        }
+
+        // Same feedback as the chat stream's waiting line (/heartbeat toggles it): pings so far and time since any data.
+        private int _pings;
+        private readonly System.Diagnostics.Stopwatch _sinceData = new();
+
+        private string HeartbeatSuffix()
+        {
+            lock (_lock)
+                return AgentFlags.Heartbeat
+                    ? ToolInputStatusLine.FormatHeartbeat(_sinceData.IsRunning ? _sinceData.Elapsed : null, _pings)
+                    : "";
         }
 
         public void Say(string message)
@@ -150,6 +168,13 @@ public class AnswerEngineTool : ToolBase
         {
             switch (step)
             {
+                case SearchHeartbeat h:
+                    lock (_lock)
+                    {
+                        _sinceData.Restart();
+                        if (h.IsPing) _pings++;
+                    }
+                    break;
                 case SearchStarted s:
                     Flush();
                     _searches++;
@@ -185,7 +210,7 @@ public class AnswerEngineTool : ToolBase
         {
             Flush();
             var searched = _searches > 0 ? $": {_searches} searches, {_results} results" : "";
-            Say($"Answer engine finished in {_elapsed.Elapsed.TotalSeconds:0}s{searched}.");
+            Say($"Answer engine finished in {ToolInputStatusLine.Time(_elapsed.Elapsed)}{searched}.");
         }
 
         // Web text goes to a terminal: control characters (escape sequences) are dropped.

@@ -40,6 +40,10 @@ public sealed record SearchFailed(string ErrorCode) : SearchProgress;
 /// <summary>The next piece of the answer's text.</summary>
 public sealed record AnswerDelta(string Text) : SearchProgress;
 
+/// <summary>Something arrived on the stream. <paramref name="IsPing"/> is a keep-alive that carries no answer data, and does not
+/// count as progress: a stream that only pings is stalled.</summary>
+public sealed record SearchHeartbeat(bool IsPing) : SearchProgress;
+
 /// <summary>An answer given with the provider's server-side web search (see ILlmClient.AskWithWebSearchAsync).</summary>
 public record WebSearchAnswer
 {

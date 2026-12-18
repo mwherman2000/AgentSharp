@@ -122,7 +122,8 @@ public sealed class ToolInputStatusLine
         return $"  {label} [{new string('#', filled)}{new string('-', width - filled)}] {Time(elapsed)} of {Time(limit)}";
     }
 
-    private static string Time(TimeSpan elapsed) =>
+    /// <summary>"8s" under a minute, otherwise minutes and seconds: "2m 08s".</summary>
+    internal static string Time(TimeSpan elapsed) =>
         elapsed.TotalMinutes >= 1 ? $"{(int)elapsed.TotalMinutes}m {elapsed.Seconds:00}s" : $"{elapsed.Seconds}s";
 
     private void Draw()
