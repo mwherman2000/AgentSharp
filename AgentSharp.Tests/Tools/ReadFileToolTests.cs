@@ -283,7 +283,7 @@ public class ReadFileToolTests : IDisposable
     }
 
     [Fact]
-    public async Task SavedHtml_AdTrackingHiddenAndEmptyFrames_AreDropped_WithNoStub()
+    public async Task SavedHtml_AdTrackingHiddenAndEmptyFrames_AreDropped_ButEachIsListedWithItsReason()
     {
         var output = await SavedPageWithFramesAsync(
             "<p>Main</p>" +
@@ -302,8 +302,17 @@ public class ReadFileToolTests : IDisposable
             ("empty.html", "<html><body><script>x()</script></body></html>"));
 
         Assert.Contains("Main", output);
-        foreach (var gone in new[] { "AD1", "AD2", "PIXEL", "HIDDEN", "INVISIBLE", "not captured", "iframe" })
+        foreach (var gone in new[] { "AD1", "AD2", "PIXEL", "HIDDEN FRAME", "INVISIBLE", "Embedded frame" })
             Assert.DoesNotContain(gone, output);
+
+        // nothing leaves silently: every dropped frame is named, with why
+        Assert.Contains("iframe omitted (ad/tracking): \"advertisement\" ./Page_files/ad1.html", output);
+        Assert.Contains("iframe omitted (ad/tracking): ./Page_files/ads.html", output);
+        Assert.Contains("iframe omitted (hidden or 1px): ./Page_files/q.html", output);
+        Assert.Contains("iframe omitted (hidden or 1px): ./Page_files/h.html", output);
+        Assert.Contains("iframe omitted (hidden or 1px): ./Page_files/o.html", output);
+        Assert.Contains("iframe omitted (ad/tracking): //www.googletagmanager.com", output);
+        Assert.Contains("iframe omitted (loaded, but no readable text): ./Page_files/empty.html", output);
     }
 
     [Fact]
@@ -405,6 +414,22 @@ public class ReadFileToolTests : IDisposable
             };
             return Task.FromResult(resp);
         }
+    }
+
+    [Fact]
+    public async Task SavedHtml_KeepsThePageTitle_AndSvgTextLabels_ButNotIconDrawings()
+    {
+        var filePath = Path.Combine(_tempDir, "Chart.html");
+        await File.WriteAllTextAsync(filePath,
+            "<!-- saved from url=(0027)https://example.com/profile -->\n<html><head><title>Acme &amp; Co | Reviews</title></head><body>" +
+            "<p>Body</p><svg width=\"10\"><path d=\"M0 0\"/></svg>" +
+            "<svg><g><text>Q3 revenue</text><text>$4.2M</text></g></svg></body></html>");
+
+        var output = (await ReadAsync(filePath)).Output;
+
+        Assert.Contains("Title: Acme & Co | Reviews", output);
+        Assert.Contains("Q3 revenue $4.2M", output);
+        Assert.DoesNotContain("<path", output);
     }
 
     [Fact]

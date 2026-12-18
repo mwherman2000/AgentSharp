@@ -44,10 +44,19 @@ internal static partial class FrameInliner
             ct.ThrowIfCancellationRequested();
             var src = frame.GetAttribute("src");
 
-            if (IsHidden(frame) || LooksLikeAdOrTracking(frame, src) || ++state.Frames > MaxFrames)
+            // Every frame that leaves the page is accounted for. Ads, trackers and hidden frames hold nothing a
+            // reader sees, but the classification is a heuristic, so each is listed with its reason: a wrongly
+            // dropped content frame shows up by name instead of vanishing.
+            string? omit = IsHidden(frame) ? "hidden or 1px" : LooksLikeAdOrTracking(frame, src) ? "ad/tracking" : null;
+            if (omit is not null)
             {
-                if (state.Frames > MaxFrames) notes.Add($"iframe: {src ?? "(srcdoc)"} (frame limit reached, not captured)");
+                notes.Add($"iframe omitted ({omit}): {Describe(frame, src)}");
                 frame.Remove();
+                continue;
+            }
+            if (++state.Frames > MaxFrames)
+            {
+                Stub(frame, src ?? "(srcdoc)", notes, "frame limit reached, not captured");
                 continue;
             }
 
@@ -59,6 +68,7 @@ internal static partial class FrameInliner
             {
                 if (string.IsNullOrWhiteSpace(src) || src.StartsWith("about:", StringComparison.OrdinalIgnoreCase))
                 {
+                    notes.Add($"iframe omitted (no address to load): {Describe(frame, src)}");
                     frame.Remove();
                     continue;
                 }
@@ -89,6 +99,7 @@ internal static partial class FrameInliner
                 var inner = await doc.Context.OpenAsync(req => req.Content(html), ct);
                 await InlineAsync(inner, source, frameBase, notes, state, depth + 1, ct);
 
+                CrawlWebTool.KeepSvgText(inner);
                 foreach (var noise in inner.QuerySelectorAll("script, style, noscript, svg, link, meta, template"))
                     noise.Remove();
                 foreach (var img in inner.QuerySelectorAll("img"))
@@ -101,9 +112,9 @@ internal static partial class FrameInliner
                 var text = Normalize(inner.Body?.TextContent);
                 if (text.Length == 0 || parentText.Contains(text, StringComparison.Ordinal))
                 {
-                    // nothing to read, or every word is already on the parent page
-                    if (text.Length == 0 && source.NoteEmptyFrames && src is not null)
-                        notes.Add($"iframe: {src} (fetched, but no readable text -- likely script-rendered)");
+                    notes.Add(text.Length == 0
+                        ? $"iframe omitted (loaded, but no readable text{(source.NoteEmptyFrames ? " -- may be script-rendered" : "")}): {Describe(frame, src)}"
+                        : $"iframe omitted (its text is already on the page): {Describe(frame, src)}");
                     frame.Remove();
                     continue;
                 }
@@ -117,6 +128,13 @@ internal static partial class FrameInliner
                 if (key is not null) state.Active.Remove(key);
             }
         }
+    }
+
+    private static string Describe(IElement frame, string? src)
+    {
+        var label = string.Join(' ', new[] { frame.GetAttribute("title"), frame.GetAttribute("name") }.Where(v => !string.IsNullOrWhiteSpace(v)));
+        var where = string.IsNullOrWhiteSpace(src) ? "(srcdoc)" : src.Length > 120 ? src[..120] + "..." : src;
+        return label.Length > 0 ? $"\"{label}\" {where}" : where;
     }
 
     private static void Stub(IElement frame, string src, List<string> notes, string reason)

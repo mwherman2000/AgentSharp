@@ -772,6 +772,7 @@ public class CrawlWebTool : ToolBase
         if (frameSource is not null)
             await FrameInliner.InlineAsync(document, frameSource, unresolvedImages, ct);
 
+        KeepSvgText(document);
         foreach (var noise in document.QuerySelectorAll("script, style, noscript, iframe, svg, link, meta, template"))
             noise.Remove();
 
@@ -859,6 +860,22 @@ public class CrawlWebTool : ToolBase
         // best-effort fallback already does -- noisier, but not silently mistaken.
         var markdown = converter.Convert(document.Body?.InnerHtml ?? html);
         return (markdown.Trim(), unresolvedImages);
+    }
+
+    /// <summary>
+    /// An inline SVG is an icon or a drawing, removed with the rest of the noise -- but a chart or diagram can carry its
+    /// labels as &lt;text&gt;, which a reader does see. Those labels stay, in place of the drawing.
+    /// </summary>
+    internal static void KeepSvgText(AngleSharp.Dom.IDocument document)
+    {
+        foreach (var svg in document.QuerySelectorAll("svg").ToList())
+        {
+            var labels = svg.QuerySelectorAll("text").Select(t => t.TextContent.Trim()).Where(t => t.Length > 0).ToList();
+            if (labels.Count == 0) continue;
+            var span = document.CreateElement("span");
+            span.TextContent = string.Join(" ", labels);
+            svg.Replace(span);
+        }
     }
 
     // For a whole saved page, the leftover raw HTML is UI machinery, not content. Elements with nothing a reader

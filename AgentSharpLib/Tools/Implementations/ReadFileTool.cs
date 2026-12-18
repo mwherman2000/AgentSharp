@@ -27,6 +27,26 @@ public class ReadFileTool : ToolBase
         required = new[] { "path" }
     });
 
+    /// <summary>
+    /// A browser-saved page as Markdown (the text a reader sees, frames spliced in, images pointed at the local copies),
+    /// with whatever could not be captured listed at the end. Shared by read_file and grep so both see the same text.
+    /// </summary>
+    internal static async Task<string> SavedPageToMarkdownAsync(string path, SavedWebPage.Info saved, CancellationToken ct)
+    {
+        var html = await File.ReadAllTextAsync(path, ct);
+        var baseUri = saved.SourceUrl ?? new Uri(path);
+        var (markdown, unresolved) = await CrawlWebTool.ConvertToMarkdownAsync(html, baseUri, ct, Path.GetDirectoryName(path), cleanMarkup: true);
+        // The converter reads the body only, so the page's own title (the browser tab) would otherwise be lost.
+        var title = System.Text.RegularExpressions.Regex.Match(html, @"<title[^>]*>(.*?)</title>",
+            System.Text.RegularExpressions.RegexOptions.Singleline | System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        if (title.Success && System.Net.WebUtility.HtmlDecode(title.Groups[1].Value).Trim() is { Length: > 0 } t)
+            markdown = $"Title: {t}\n\n" + markdown;
+        if (unresolved.Count > 0)
+            markdown += "\n\n[NOT CAPTURED -- images or frames left out; flag these, do not drop them silently]\n" +
+                        string.Join('\n', unresolved.Select(src => $"- {src}"));
+        return markdown;
+    }
+
     public override async Task<ToolResult> ExecuteAsync(JsonElement input, CancellationToken ct = default)
     {
         var requestedPath = GetRequiredString(input, "path");
@@ -46,15 +66,10 @@ public class ReadFileTool : ToolBase
             // Ordinary .html source files (a repo's own pages) stay raw: they are code to be read.
             if (!raw && SavedWebPage.Detect(path) is { } saved)
             {
-                var html = await File.ReadAllTextAsync(path, ct);
-                var baseUri = saved.SourceUrl ?? new Uri(path);
-                var (markdown, unresolved) = await CrawlWebTool.ConvertToMarkdownAsync(html, baseUri, ct, Path.GetDirectoryName(path), cleanMarkup: true);
+                var markdown = await SavedPageToMarkdownAsync(path, saved, ct);
                 var header = $"[Saved web page ({saved.Evidence}), converted to Markdown" +
                              (saved.SourceUrl is null ? "" : $"; source: {saved.SourceUrl}") +
                              "; pass raw=true for the HTML itself]\n\n";
-                if (unresolved.Count > 0)
-                    markdown += "\n\n[NOT CAPTURED -- images or frames left out; flag these, do not drop them silently]\n" +
-                                string.Join('\n', unresolved.Select(src => $"- {src}"));
                 return ToolResult.Success(header + markdown);
             }
 
