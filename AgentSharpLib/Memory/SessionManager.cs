@@ -318,6 +318,7 @@ public class SessionManager
                 catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException) { continue; }
                 if (data is null) continue;
 
+                var personas = PersonaNames(id, data);
                 for (var i = data.Messages.Count - 1; i >= 0; i--)
                 {
                     var message = data.Messages[i];
@@ -325,12 +326,49 @@ public class SessionManager
                     var at = body.IndexOf(text, StringComparison.OrdinalIgnoreCase);
                     if (at < 0) continue;
                     if (message.Timestamp is { } stamp && !seenMessages.Add((stamp, message.Role, body))) continue;
-                    hits.Add(new FindHit(id, i + 1, data.Messages.Count, message.Role, message.Timestamp, Snippet(body, at, text.Length)));
+                    // Who wrote it: "user", the persona's full name for an assistant reply, or the kind of local record.
+                    var who = message.Role != "assistant" ? message.Role : message.Kind switch
+                    {
+                        "hnd" => "handoff", "cmp" => "compact", "sts" => "status", "err" => "error", _ => personas[i]
+                    };
+                    hits.Add(new FindHit(id, i + 1, data.Messages.Count, who, message.Timestamp, Snippet(body, at, text.Length)));
                     if (hits.Count >= limit) return hits;
                 }
             }
         }
         return hits;
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex HandoffRecord =
+        new(@"^(?:Handoff|Return): (?<from>.+?) -> (?<to>.+?)(?: \(|\. Handoff stack|$)", System.Text.RegularExpressions.RegexOptions.Singleline);
+
+    /// <summary>
+    /// The persona that was answering at each message (the full name, "Andy Pando"), in step with <see cref="SessionData.Messages"/>.
+    /// The handoff records in the history say where it changed, so the start is the "from" of the first one; with none (never
+    /// handed over, or they were dropped by /compact) it is the persona in charge when saved, else the one the session id starts with.
+    /// "assistant" when nothing says.
+    /// </summary>
+    private static string[] PersonaNames(string sessionId, SessionData data)
+    {
+        string? NameOf(string? key)
+        {
+            if (string.IsNullOrEmpty(key)) return null;
+            try { return AgentSharpLib.Context.SystemPromptBuilder.ResolveAgentName(key); }
+            catch (ArgumentException) { return null; }
+        }
+
+        var records = data.Messages.Select(m => m.Kind == "hnd" ? HandoffRecord.Match(MessageText(m)) : null).ToList();
+        var current = records.FirstOrDefault(r => r is { Success: true })?.Groups["from"].Value
+                      ?? NameOf(data.HandoffPersona)
+                      ?? NameOf(sessionId.Split('-')[0])
+                      ?? "assistant";
+        var names = new string[data.Messages.Count];
+        for (var i = 0; i < names.Length; i++)
+        {
+            if (records[i] is { Success: true } record) current = record.Groups["to"].Value;
+            names[i] = current;
+        }
+        return names;
     }
 
     private static string MessageText(SerializedMessage message)

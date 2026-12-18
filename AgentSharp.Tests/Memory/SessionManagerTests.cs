@@ -201,6 +201,25 @@ public class SessionManagerTests : IDisposable
     }
 
     [Fact]
+    public async Task Find_NamesThePersonaThatAnswered_FollowingTheHandoffRecords()
+    {
+        var history = new ConversationHistory();
+        history.AddUserMessage("one");
+        history.AddAssistantMessage(AgentSharpLib.Llm.ChatMessage.AssistantText("lentils from Andy"));
+        history.AddHandoffRecord("Handoff: Andy Pando -> Lesley Pando (soil question). Handoff stack: Andy Pando > Lesley Pando (current)");
+        history.AddUserMessage("two");
+        history.AddAssistantMessage(AgentSharpLib.Llm.ChatMessage.AssistantText("lentils from Lesley"));
+        history.AddHandoffRecord("Return: Lesley Pando -> Andy Pando. Handoff stack: Andy Pando (current)");
+        history.AddAssistantMessage(AgentSharpLib.Llm.ChatMessage.AssistantText("lentils again from Andy"));
+        await _manager.SaveAsync(history, "andy-saved-x");
+
+        var who = _manager.Find("lentils", 10, _manager.ListSessions()).Select(h => h.Role).ToList();
+
+        // Newest first: Andy (after the return), Lesley, then Andy again before the first handoff.
+        Assert.Equal(["Andy Pando", "Lesley Pando", "Andy Pando"], who);
+    }
+
+    [Fact]
     public void SelectChainHeads_SkipsSessionsAnotherSessionContinues_AndKeepsNumbers()
     {
         // Newest first, as ListSessions returns them: c continues b, b continues a; d stands alone.
