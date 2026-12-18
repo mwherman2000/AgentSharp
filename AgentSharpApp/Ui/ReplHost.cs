@@ -960,8 +960,17 @@ public class ReplHost
             AnsiConsole.MarkupLine($"[dim]First {limit} hits; /find {limit * 2} {Markup.Escape(shownText)} shows more. /load <n> continues a session.[/]");
     }
 
-    private static string ChainLabel(int number, SessionInfo s) =>
-        $"{number}. {Markup.Escape(s.Id)} [dim]{LocalTime.Format(s.CreatedAt, LocalTime.Minutes)}, {s.QuestionCount} questions[/]";
+    private string ChainLabel(int number, SessionInfo s) =>
+        $"{number}. {Markup.Escape(s.Id)} [dim]{LocalTime.Format(s.CreatedAt, LocalTime.Minutes)}, {s.QuestionCount} questions,[/] " +
+        TokenLabel(s.Tokens, _session.Loop.ContextWindowTokens, s.TokensEstimated);
+
+    /// <summary>"1,264,618 tokens (126%)", or "1,065,345* tokens (106%)" when the count is an estimate; red once over the context window (the session can no longer be sent).</summary>
+    internal static string TokenLabel(long tokens, int contextWindow, bool estimated)
+    {
+        var percent = tokens * 100 / Math.Max(contextWindow, 1);
+        var colour = tokens > contextWindow ? "red" : percent >= 80 ? "yellow" : "dim";
+        return $"[{colour}]{tokens:N0}{(estimated ? "*" : "")} tokens ({percent}%)[/]";
+    }
 
     /// <summary>Whether /save under this id would replace a saved session or its transcript.</summary>
     private bool SaveTargetsExist(string id) =>

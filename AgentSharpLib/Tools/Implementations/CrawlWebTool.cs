@@ -762,7 +762,10 @@ public class CrawlWebTool : ToolBase
         // output instead of being dropped -- fine for an occasional real embed
         // inside isolated post content, actively harmful when converting a whole
         // arbitrary page body (web_fetch) that's mostly this kind of noise.
-        foreach (var noise in document.QuerySelectorAll("script, style, noscript, iframe, svg, link, meta"))
+        // <template> too: its contents are inert (never displayed), live in a separate fragment that the selector above
+        // cannot reach, and pass through to the Markdown whole -- LinkedIn's saved profile page carries 2.4M characters of
+        // CSS in a <style> inside one.
+        foreach (var noise in document.QuerySelectorAll("script, style, noscript, iframe, svg, link, meta, template"))
             noise.Remove();
 
         // Presentational only, never content -- but worth stripping explicitly rather

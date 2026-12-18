@@ -110,6 +110,8 @@ public class SessionManager
             HandoffStack = handoff?.Stack.ToList(),
             HandoffPersona = handoff?.Persona,
             Environment = EnvironmentProvider?.Invoke(),
+            // Only the provider's exact count is kept; an estimate is recomputed from the messages when listed.
+            ProviderTokens = history.ContextTokens() is (var tokens, TokenCountKind.Actual) ? tokens : null,
             Messages = history.Messages.Select(SerializeMessage).ToList()
         };
 
@@ -487,7 +489,9 @@ public class SessionManager
                         CreatedAt = session.CreatedAt,
                         MessageCount = session.MessageCount,
                         PreviousSessionId = session.PreviousSessionId,
-                        QuestionCount = CountQuestions(session)
+                        QuestionCount = CountQuestions(session),
+                        Tokens = session.ProviderTokens ?? EstimateTokens(session),
+                        TokensEstimated = session.ProviderTokens is null
                     });
                 }
             }
@@ -506,6 +510,16 @@ public class SessionManager
     /// </summary>
     private static int CountQuestions(SessionData session) =>
         session.PromptOffset + session.Messages.Count(m => m.Role == MessageRole.User && m.Content.Any(HasText));
+
+    /// <summary>
+    /// The messages' size in tokens, estimated from their text (see <see cref="HistoryCompactor"/>). A saved session keeps no
+    /// provider count, and the estimate leaves out the system prompt and tool definitions (~28,000), so the real figure is higher.
+    /// </summary>
+    private static long EstimateTokens(SessionData session)
+    {
+        try { return HistoryCompactor.EstimateTokens(session.Messages.Select(DeserializeMessage)); }
+        catch (Exception) { return 0; } // never let a size estimate hide a session from the list
+    }
 
     private static bool HasText(JsonElement block) =>
         block.ValueKind == JsonValueKind.Object
@@ -598,6 +612,8 @@ public record SessionData
     public string? HandoffPersona { get; init; }
     /// <summary>The running environment when saved (provider, model, switches); absent in sessions saved before it was recorded.</summary>
     public SessionEnvironment? Environment { get; init; }
+    /// <summary>The provider's own token count for the last request, when it was exact at save time; absent otherwise and in older sessions.</summary>
+    public long? ProviderTokens { get; init; }
     public required List<SerializedMessage> Messages { get; init; }
 }
 
@@ -623,4 +639,8 @@ public record SessionInfo
     public string? PreviousSessionId { get; init; }
     /// <summary>Prompts in the session (the number the REPL and transcripts count), a more meaningful size than messages.</summary>
     public int QuestionCount { get; init; }
+    /// <summary>The session's size in tokens: the provider's count when the save recorded one, else <see cref="TokensEstimated"/> from the message text.</summary>
+    public long Tokens { get; init; }
+    /// <summary>True when <see cref="Tokens"/> is an estimate (no provider count was saved): it leaves out the system prompt and tools, so the real figure is higher.</summary>
+    public bool TokensEstimated { get; init; }
 }

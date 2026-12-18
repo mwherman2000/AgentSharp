@@ -1,4 +1,5 @@
 using System.Text.Json;
+using AgentSharpLib.Tools;
 using AgentSharpLib.Tools.Implementations;
 
 namespace AgentSharp.Tests.Tools;
@@ -111,6 +112,126 @@ public class ReadFileToolTests : IDisposable
         Assert.Contains("11\tline 11", result.Output);
         Assert.Contains("15\tline 15", result.Output);
         Assert.DoesNotContain("16\t", result.Output);
+    }
+
+    private const string NoisyPage =
+        "<html><head><script>var junk = 'SCRIPTNOISE';</script></head><body><h1>Real Heading</h1><p>Real content.</p></body></html>";
+
+    private async Task<ToolResult> ReadAsync(string filePath, string extra = "")
+    {
+        var input = JsonDocument.Parse($$$"""{"path": "{{{filePath.Replace("\\", "\\\\")}}}"{{{extra}}}}""").RootElement;
+        return await _tool.ExecuteAsync(input);
+    }
+
+    [Fact]
+    public async Task Html_WithSavedFromUrlComment_IsConvertedToMarkdown()
+    {
+        var filePath = Path.Combine(_tempDir, "page.html");
+        await File.WriteAllTextAsync(filePath, "<!DOCTYPE html>\n<!-- saved from url=(0027)https://example.com/profile -->\n" + NoisyPage);
+
+        var result = await ReadAsync(filePath);
+
+        Assert.False(result.IsError);
+        Assert.Contains("Real Heading", result.Output);
+        Assert.DoesNotContain("SCRIPTNOISE", result.Output);
+        Assert.Contains("saved from url", result.Output);
+        Assert.Contains("https://example.com/profile", result.Output);
+    }
+
+    [Fact]
+    public async Task Html_WithRealChromeHeader_IsConverted()
+    {
+        // Verbatim from a Chrome "Save as" of a LinkedIn profile.
+        var filePath = Path.Combine(_tempDir, "Danny Allen Fieldberg _ LinkedIn.html");
+        await File.WriteAllTextAsync(filePath,
+            "<!-- saved from url=(0058)https://www.linkedin.com/in/danny-allen-fieldberg-a7a3736/ -->\n" + NoisyPage);
+
+        var result = await ReadAsync(filePath);
+
+        Assert.DoesNotContain("SCRIPTNOISE", result.Output);
+        Assert.Contains("https://www.linkedin.com/in/danny-allen-fieldberg-a7a3736/", result.Output);
+    }
+
+    [Fact]
+    public async Task SavedHtml_DropsTemplateContents_WhereLinkedInKeepsItsStylesheets()
+    {
+        var filePath = Path.Combine(_tempDir, "profile.html");
+        await File.WriteAllTextAsync(filePath,
+            "<!-- saved from url=(0058)https://www.linkedin.com/in/danny-allen-fieldberg-a7a3736/ -->\n" +
+            "<html><body><h1>Real Heading</h1><template><style>.TEMPLATECSS{color:red}</style><p>TEMPLATEBODY</p></template></body></html>");
+
+        var result = await ReadAsync(filePath);
+
+        Assert.Contains("Real Heading", result.Output);
+        Assert.DoesNotContain("TEMPLATECSS", result.Output);
+        Assert.DoesNotContain("TEMPLATEBODY", result.Output);
+    }
+
+    [Fact]
+    public async Task Html_WithSingleFileBanner_IsConverted()
+    {
+        var filePath = Path.Combine(_tempDir, "sf.html");
+        await File.WriteAllTextAsync(filePath, "<!DOCTYPE html><!--\n Page saved with SingleFile \n url: https://example.com/x \n-->" + NoisyPage);
+
+        var result = await ReadAsync(filePath);
+
+        Assert.DoesNotContain("SCRIPTNOISE", result.Output);
+        Assert.Contains("SingleFile", result.Output);
+    }
+
+    [Theory]
+    [InlineData("About Us_files")]
+    [InlineData("About Us.files")]
+    [InlineData("About Us_fichiers")]
+    [InlineData("About Us")]
+    public async Task Html_WithSiblingResourceFolder_IsConverted(string folder)
+    {
+        var filePath = Path.Combine(_tempDir, "About Us.html");
+        await File.WriteAllTextAsync(filePath, NoisyPage);
+        Directory.CreateDirectory(Path.Combine(_tempDir, folder));
+
+        var result = await ReadAsync(filePath);
+
+        Assert.DoesNotContain("SCRIPTNOISE", result.Output);
+        Assert.Contains("Real Heading", result.Output);
+        Assert.Contains("resource folder", result.Output);
+    }
+
+    [Fact]
+    public async Task Html_WithoutAnySavedMarker_StaysRaw()
+    {
+        // An ordinary source page, even next to an unrelated folder.
+        var filePath = Path.Combine(_tempDir, "index.html");
+        await File.WriteAllTextAsync(filePath, NoisyPage);
+        Directory.CreateDirectory(Path.Combine(_tempDir, "assets"));
+        Directory.CreateDirectory(Path.Combine(_tempDir, "index2_files"));
+
+        var result = await ReadAsync(filePath);
+
+        Assert.Contains("SCRIPTNOISE", result.Output);
+        Assert.Contains("1\t<html>", result.Output);
+    }
+
+    [Fact]
+    public async Task SavedHtml_WithRawTrue_StaysRaw()
+    {
+        var filePath = Path.Combine(_tempDir, "page.html");
+        await File.WriteAllTextAsync(filePath, "<!-- saved from url=(0027)https://example.com/profile -->\n" + NoisyPage);
+
+        var result = await ReadAsync(filePath, ", \"raw\": true");
+
+        Assert.Contains("SCRIPTNOISE", result.Output);
+    }
+
+    [Fact]
+    public async Task NonHtml_WithSavedFromUrlText_IsNotConverted()
+    {
+        var filePath = Path.Combine(_tempDir, "notes.txt");
+        await File.WriteAllTextAsync(filePath, "<!-- saved from url=(0027)https://example.com/profile -->\n" + NoisyPage);
+
+        var result = await ReadAsync(filePath);
+
+        Assert.Contains("SCRIPTNOISE", result.Output);
     }
 
     [Fact]

@@ -118,6 +118,58 @@ public class SessionManagerTests : IDisposable
         Assert.Equal(history.QuestionCount, info.QuestionCount); // the same number /load and the prompt show
     }
 
+    [Fact]
+    public async Task ListSessions_ReportsEstimatedTokens_MatchingTheHistoryEstimate()
+    {
+        var history = new ConversationHistory();
+        history.AddUserMessage(new string('a', 4000));                                                                  // ~1,000 tokens of prose
+        history.AddToolResults([new AgentSharpLib.Llm.ToolResultBlock { ToolUseId = "t", Content = new string('x', 2500) }]); // ~1,000 of tool output
+        await _manager.SaveAsync(history, "sized");
+
+        var info = Assert.Single(_manager.ListSessions());
+
+        Assert.Equal(2_000, info.Tokens);
+        Assert.True(info.TokensEstimated); // no provider count was ever recorded
+    }
+
+    [Fact]
+    public async Task ListSessions_UsesTheProvidersCount_WhenTheSaveHadAnExactOne()
+    {
+        var history = new ConversationHistory();
+        history.AddUserMessage(new string('a', 4000));
+        history.AddAssistantMessage([new AgentSharpLib.Llm.TextBlock { Text = "ok" }]);
+        history.RecordPromptUsage(realPromptTokens: 1_264_618);
+        await _manager.SaveAsync(history, "counted-by-provider");
+
+        var info = Assert.Single(_manager.ListSessions());
+
+        Assert.Equal(1_264_618, info.Tokens);
+        Assert.False(info.TokensEstimated);
+    }
+
+    [Fact]
+    public async Task ListSessions_Estimates_WhenMessagesWereAddedAfterTheProvidersCount()
+    {
+        var history = new ConversationHistory();
+        history.AddUserMessage(new string('a', 4000));
+        history.RecordPromptUsage(realPromptTokens: 20_000);
+        history.AddUserMessage(new string('b', 4000)); // after the count: no longer exact
+        await _manager.SaveAsync(history, "grown");
+
+        var info = Assert.Single(_manager.ListSessions());
+
+        Assert.True(info.TokensEstimated);
+        Assert.Equal(2_000, info.Tokens);
+    }
+
+    [Theory]
+    [InlineData(1_264_618, 1_000_000, false, "red", "1,264,618 tokens (126%)")]
+    [InlineData(1_065_345, 1_000_000, true, "red", "1,065,345* tokens (106%)")]
+    [InlineData(850_000, 1_000_000, true, "yellow", "850,000* tokens (85%)")]
+    [InlineData(40_000, 1_000_000, false, "dim", "40,000 tokens (4%)")]
+    public void TokenLabel_ShowsTokensAndPercentOfTheWindow_StarWhenEstimated_RedOnceOver(long tokens, int window, bool estimated, string colour, string text)
+        => Assert.Equal($"[{colour}]{text}[/]", AgentSharpApp.Ui.ReplHost.TokenLabel(tokens, window, estimated));
+
     [Theory]
     [InlineData(null, true, null, null)]
     [InlineData("  ", true, null, null)]
