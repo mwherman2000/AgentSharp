@@ -51,6 +51,7 @@ AgentTelemetry.Initialize();
 // /compact, before a handoff) go here too.
 var sessions = new SessionManager(Path.Combine(
     Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".agentsharp", "lucy"));
+string? suggestedInput = null; // a command queued for the next prompt: Enter on an empty line runs it
 
 // Personas: the built-in superprompts, plus any files in ~/.agentsharp/superprompts and
 // ./.agentsharp/superprompts, rescanned whenever one is added, changed or deleted.
@@ -128,8 +129,16 @@ while (running)
     if (input is null)
         break; // end of input
     input = CommandLineParser.ExpandAlias(input.Trim());
+    // ReadLine cannot pre-type a line, so a queued suggestion is taken by pressing Enter on an empty line.
+    var queued = suggestedInput;
+    suggestedInput = null;
     if (input.Length == 0)
-        continue;
+    {
+        if (queued is null)
+            continue;
+        input = queued;
+        Console.WriteLine($"(running {input})");
+    }
 
     if (input.StartsWith('/'))
     {
@@ -268,6 +277,12 @@ while (running)
                     PrintSessions(sessionLimit, sessionQuery);
                 else
                     Console.WriteLine("Usage: /sessions [n] [query] (n is the number of most recent sessions to show)");
+                break;
+            case "/find":
+                if (SessionManager.TryParseFindArgument(argument, 10, out var findLimit, out var findText, out var findWholeWord))
+                    PrintFindResults(findText, findLimit, findWholeWord);
+                else
+                    Console.WriteLine("Usage: /find [n] <text> | /find [n] \"word\" (the first n hits, default 10, newest first; in quotes, whole words only)");
                 break;
             case "/status":
                 await PrintStatusAsync();
@@ -491,6 +506,31 @@ async Task<bool> SaveAsync(string? id)
     return true;
 }
 
+// /find: the first hits for the text across the saved sessions, newest chain first, each with the session it is in
+// (the number is the one /sessions lists).
+void PrintFindResults(string text, int limit, bool wholeWord)
+{
+    var all = sessions.ListSessions();
+    var numbers = all.Select((s, i) => (s.Id, Number: i + 1)).ToDictionary(x => x.Id, x => x.Number, StringComparer.OrdinalIgnoreCase);
+    var hits = sessions.Find(text, limit, all, wholeWord);
+    if (hits.Count == 0)
+    {
+        Console.WriteLine($"No saved session contains {(wholeWord ? "the word " : "")}'{text}'.");
+        return;
+    }
+    foreach (var group in hits.GroupBy(h => h.SessionId, StringComparer.OrdinalIgnoreCase))
+    {
+        Console.WriteLine($"{(numbers.TryGetValue(group.Key, out var n) ? n + ". " : "")}{group.Key}");
+        foreach (var hit in group)
+        {
+            var when = hit.Timestamp is { } t ? $", {LocalTime.Format(t, LocalTime.Minutes)}" : "";
+            Console.WriteLine($"    {hit.MessageNumber}/{hit.MessageCount} ({hit.Role}{when}) {hit.Snippet}");
+        }
+    }
+    if (hits.Count == limit)
+        Console.WriteLine($"First {limit} hits; /find {limit * 2} {(wholeWord ? $"\"{text}\"" : text)} shows more. /load <id> continues a session.");
+}
+
 async Task LoadAsync(string? id)
 {
     if (id is null)
@@ -518,7 +558,14 @@ void PrintSessions(int? limit = null, string? query = null)
     var saved = matching.Take(limit ?? matching.Count).ToList();
     if (saved.Count == 0)
     {
-        Console.WriteLine(query is null ? "No saved sessions." : $"No sessions match '{query}'.");
+        if (query is null)
+        {
+            Console.WriteLine("No saved sessions.");
+            return;
+        }
+        Console.WriteLine($"No session IDs match '{query}'. /sessions only checks the IDs, not what was said; /find searches the conversations.");
+        Console.WriteLine($"Press Enter on the empty prompt to run: /find {query}");
+        suggestedInput = $"/find {query}";
         return;
     }
     Console.WriteLine($"{"ID",-24} {"Created",-16} Questions");
@@ -600,6 +647,7 @@ static void PrintHelp(string agentName)
                                             Send a "Checkpoint (/save)" prompt, wait for the reply, then save (and a .docx transcript; the flags shape the transcript only)
           /load, /resume <id>               Continue a saved conversation (sends a "Resumed (/load)" prompt)
           /sessions, /ls [n] [query]        List saved conversations, or those whose id contains the query; n shows only the n most recent
+          /find [n] <text>                  Search what was said in the saved conversations (quote a word for whole words only)
           /status                           Model, superprompts, handoff stack, tools, token usage, directory
           /model                            Show the current provider and model
           /memory, /mem [clear [shared]]    Show memory; clear {agentName}'s, or the shared one

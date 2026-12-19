@@ -860,7 +860,7 @@ public class ReplHost
         var sessions = matching.Take(limit ?? matching.Count).ToList();
         if (sessions.Count == 0)
         {
-            AnsiConsole.MarkupLine(query is null ? "[dim]No saved sessions.[/]" : $"[yellow]No sessions match[/] '{Markup.Escape(query)}'.");
+            ReportNoSessions(query);
             return;
         }
         var table = new Table()
@@ -875,6 +875,20 @@ public class ReplHost
             AnsiConsole.MarkupLine($"[dim]Showing the {sessions.Count} most recent of {matching.Count} {(query is null ? "saved" : "matching")} sessions; /sessions lists all.[/]");
     }
 
+    /// <summary>The next input line, offered ready-typed (Enter runs it, Backspace edits it); set when a /sessions query matched no ID.</summary>
+    private string? _suggestedInput;
+
+    private void ReportNoSessions(string? query)
+    {
+        if (query is null)
+        {
+            AnsiConsole.MarkupLine("[dim]No saved sessions.[/]");
+            return;
+        }
+        AnsiConsole.MarkupLine($"[yellow]No session IDs match[/] '{Markup.Escape(query)}'. [dim]/sessions only checks the IDs, not what was said; /find searches the conversations, so it is queued on the next input line (Enter to run, Backspace to edit).[/]");
+        _suggestedInput = $"/find {query}";
+    }
+
     /// <summary>
     /// /sessions -chains: a nested hierarchy of session ids. Each top-level session (the latest save of a conversation; the
     /// <paramref name="limit"/> most recent) has the session saved before its /compact nested under it, and that one's
@@ -887,7 +901,7 @@ public class ReplHost
         var shown = heads.Take(limit ?? heads.Count).ToList();
         if (shown.Count == 0)
         {
-            AnsiConsole.MarkupLine(query is null ? "[dim]No saved sessions.[/]" : $"[yellow]No sessions match[/] '{Markup.Escape(query)}'.");
+            ReportNoSessions(query);
             return;
         }
         var numbers = all.Select((s, i) => (s.Id, Number: i + 1)).ToDictionary(x => x.Id, x => x.Number, StringComparer.OrdinalIgnoreCase);
@@ -1052,6 +1066,13 @@ public class ReplHost
         // (i.e. showing the user's own in-progress draft).
         var historyIndex = history.Count;
         var draft = string.Empty;
+
+        if (_suggestedInput is { } suggestion)
+        {
+            _suggestedInput = null;
+            current.Append(suggestion);
+            Console.Write(suggestion);
+        }
 
         // While blocked in Console.ReadKey, Ctrl+C is handled inline below rather
         // than via Console.CancelKeyPress: on Windows, the OS delivers the Ctrl+C
