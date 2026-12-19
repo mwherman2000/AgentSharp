@@ -26,7 +26,7 @@ public sealed class PersonaUsageTests : IDisposable
         var reloaded = new PersonaUsage(_dir);
 
         Assert.Equal(2, reloaded.Counts()["ray"]);
-        Assert.Equal(["ray", "andy", "code", "fed"], reloaded.MostUsedFirst(["code", "andy", "fed", "ray"], k => k));
+        Assert.Equal(["ray", "andy", "cody", "fed"], reloaded.MostUsedFirst(["cody", "andy", "fed", "ray"], k => k));
     }
 
     [Fact]

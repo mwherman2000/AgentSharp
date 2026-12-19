@@ -21,7 +21,7 @@ AgentSharp runs each one in the same agent loop, so every Pando Intellectual can
 | `andy` | Andy Pando | | yes | Go-to-market (GTM) Pando Intellectual expert advisor. |
 | `angie` | Angie Pando | | no | AI farming assistant. |
 | `chinai` | China Pando | | yes | World-class analyst on Chinese cyber espionage, hacking, censorship, and AI activity/global AI influence, for journalists, analysts, businesses, and researchers. |
-| `code` | Cody Pando | `cody` | yes | Coding assistant: reads, writes and edits code, runs shell and git. |
+| `cody` | Cody Pando | `code` | yes | Coding assistant: reads, writes and edits code, runs shell and git. |
 | `connie` | Connie Pando | `consort` | yes | CONSORT Pando Intellectual expert who writes, reviews and explains Consort Markdown super prompts, and runs ones the user supplies that no other Pando Intellectual owns. |
 | `connor` | Connor Pando | | no | Estimates stick-built and modular multi-unit residential construction costs, specializing in rural/small-town Southern Alberta projects. |
 | `devman` | DevMan Pando | | yes | Reviews pull requests and code changes for bugs and readability; comments only, never merges or edits. |

@@ -36,7 +36,7 @@ public class PersonaCatalogTests : IDisposable
         var catalog = PersonaCatalog.BuiltIn;
 
         Assert.Empty(catalog.Warnings);
-        Assert.Equal(["andy", "angie", "connie", "donald", "fed", "jeff", "lucy", "raquel", "ray", "jeff-ray", "rosie", "code", "alchemist",
+        Assert.Equal(["andy", "angie", "connie", "donald", "fed", "jeff", "lucy", "raquel", "ray", "jeff-ray", "rosie", "cody", "alchemist",
             "airia", "chinai", "connor", "devman", "erica", "erica2", "expert-steven", "fr-chin", "fr-chow", "keeper", "lesley", "maxine", "pope7", "robin", "tomasz", "tracey", "uu3c"], catalog.Keys);
         Assert.Equal("Andy Pando", catalog.Personas[0].Name);
         Assert.StartsWith("**You are Andy Pando", catalog.Personas[0].Prompt);
@@ -48,16 +48,16 @@ public class PersonaCatalogTests : IDisposable
         var catalog = PersonaCatalog.BuiltIn;
 
         Assert.Equal("connie", catalog.Find("Consort")!.Key);
-        Assert.Equal("code", catalog.Find("cody")!.Key);
+        Assert.Equal("cody", catalog.Find("code")!.Key);
         Assert.Equal("jeff-ray", catalog.Find("RJ")!.Key);
-        Assert.Equal(["andy", "connie", "donald", "lucy", "ray", "code", "alchemist", "airia", "chinai", "devman", "erica2", "expert-steven", "fr-chin", "fr-chow", "keeper", "lesley", "maxine", "pope7", "robin", "tomasz", "tracey", "uu3c"], catalog.HandoffKeys);
+        Assert.Equal(["andy", "connie", "donald", "lucy", "ray", "cody", "alchemist", "airia", "chinai", "devman", "erica2", "expert-steven", "fr-chin", "fr-chow", "keeper", "lesley", "maxine", "pope7", "robin", "tomasz", "tracey", "uu3c"], catalog.HandoffKeys);
     }
 
     [Theory]
     [InlineData("pando", "andy")]    // full name
     [InlineData("JEFF-R", "jeff-ray")] // nickname, any case
     [InlineData("consort", "connie")]  // alias
-    [InlineData(" cody ", "code")]     // surrounding spaces are ignored
+    [InlineData(" code ", "cody")]     // surrounding spaces are ignored
     public void Matching_SearchesNameNicknameAndAliases(string filter, string expected)
     {
         Assert.Contains(expected, PersonaCatalog.BuiltIn.Matching(filter).Select(p => p.Key));

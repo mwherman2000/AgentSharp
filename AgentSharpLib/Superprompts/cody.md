@@ -1,6 +1,6 @@
 ---
 name: Cody Pando
-aliases: cody
+aliases: code
 role: coding assistant: reads, writes and edits code, runs shell and git
 handoff: true
 order: 120
