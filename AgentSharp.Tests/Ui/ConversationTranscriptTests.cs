@@ -232,4 +232,40 @@ public class ConversationTranscriptTests : IDisposable
         Assert.Throws<ArgumentException>(() =>
             ConversationTranscript.Write(SampleHistory(), "prompt", _dir, "somedir/"));
     }
+
+    [Fact]
+    public void Write_StartsWithTheKeyQuestions_LeavingOutGoAheads()
+    {
+        var history = new ConversationHistory();
+        foreach (var prompt in new[] { "what is 2+2?", "go", "Yes, please continue.", "2", "why is that?\n\nSome pasted detail.", "resume" })
+        {
+            history.AddUserMessage(prompt);
+            history.AddAssistantMessage([new TextBlock { Text = "Answer." }]);
+        }
+
+        var text = File.ReadAllText(ConversationTranscript.Write(history, "prompt", _dir, "keys", persona: "andy")).Replace("\r\n", "\n");
+
+        Assert.Contains("## Key questions\n\n- **Q1** What is 2+2?\n- **Q5** Why is that? \u2026\n\n## Q1\n", text);
+    }
+
+    [Theory]
+    [InlineData(@"see C:\Web 7.0\repos\AgentSharp\docs\DGR.docx now", "see ./DGR.docx now")]
+    [InlineData(@"""C:\\Users\\me\\notes.md\nnext""", @"""./notes.md\nnext""")]
+    [InlineData("C:/Program Files (x86)/App/a b.txt", "./a b.txt")]
+    [InlineData("/c/Users/me/x.cs:12 and ~/.claude/settings.json", "./x.cs:12 and ./settings.json")]
+    [InlineData("file:///C:/temp/page.html", "./page.html")]
+    [InlineData(@"C:\first\one.txt, D:\second\two.txt", "./one.txt, ./two.txt")]
+    [InlineData("https://example.com/home/a/b.html and docs/persons.md", "https://example.com/home/a/b.html and docs/persons.md")]
+    public void Write_CutsFullPathsToTheFileName(string prompt, string expected)
+    {
+        var history = new ConversationHistory();
+        history.AddUserMessage("Q: " + prompt);
+        history.AddAssistantMessage([new TextBlock { Text = prompt }]);
+
+        var text = File.ReadAllText(ConversationTranscript.Write(history, "prompt", _dir, "paths"));
+
+        Assert.Contains("Q: " + expected, text);
+        Assert.Contains("## A1", text);
+        Assert.DoesNotContain(prompt == expected ? "./b.html" : prompt, text);
+    }
 }

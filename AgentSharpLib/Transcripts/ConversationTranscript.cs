@@ -74,6 +74,11 @@ public static class ConversationTranscript
         }
         var systemPromptIntro = GetFirstParagraph(systemPrompt);
         var recalledMemory = options?.IncludeMemory == true ? ExtractRecalledMemory(systemPrompt) : null;
+        // Full paths on this device are cut to "./name" everywhere in the file.
+        qaPairs = qaPairs.Select(p => (LocalPaths.Shorten(p.Question),
+            p.Segments.Select(s => s with { Text = LocalPaths.Shorten(s.Text) }).ToList())).ToList();
+        systemPromptIntro = LocalPaths.Shorten(systemPromptIntro);
+        if (recalledMemory is not null) recalledMemory = LocalPaths.Shorten(recalledMemory);
         var generatedAt = DateTime.Now;
         var sessionStats = usage is null ? "" : FormatSessionStats(usage);
 

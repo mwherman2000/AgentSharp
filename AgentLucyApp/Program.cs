@@ -108,6 +108,7 @@ if (commandLine.Prompt is { } oneShotPrompt)
 var running = true;
 object? lastSavedHistory = null; // history object and message count at the last successful /save; /exit skips its save if unchanged
 var lastSavedCount = -1;
+(string Id, TranscriptOptions Options, ConversationHistory History, int Count)? lastSave = null;
 await CheckWebSearchAsync();
 while (running)
 {
@@ -150,8 +151,10 @@ while (running)
                 // Quitting saves first, exactly as /save does (checkpoint turn, session, .docx transcript).
                 // If the save did not happen (Ctrl+C during the checkpoint, a write error) stay, so nothing is lost:
                 // /exit again to retry, or Ctrl+C at the prompt to quit without saving.
-                // Skipped when a /save just ran and nothing has been added since.
-                if (lucy.History.Count > 0 && !(ReferenceEquals(lastSavedHistory, lucy.History) && lastSavedCount == lucy.History.Count) && !await SaveAsync(null))
+                // The checkpoint is skipped when a /save just ran and nothing has been added since. Either way the
+                // status is listed and recorded first, for the record.
+                var alreadySaved = ReferenceEquals(lastSavedHistory, lucy.History) && lastSavedCount == lucy.History.Count;
+                if (lucy.History.Count > 0 && !(alreadySaved ? await AddStatusToLastSaveAsync() : await SaveAsync(null, recordStatus: true)))
                 {
                     Console.WriteLine("Not exiting: the session was not saved. Type /exit to try again, or press Ctrl+C at the prompt to quit without saving.");
                     break;
@@ -452,7 +455,7 @@ bool ConfirmOverwrite(string what)
 
 // Saves the conversation, plus a .docx transcript of it next to the project (same
 // as the main CLI's /save).
-async Task<bool> SaveAsync(string? id)
+async Task<bool> SaveAsync(string? id, bool recordStatus = false)
 {
     // The transcript flags only shape the .docx transcript written with the save;
     // they are stripped before the id reaches the session file.
@@ -487,6 +490,8 @@ async Task<bool> SaveAsync(string? id)
         }
         Console.WriteLine("Checkpoint failed; saving the session anyway.");
     }
+    // /exit: the status goes on the record after the checkpoint, so it is in the files written next.
+    if (recordStatus) await PrintStatusAsync();
     // No name given: <persona>-saved-<date, 24-hour time, zone>, named after the checkpoint turn so it carries the persona in charge now.
     var savedId = await sessions.SaveAsync(lucy.History, id ?? lucy.SaveName("saved"), lucy.HandoffState);
     if (savedId is null)
@@ -503,7 +508,24 @@ async Task<bool> SaveAsync(string? id)
         Console.WriteLine($"Transcript written: {path}");
     lastSavedHistory = lucy.History;
     lastSavedCount = lucy.History.Count;
+    lastSave = (savedId, saveOptions, lucy.History, lucy.History.Count);
     return true;
+}
+
+// /exit just after a /save: the status is added to that session and transcript, with no second checkpoint.
+async Task<bool> AddStatusToLastSaveAsync()
+{
+    await PrintStatusAsync();
+    // Only when this run's own /save is still current (the status record is the one entry added since); a session
+    // that was merely loaded is left as it is.
+    if (lastSave is not { } last || !ReferenceEquals(last.History, lucy.History) || last.Count + 1 != lucy.History.Count)
+        return true;
+    if (await sessions.SaveAsync(lucy.History, last.Id, lucy.HandoffState) is null)
+    {
+        Console.WriteLine($"Could not add the status to session '{last.Id}'.");
+        return false;
+    }
+    return TryWriteTranscript($"{last.Id}.docx", last.Options) is not null;
 }
 
 // /find: the first hits for the text across the saved sessions, newest chain first, each with the session it is in

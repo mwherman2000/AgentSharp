@@ -289,10 +289,11 @@ public class ReplHost
     // The history object and message count as of the last successful save; /exit skips its save if unchanged.
     private object? _lastSavedHistory;
     private int _lastSavedCount = -1;
+    private (string Id, TranscriptOptions Options, ConversationHistory History, int Count)? _lastSave;
 
     /// <summary>/save: a checkpoint turn, then the session and its .docx transcript. <paramref name="argument"/> is
     /// "[id] [--tools] [--no-thinking] [--chain] [--memory]"; with no id the name is "&lt;persona&gt;-saved-&lt;time&gt;". Also what /exit does.</summary>
-    private async Task<bool> SaveAsync(string? argument, CancellationToken ct)
+    private async Task<bool> SaveAsync(string? argument, CancellationToken ct, bool recordStatus = false)
     {
         // The transcript flags only shape the .docx transcript written with the
         // save; they are stripped before the id reaches the session file.
@@ -324,6 +325,8 @@ public class ReplHost
             }
             AnsiConsole.MarkupLine("[yellow]Checkpoint failed; saving the session anyway.[/]");
         }
+        // /exit: the status goes on the record after the checkpoint, so it is in the files written next.
+        if (recordStatus) await RecordStatusAsync(ct);
         // No name given: ray-saved-<date, 24-hour time, zone>. Named here, after the checkpoint turn, so it
         // carries the persona in charge now (the turn may have handed the conversation over).
         var sessionId = await _sessions.SaveAsync(_session.History, saveId.Length > 0 ? saveId : _session.SaveName("saved"), _session.HandoffState);
@@ -342,10 +345,41 @@ public class ReplHost
                 AnsiConsole.MarkupLine($"[green]Transcript written:[/] {savedTranscriptPath}");
             _lastSavedHistory = _session.History;
             _lastSavedCount = _session.History.Count;
+            _lastSave = (sessionId, saveOptions, _session.History, _session.History.Count);
             return true;
         }
         AnsiConsole.MarkupLine($"[red]Error:[/] Could not save session '{Markup.Escape(argument ?? "")}'.");
         return false;
+    }
+
+    /// <summary>/status: prints the listing and records it in the history (and so in /save and the transcript).</summary>
+    private async Task RecordStatusAsync(CancellationToken ct)
+    {
+        // Every row is printed and also collected, so the same listing can be recorded once it is complete.
+        var statusRows = await StatusReport.BuildAsync(_session, ct);
+        foreach (var row in statusRows)
+            AnsiConsole.MarkupLine($"[bold]{row.Label}:[/] {Markup.Escape(row.Value)}{(row.Note is null ? "" : $" [dim]{Markup.Escape(row.Note)}[/]")}");
+        _session.History.AddStatusRecord(string.Join(Environment.NewLine, statusRows));
+    }
+
+    /// <summary>/exit just after a /save: the status is added to that session and transcript, with no second checkpoint.</summary>
+    private async Task<bool> AddStatusToLastSaveAsync(CancellationToken ct)
+    {
+        // Only when this run's own /save is still current; a session that was merely loaded is left as it is.
+        if (_lastSave is not { } last || !ReferenceEquals(last.History, _session.History) || last.Count != _session.History.Count)
+        {
+            await RecordStatusAsync(ct);
+            return true;
+        }
+        await RecordStatusAsync(ct);
+        if (await _sessions.SaveAsync(_session.History, last.Id, _session.HandoffState) is null)
+        {
+            AnsiConsole.MarkupLine($"[yellow]Could not add the status to session '{Markup.Escape(last.Id)}'.[/]");
+            return false;
+        }
+        if (_session.Loop.EstimateContextTokens() is (var counted, TokenCountKind.Actual))
+            _sessions.RecordProviderTokens(last.Id, counted);
+        return WriteTranscript($"{last.Id}.docx", last.Options) is not null;
     }
 
     private async Task<bool> HandleCommandAsync(ParsedCommand command, CancellationToken ct)
@@ -370,10 +404,11 @@ public class ReplHost
                 // default name. An empty conversation has nothing worth saving.
                 // If the save did not happen (Ctrl+C during the checkpoint, a write error) stay, so nothing is lost:
                 // /exit again to retry, or Ctrl+C at the prompt to quit without saving.
-                // Skipped when a /save just ran and nothing has been added since.
+                // The checkpoint is skipped when a /save just ran and nothing has been added since. Either way the
+                // status is listed and recorded first, for the record.
+                var alreadySaved = ReferenceEquals(_lastSavedHistory, _session.History) && _lastSavedCount == _session.History.Count;
                 if (_session.History.Count > 0
-                    && !(ReferenceEquals(_lastSavedHistory, _session.History) && _lastSavedCount == _session.History.Count)
-                    && !await SaveAsync(null, ct))
+                    && !(alreadySaved ? await AddStatusToLastSaveAsync(ct) : await SaveAsync(null, ct, recordStatus: true)))
                 {
                     AnsiConsole.MarkupLine("[yellow]Not exiting: the session was not saved. Type /exit to try again, or press Ctrl+C at the prompt to quit without saving.[/]");
                     break;
@@ -670,12 +705,7 @@ public class ReplHost
                 break;
 
             case CommandType.Status:
-                // Every row is printed and also collected, so the same listing can be recorded in the history
-                // (and so in /save and the transcript) once it is complete.
-                var statusRows = await StatusReport.BuildAsync(_session, ct);
-                foreach (var row in statusRows)
-                    AnsiConsole.MarkupLine($"[bold]{row.Label}:[/] {Markup.Escape(row.Value)}{(row.Note is null ? "" : $" [dim]{Markup.Escape(row.Note)}[/]")}");
-                _session.History.AddStatusRecord(string.Join(Environment.NewLine, statusRows));
+                await RecordStatusAsync(ct);
                 break;
 
             case CommandType.Model:

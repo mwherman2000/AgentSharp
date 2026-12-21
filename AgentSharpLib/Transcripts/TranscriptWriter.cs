@@ -1,5 +1,6 @@
 using System.IO.Compression;
 using System.Text;
+using System.Text.RegularExpressions;
 using AgentSharpLib.Llm;
 using Markdig;
 using Markdig.Extensions.Tables;
@@ -75,6 +76,13 @@ internal static class TranscriptWriter
                 sb.AppendLine($"> {line}");
             sb.AppendLine();
         }
+        if (KeyQuestions(qaPairs, kinds, firstNumber, start) is { Length: > 0 } keyQuestions)
+        {
+            sb.AppendLine("## Key questions");
+            sb.AppendLine();
+            sb.AppendLine(keyQuestions);
+            sb.AppendLine();
+        }
 
         for (int i = start; i < qaPairs.Count; i++)
         {
@@ -97,6 +105,39 @@ internal static class TranscriptWriter
             sb.AppendLine();
         }
         return sb.ToString();
+    }
+
+    /// <summary>Words that, on their own, only tell the assistant to carry on or answer it in passing.</summary>
+    private static readonly HashSet<string> GoAheadWords = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "a", "again", "ahead", "and", "approve", "approved", "b", "c", "continue", "cush", "d", "do", "done", "go", "good",
+        "great", "it", "keep", "going", "more", "n", "next", "no", "nope", "now", "ok", "okay", "on", "perfect", "please",
+        "proceed", "resume", "retry", "stop", "sure", "thank", "thanks", "that", "try", "y", "yeah", "yep", "yes", "you",
+    };
+
+    /// <summary>
+    /// A Markdown list of the prompts the user typed, from <paramref name="start"/> on, leaving out go-aheads such as
+    /// "go", "continue" and "yes"; empty if none are left. A long prompt is listed by its whole first paragraph, with
+    /// an ellipsis to say there is more under its own heading.
+    /// </summary>
+    private static string KeyQuestions(
+        IReadOnlyList<(string Question, List<AnswerSegment> Segments)> qaPairs, IReadOnlyList<PromptKind>? kinds, int firstNumber, int start)
+    {
+        var lines = new List<string>();
+        for (var i = start; i < qaPairs.Count; i++)
+        {
+            if (kinds is not null && i < kinds.Count && kinds[i] != PromptKind.Std) continue;
+
+            // Without the "ray> " that says which persona it was typed to.
+            var text = Regex.Replace(qaPairs[i].Question.Replace("\r\n", "\n"), @"^[\w-]+> ", "").Trim();
+            var words = Regex.Matches(text, @"[\p{L}\p{N}]+").Select(m => m.Value).ToArray();
+            if (words.All(w => GoAheadWords.Contains(w) || w.All(char.IsDigit))) continue;
+
+            var paragraphs = Regex.Split(text, @"\n\s*\n");
+            var first = Regex.Replace(paragraphs[0], @"\s*\n\s*", " ");
+            lines.Add($"- **{PromptLabel(kinds, i, firstNumber)}** {first}{(paragraphs.Length > 1 ? " \u2026" : "")}");
+        }
+        return string.Join("\n", lines);
     }
 
     /// <summary>The index of the entry a transcript that begins at <paramref name="label"/> starts with, or -1 if there is
@@ -172,6 +213,11 @@ internal static class TranscriptWriter
         {
             body.Append(SimpleParagraph("Memories recalled:", default(RunState) with { Bold = true }));
             AppendMarkdown(body, recalledMemory, hyperlinks, quoteDepth: 1, size: ToolTextSize);
+        }
+        if (KeyQuestions(qaPairs, kinds, firstNumber, start) is { Length: > 0 } keyQuestions)
+        {
+            body.Append(HeadingParagraph("Key questions", sizeHalfPoints: 28));
+            AppendMarkdown(body, keyQuestions, hyperlinks, quoteDepth: 0);
         }
 
         for (int i = start; i < qaPairs.Count; i++)
