@@ -94,6 +94,8 @@ public class SystemPromptBuilderTests : IDisposable
     {
         var ex = Assert.Throws<ArgumentException>(() => SystemPromptBuilder.ResolveSuperPrompt("bogus"));
 
-        Assert.Contains(string.Join(", ", SystemPromptBuilder.AvailableSuperPrompts), ex.Message);
+        foreach (var name in SystemPromptBuilder.AvailableSuperPrompts)
+            Assert.Contains(name, ex.Message);
+        Assert.Contains("cody (code)", ex.Message);
     }
 }

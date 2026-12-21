@@ -99,8 +99,12 @@ public class SystemPromptBuilder
 
         return catalog.Find(superPrompt)
             ?? throw new ArgumentException(
-                $"Unknown --Superprompt '{superPrompt}'. Valid options: {string.Join(", ", catalog.Keys)}.");
+                $"Unknown --Superprompt '{superPrompt}'. Valid options: {string.Join(", ", catalog.Personas.Select(WithAliases))}.");
     }
+
+    /// <summary>"cody (code)" for a persona with aliases, else just its key.</summary>
+    private static string WithAliases(Persona persona) =>
+        persona.Aliases.Count == 0 ? persona.Key : $"{persona.Key} ({string.Join(", ", persona.Aliases)})";
 
     /// <summary>
     /// The personas a conversation can be handed to with the <c>handoff</c> tool: those whose file says
