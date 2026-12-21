@@ -31,13 +31,13 @@ public class PersonaCatalogTests : IDisposable
     }
 
     [Fact]
-    public void BuiltIn_LoadsAllThirtyPersonas_WithoutWarnings_AndAndyIsTheDefault()
+    public void BuiltIn_LoadsAllThirtyOnePersonas_WithoutWarnings_AndAndyIsTheDefault()
     {
         var catalog = PersonaCatalog.BuiltIn;
 
         Assert.Empty(catalog.Warnings);
         Assert.Equal(["andy", "angie", "connie", "donald", "fed", "jeff", "lucy", "raquel", "ray", "jeff-ray", "rosie", "cody", "alchemist",
-            "airia", "chinai", "connor", "devman", "erica", "erica2", "expert-steven", "fr-chin", "fr-chow", "keeper", "lesley", "maxine", "pope7", "robin", "tomasz", "tracey", "uu3c"], catalog.Keys);
+            "airia", "chinai", "claudai", "connor", "devman", "erica", "erica2", "expert-steven", "fr-chin", "fr-chow", "keeper", "lesley", "maxine", "pope7", "robin", "tomasz", "tracey", "uu3c"], catalog.Keys);
         Assert.Equal("Andy Pando", catalog.Personas[0].Name);
         Assert.StartsWith("**You are Andy Pando", catalog.Personas[0].Prompt);
     }
@@ -50,7 +50,7 @@ public class PersonaCatalogTests : IDisposable
         Assert.Equal("connie", catalog.Find("Consort")!.Key);
         Assert.Equal("cody", catalog.Find("code")!.Key);
         Assert.Equal("jeff-ray", catalog.Find("RJ")!.Key);
-        Assert.Equal(["andy", "connie", "donald", "lucy", "ray", "cody", "alchemist", "airia", "chinai", "devman", "erica2", "expert-steven", "fr-chin", "fr-chow", "keeper", "lesley", "maxine", "pope7", "robin", "tomasz", "tracey", "uu3c"], catalog.HandoffKeys);
+        Assert.Equal(["andy", "connie", "donald", "lucy", "ray", "cody", "alchemist", "airia", "chinai", "claudai", "devman", "erica2", "expert-steven", "fr-chin", "fr-chow", "keeper", "lesley", "maxine", "pope7", "robin", "tomasz", "tracey", "uu3c"], catalog.HandoffKeys);
     }
 
     [Theory]
@@ -257,7 +257,7 @@ public class PersonaCatalogTests : IDisposable
 
         var text = PersonaCatalog.Load(_user, _project).DescribeList();
 
-        Assert.StartsWith("32 (andy, angie,", text);
+        Assert.StartsWith("33 (andy, angie,", text);
         Assert.Contains("tutor [user]", text);
         Assert.Contains("scribe [project]", text);
         Assert.Contains(", uu3c", text);

@@ -288,5 +288,5 @@ public class AnswerEngineToolTests
         Assert.False(await new ApprovalGate().CheckApprovalAsync(Tool("{}"), "query"));
 
     [Fact]
-    public void OnlyAndyConnieFedAndFrChowMayUseIt() => Assert.Equal(["andy", "connie", "fed", "fr-chow"], Tool("{}").OnlyPersonas);
+    public void OnlyAndyClaudaiConnieFedAndFrChowMayUseIt() => Assert.Equal(["andy", "claudai", "connie", "fed", "fr-chow"], Tool("{}").OnlyPersonas);
 }
