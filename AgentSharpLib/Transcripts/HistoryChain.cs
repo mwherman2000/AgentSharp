@@ -7,7 +7,8 @@ namespace AgentSharpLib.Transcripts;
 /// <param name="History">A new history: the recovered turns followed by the current ones.</param>
 /// <param name="SessionsFollowed">How many earlier saved sessions turns were taken from.</param>
 /// <param name="Gap">Why some earlier prompts are still missing, or null if the conversation is whole.</param>
-public sealed record ChainedHistory(ConversationHistory History, int SessionsFollowed, string? Gap)
+/// <param name="SessionIds">The earlier saved sessions that were followed, newest first.</param>
+public sealed record ChainedHistory(ConversationHistory History, int SessionsFollowed, string? Gap, IReadOnlyList<string>? SessionIds = null)
 {
     /// <summary>One line for the console.</summary>
     public string Describe() => (SessionsFollowed, Gap) switch
@@ -31,6 +32,7 @@ public static class HistoryChain
         var messages = history.Messages.ToList();
         var oldest = history;
         var followed = 0;
+        var ids = new List<string>();
         string? problem = null;
         var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
@@ -56,6 +58,7 @@ public static class HistoryChain
             messages.InsertRange(0, earlier.Messages.Take(prompts[dropped].Index));
             oldest = earlier;
             followed++;
+            ids.Add(id);
         }
 
         // Compacted before sessions were chained, or the chain is broken: say which prompts are not here.
@@ -74,6 +77,6 @@ public static class HistoryChain
         foreach (var message in messages)
             whole.AddRestored(message);
         whole.RestoreOffsets(oldest.PromptOffset, oldest.TurnOffset);
-        return new ChainedHistory(whole, followed, gap);
+        return new ChainedHistory(whole, followed, gap, ids);
     }
 }

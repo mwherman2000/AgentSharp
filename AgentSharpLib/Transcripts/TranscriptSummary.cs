@@ -1,0 +1,93 @@
+using System.Text;
+using AgentSharpLib.Agent;
+using AgentSharpLib.Llm;
+
+namespace AgentSharpLib.Transcripts;
+
+/// <summary>The abstract and key points the model wrote for the top of a transcript.</summary>
+/// <param name="Source">Who wrote them, "provider / model", so the transcript can say so.</param>
+public sealed record TranscriptSummary(string Abstract, IReadOnlyList<string> KeyPoints, string Source);
+
+/// <summary>
+/// Asks the session's own provider, in a fresh context, for an abstract and key points of a conversation. Costs one model
+/// call over the whole conversation text, so it is only made where one is expected (/save, /exit, /transcribe), never by an
+/// automatic save.
+/// </summary>
+public static class TranscriptSummarizer
+{
+    private const int MaxSummaryTokens = 2048;
+
+    private static string SystemPrompt(string? assistantName) =>
+        "You write the abstract and key points for the top of a transcript of a conversation between a user and an AI assistant. " +
+        (assistantName is null
+            ? ""
+            : $"The assistant is a persona named {assistantName}: call it {assistantName}, never \"the assistant\". " +
+              "Lines in square brackets record a handoff to another persona; after one, call the assistant by the new persona's name. ") +
+        "Use only what the transcript says; do not add facts. Reply in exactly this format and nothing else:\n\n" +
+        "ABSTRACT:\n<one paragraph of at most 150 words: what the conversation was about, what was done and where it ended>\n\n" +
+        "KEY POINTS:\n- <a decision, finding, result or open item, one sentence>\n(5 to 10 such lines)";
+
+    /// <summary>The abstract and key points, or null with the reason in <paramref name="error"/>. Never throws, except for the user's own cancellation.</summary>
+    public static async Task<(TranscriptSummary? Summary, string? Error)> SummarizeAsync(
+        ILlmClient llm, ConversationHistory history, SessionUsage? usage, string? assistantName = null, CancellationToken ct = default)
+    {
+        var text = ConversationText(history);
+        if (text.Length == 0) return (null, "there is nothing to summarize");
+        try
+        {
+            var response = await llm.SendAsync(new LlmRequest
+            {
+                SystemPrompt = SystemPrompt(assistantName),
+                Messages = [ChatMessage.UserText($"<transcript>\n{text}\n</transcript>")],
+                MaxTokens = MaxSummaryTokens,
+            }, ct);
+            usage?.Add(response.InputTokens, response.OutputTokens, response.CacheCreationInputTokens, response.CacheReadInputTokens);
+            return Parse(response.Message.GetText(), $"{llm.ProviderName} / {llm.ModelId}");
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            return (null, ex.Message);
+        }
+    }
+
+    /// <summary>The questions and answers of the session as loaded (not the turns /compact dropped): your prompts and the replies' own text, whole.</summary>
+    internal static string ConversationText(ConversationHistory history)
+    {
+        var kinds = new List<PromptKind>();
+        var pairs = ConversationTranscript.BuildQaPairs(history, new TranscriptOptions { IncludeThinking = false }, kinds: kinds);
+        var firstNumber = history.PromptOffset + 1;
+
+        var sb = new StringBuilder();
+        var number = firstNumber - 1;
+        for (var i = 0; i < pairs.Count; i++)
+        {
+            if (kinds[i] is PromptKind.Std or PromptKind.Ini or PromptKind.Chk or PromptKind.Sys) number++;
+            // A handoff or return, so the model can say which persona was answering.
+            if (kinds[i] == PromptKind.Hnd) sb.Append($"[{pairs[i].Question}]\n\n");
+            if (kinds[i] is not (PromptKind.Std or PromptKind.Ini)) continue;
+            var answer = string.Join("\n\n", pairs[i].Segments.Where(s => !s.IsThought && !s.IsTool).Select(s => s.Text));
+            sb.Append($"Q{number}: {pairs[i].Question}\n\nA{number}: {(answer.Length > 0 ? answer : "(no response)")}\n\n");
+        }
+        return sb.ToString().TrimEnd();
+    }
+
+    internal static (TranscriptSummary? Summary, string? Error) Parse(string reply, string source)
+    {
+        var keyAt = reply.IndexOf("KEY POINTS:", StringComparison.OrdinalIgnoreCase);
+        var abstractAt = reply.IndexOf("ABSTRACT:", StringComparison.OrdinalIgnoreCase);
+        if (keyAt < 0 || abstractAt < 0 || abstractAt > keyAt)
+            return (null, "the model's reply was not in the abstract and key points format");
+
+        var abstractText = reply[(abstractAt + "ABSTRACT:".Length)..keyAt].Trim();
+        var points = reply[(keyAt + "KEY POINTS:".Length)..].Split('\n')
+            .Select(l => l.Trim()).Where(l => l.StartsWith("- ") || l.StartsWith("* ") || l.StartsWith("• "))
+            .Select(l => l[2..].Trim()).Where(l => l.Length > 0).ToList();
+        return abstractText.Length == 0 || points.Count == 0
+            ? (null, "the model's reply had no abstract or no key points")
+            : (new TranscriptSummary(abstractText, points, source), null);
+    }
+}

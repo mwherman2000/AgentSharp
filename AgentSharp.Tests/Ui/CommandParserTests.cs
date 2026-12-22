@@ -22,6 +22,7 @@ public class CommandParserTests
     [InlineData("/sessions", CommandType.Sessions)]
     [InlineData("/ls", CommandType.Sessions)]
     [InlineData("/status", CommandType.Status)]
+    [InlineData("/abstract", CommandType.Abstract)]
     [InlineData("/model", CommandType.Model)]
     [InlineData("/memory", CommandType.Memory)]
     [InlineData("/mem", CommandType.Memory)]

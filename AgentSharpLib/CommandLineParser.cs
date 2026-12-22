@@ -66,6 +66,7 @@ public static class CommandLineParser
         ("/sessions [n] [query] [-chains]", "List saved sessions, or those whose id contains the query; n for the most recent; -chains nests each session's /compact predecessors"),
         ("/find [n] <text>", "Search saved sessions for the text, most recent chain first; shows the first n hits (default 10); in double quotes, whole words only"),
         ("/status", "Agent status"),
+        ("/abstract", "Show an abstract and key points of the conversation as it is now (one model call)"),
         ("/model", "Show the current provider and model"),
         ("/memory [clear [shared]]", "View memory; delete this Pando Intellectual's, or the shared one"),
         ("/transcribe [name] [Qn] [--tools] [--thinking|--no-thinking] [--chain] [--memory]", "Write a Q&A transcript; --tools adds tool calls, --thinking (default) keeps thoughts, --no-thinking omits them, --chain adds the turns /compact dropped, --memory includes memories, Qn begins at that prompt"),

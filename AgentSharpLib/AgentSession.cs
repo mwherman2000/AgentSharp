@@ -91,7 +91,10 @@ public sealed class AgentSession
         _handoff = handoff;
         Sessions = sessions;
         if (sessions is not null)
+        {
             sessions.EnvironmentProvider = () => SessionEnvironment.Capture(this);
+            sessions.UsageProvider = usage.Snapshot;
+        }
         Usage = usage;
         Llm = llm;
         Tools = tools;
@@ -399,17 +402,25 @@ public sealed class AgentSession
     /// consumed so far. See <see cref="ConversationTranscript.Write"/> for naming,
     /// format, and the exceptions it throws.
     /// </summary>
-    public string WriteTranscript(string name, TranscriptOptions? options = null) =>
-        WriteTranscript(name, options, out _);
+    public string WriteTranscript(string name, TranscriptOptions? options = null, TranscriptSummary? summary = null) =>
+        WriteTranscript(name, options, out _, summary);
+
+    /// <summary>
+    /// The abstract and key points for a transcript, of the currently loaded session: the conversation as it is now, whatever
+    /// the transcript's own scope (--chain, Qn). One model call, so only /save, /exit and /transcribe ask for it.
+    /// Null, with the reason, if the model could not provide it; the transcript is then written without.
+    /// </summary>
+    public Task<(TranscriptSummary? Summary, string? Error)> SummarizeForTranscriptAsync(CancellationToken ct = default) =>
+        TranscriptSummarizer.SummarizeAsync(Llm, History, Usage, _useCustomSystemPrompt ? null : SystemPromptBuilder.ResolveAgentName(_superPrompt), ct);
 
     /// <summary><see cref="WriteTranscript(string, TranscriptOptions?)"/>, also saying what --chain added:
     /// <paramref name="chainNote"/> is a line for the console, or null when the chain was not asked for.</summary>
-    public string WriteTranscript(string name, TranscriptOptions? options, out string? chainNote)
+    public string WriteTranscript(string name, TranscriptOptions? options, out string? chainNote, TranscriptSummary? summary = null)
     {
         var chained = options is { Chain: true } ? HistoryChain.Expand(History, Sessions) : null;
         chainNote = chained?.Describe();
         return ConversationTranscript.Write(chained?.History ?? History, SystemPrompt, Project.WorkingDirectory, name, Usage, options,
-            _useCustomSystemPrompt ? null : SystemPromptBuilder.ResolveKey(_superPrompt));
+            _useCustomSystemPrompt ? null : SystemPromptBuilder.ResolveKey(_superPrompt), summary);
     }
 
     /// <summary>Once the conversation has passed between personas, a line saying who is in charge now. Earlier assistant

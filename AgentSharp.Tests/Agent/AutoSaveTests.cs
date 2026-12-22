@@ -52,7 +52,7 @@ public class AutoSaveTests : IDisposable
         var session = await BuildAsync(new FakeStreamingLlmClient(), "ray");
 
         Assert.Matches(@"^ray-saved-\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d-[A-Z0-9]+$", session.SaveName("saved"));
-        Assert.Matches(@"^ray-transcription-\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d-[A-Z0-9]+$", session.SaveName("transcription")); // /transcribe with no name
+        Assert.Matches(@"^ray-transcript-\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d-[A-Z0-9]+$", session.SaveName("transcript")); // /transcribe with no name
 
         session.Handoff("donald");
         Assert.Matches(@"^donald-saved-\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d-[A-Z0-9]+$", session.SaveName("saved"));

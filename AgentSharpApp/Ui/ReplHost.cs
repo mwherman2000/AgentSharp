@@ -289,7 +289,7 @@ public class ReplHost
     // The history object and message count as of the last successful save; /exit skips its save if unchanged.
     private object? _lastSavedHistory;
     private int _lastSavedCount = -1;
-    private (string Id, TranscriptOptions Options, ConversationHistory History, int Count)? _lastSave;
+    private (string Id, TranscriptOptions Options, ConversationHistory History, int Count, TranscriptSummary? Summary)? _lastSave;
 
     /// <summary>/save: a checkpoint turn, then the session and its .docx transcript. <paramref name="argument"/> is
     /// "[id] [--tools] [--no-thinking] [--chain] [--memory]"; with no id the name is "&lt;persona&gt;-saved-&lt;time&gt;". Also what /exit does.</summary>
@@ -334,7 +334,8 @@ public class ReplHost
         {
             // Both files are written before anything optional: the provider's token count is a nicety
             // (bounded to a few seconds, and it cannot throw), so it can't hold up or break the save.
-            var savedTranscriptPath = WriteTranscript($"{sessionId}.docx", saveOptions);
+            var saveSummary = await SummarizeAsync(ct);
+            var savedTranscriptPath = WriteTranscript($"{sessionId}.docx", saveOptions, saveSummary);
             await _session.Loop.RefreshTokenCountAsync(ct);
             WarnIfCountNotExact();
             // The save is already on disk without a count; add the provider's, so /load lists the real figure, not a guess.
@@ -345,18 +346,36 @@ public class ReplHost
                 AnsiConsole.MarkupLine($"[green]Transcript written:[/] {savedTranscriptPath}");
             _lastSavedHistory = _session.History;
             _lastSavedCount = _session.History.Count;
-            _lastSave = (sessionId, saveOptions, _session.History, _session.History.Count);
+            _lastSave = (sessionId, saveOptions, _session.History, _session.History.Count, saveSummary);
             return true;
         }
         AnsiConsole.MarkupLine($"[red]Error:[/] Could not save session '{Markup.Escape(argument ?? "")}'.");
         return false;
     }
 
+    /// <summary>The abstract and key points for a transcript: one model call. If it fails or is cancelled the transcript is written without them.</summary>
+    private async Task<TranscriptSummary?> SummarizeAsync(CancellationToken ct)
+    {
+        AnsiConsole.MarkupLine("[grey]Writing the abstract and key points for the transcript...[/]");
+        try
+        {
+            var (summary, error) = await _session.SummarizeForTranscriptAsync(ct);
+            if (summary is null)
+                AnsiConsole.MarkupLine($"[yellow]No abstract or key points in the transcript: {Markup.Escape(error ?? "unknown reason")}.[/]");
+            return summary;
+        }
+        catch (OperationCanceledException)
+        {
+            AnsiConsole.MarkupLine("[yellow]Abstract and key points skipped (Ctrl+C); the transcript is written without them.[/]");
+            return null;
+        }
+    }
+
     /// <summary>/status: prints the listing and records it in the history (and so in /save and the transcript).</summary>
-    private async Task RecordStatusAsync(CancellationToken ct)
+    private async Task RecordStatusAsync(CancellationToken ct, bool chain = false)
     {
         // Every row is printed and also collected, so the same listing can be recorded once it is complete.
-        var statusRows = await StatusReport.BuildAsync(_session, ct);
+        var statusRows = await StatusReport.BuildAsync(_session, ct, chain);
         foreach (var row in statusRows)
             AnsiConsole.MarkupLine($"[bold]{row.Label}:[/] {Markup.Escape(row.Value)}{(row.Note is null ? "" : $" [dim]{Markup.Escape(row.Note)}[/]")}");
         _session.History.AddStatusRecord(string.Join(Environment.NewLine, statusRows));
@@ -379,7 +398,7 @@ public class ReplHost
         }
         if (_session.Loop.EstimateContextTokens() is (var counted, TokenCountKind.Actual))
             _sessions.RecordProviderTokens(last.Id, counted);
-        return WriteTranscript($"{last.Id}.docx", last.Options) is not null;
+        return WriteTranscript($"{last.Id}.docx", last.Options, last.Summary) is not null;
     }
 
     private async Task<bool> HandleCommandAsync(ParsedCommand command, CancellationToken ct)
@@ -705,7 +724,41 @@ public class ReplHost
                 break;
 
             case CommandType.Status:
-                await RecordStatusAsync(ct);
+                if (command.Argument?.Trim() is { Length: > 0 } statusArgument && !statusArgument.Equals("--chain", StringComparison.OrdinalIgnoreCase))
+                {
+                    AnsiConsole.MarkupLine("[yellow]Usage: /status [[--chain]][/]");
+                    break;
+                }
+                await RecordStatusAsync(ct, chain: command.Argument is not null);
+                break;
+
+            case CommandType.Abstract:
+                if (_session.History.QuestionCount == 0)
+                {
+                    AnsiConsole.MarkupLine("[yellow]Nothing to summarize yet.[/]");
+                    break;
+                }
+                AnsiConsole.MarkupLine("[grey]Composing the abstract and key points...[/]");
+                try
+                {
+                    var (abstractSummary, abstractError) = await _session.SummarizeForTranscriptAsync(ct);
+                    if (abstractSummary is null)
+                    {
+                        AnsiConsole.MarkupLine($"[yellow]No abstract or key points: {Markup.Escape(abstractError ?? "unknown reason")}.[/]");
+                        break;
+                    }
+                    AnsiConsole.MarkupLine("[bold]Abstract[/]");
+                    AnsiConsole.MarkupLine(Markup.Escape(abstractSummary.Abstract));
+                    AnsiConsole.WriteLine();
+                    AnsiConsole.MarkupLine("[bold]Key points[/]");
+                    foreach (var point in abstractSummary.KeyPoints)
+                        AnsiConsole.MarkupLine($"  - {Markup.Escape(point)}");
+                    AnsiConsole.MarkupLine($"[dim]Composed by {Markup.Escape(abstractSummary.Source)} from the conversation as it is now.[/]");
+                }
+                catch (OperationCanceledException)
+                {
+                    AnsiConsole.MarkupLine("[yellow]Cancelled.[/]");
+                }
                 break;
 
             case CommandType.Model:
@@ -746,9 +799,9 @@ public class ReplHost
                     AnsiConsole.MarkupLine($"[yellow]{Markup.Escape(transcriptError!)} Usage: {Markup.Escape(TranscriptOptions.Usage)}[/]");
                     break;
                 }
-                // No name given: ray-transcription-<date, 24-hour time, zone>.docx, like the transcript /save writes.
+                // No name given: ray-transcript-<date, 24-hour time, zone>.docx, like the transcript /save writes.
                 if (transcriptName.Length == 0)
-                    transcriptName = _session.SaveName("transcription") + ".docx";
+                    transcriptName = _session.SaveName("transcript") + ".docx";
                 var transcriptTarget = ConversationTranscript.PathFor(_session.Project.WorkingDirectory, transcriptName);
                 if (transcriptTarget is not null && File.Exists(transcriptTarget)
                     && !AnsiConsole.Confirm($"[yellow]{Markup.Escape(Path.GetFileName(transcriptTarget))} already exists. Overwrite?[/]", defaultValue: false))
@@ -756,7 +809,8 @@ public class ReplHost
                     AnsiConsole.MarkupLine("[yellow]Transcript cancelled; nothing was changed.[/]");
                     break;
                 }
-                var transcriptPath = WriteTranscript(transcriptName, transcriptOptions);
+                var transcriptSummary = await SummarizeAsync(ct);
+                var transcriptPath = WriteTranscript(transcriptName, transcriptOptions, transcriptSummary);
                 if (transcriptPath is not null)
                     AnsiConsole.MarkupLine($"[green]Transcript written:[/] {transcriptPath}");
                 break;
@@ -804,11 +858,11 @@ public class ReplHost
     /// <see cref="AgentSession.WriteTranscript"/>) and returns its path, or reports
     /// the problem and returns null.
     /// </summary>
-    private string? WriteTranscript(string name, TranscriptOptions? options = null)
+    private string? WriteTranscript(string name, TranscriptOptions? options = null, TranscriptSummary? summary = null)
     {
         try
         {
-            var written = _session.WriteTranscript(name, options, out var chainNote);
+            var written = _session.WriteTranscript(name, options, out var chainNote, summary);
             if (chainNote is not null)
                 AnsiConsole.MarkupLine($"[grey]{Markup.Escape(chainNote)}[/]");
             return written;
@@ -1055,10 +1109,11 @@ public class ReplHost
             .AddRow("/load, /resume <id|n>", "Continue a saved conversation, by id or by its number in the last /sessions list (sends a \"Resumed (/load)\" prompt and shows the reply)")
             .AddRow("/sessions, /ls [[n]] [[query]] [[-chains]]", "List saved conversations, or those whose id contains the query; n shows only the n most recent; -chains shows a nested hierarchy: each top-level session with the earlier sessions it continues (from /compact) nested under it, n counting top-level sessions")
             .AddRow("/find [[n]] <text>", "Search the saved conversations for the text, most recent chain first (each chain from its latest session back through the sessions /compact saved), newest message first; shows the first n hits (default 10) with their session and message number. In double quotes (/find 20 \"fart\") it matches whole words only: the characters either side must not be letters or digits, and a word may contain ' _ - or & between letters or digits (fart's, fart-knocker, snake_fart are not \"fart\"); a search containing a . (\"fart.com\", \"3.14\") is bounded at the start only, so it also finds fart.com.au and 3.14159")
-            .AddRow("/status", "Model, superprompts, handoff stack, tools, token usage, directory")
+            .AddRow("/status [[--chain]]", "Model, superprompts, handoff stack, tools, token usage, directory. The figures are for this session; --chain adds, on the same line, the figures for the whole chain (this conversation and the earlier sessions /compact saved)")
+            .AddRow("/abstract", "Show an abstract and key points of the conversation as it is now (one model call; the same text a transcript opens with)")
             .AddRow("/model", "Show the current provider and model")
             .AddRow("/memory, /mem [[clear [[shared]]]]", "Show memory; clear this Pando Intellectual's, or the shared one")
-            .AddRow("/transcribe [[name]] [[Qn]] [[--tools]] [[--thinking|--no-thinking]] [[--chain]] [[--memory]]", "Write a Q&A transcript (<name>.md, or <name>.docx; without a name it is <persona>-transcription-<time>.docx); --tools adds tool calls and results, --thinking (the default) includes thoughts and --no-thinking omits them, --chain adds the turns /compact dropped, --memory includes memories; Qn (or Cn, Sn...) begins at that prompt")
+            .AddRow("/transcribe [[name]] [[Qn]] [[--tools]] [[--thinking|--no-thinking]] [[--chain]] [[--memory]]", "Write a Q&A transcript (<name>.md, or <name>.docx; without a name it is <persona>-transcript-<time>.docx); --tools adds tool calls and results, --thinking (the default) includes thoughts and --no-thinking omits them, --chain adds the turns /compact dropped, --memory includes memories; Qn (or Cn, Sn...) begins at that prompt")
             .AddRow("/exit, /quit, /q", "Do a /save (checkpoint, session and .docx transcript), then quit. If the save fails it does not quit: /exit again to retry, or Ctrl+C at the prompt to quit without saving")
             .AddRow("Ctrl+C", "Interrupt the agent mid-reply (at the prompt: quit)");
 

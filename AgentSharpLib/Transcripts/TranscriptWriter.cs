@@ -50,7 +50,8 @@ internal static class TranscriptWriter
         IReadOnlyList<PromptKind>? kinds = null,
         int firstNumber = 1,
         string? recalledMemory = null,
-        int start = 0)
+        int start = 0,
+        TranscriptSummary? summary = null)
     {
         var sb = new StringBuilder();
         sb.AppendLine($"# {title}");
@@ -74,6 +75,20 @@ internal static class TranscriptWriter
             sb.AppendLine();
             foreach (var line in recalledMemory.Split('\n'))
                 sb.AppendLine($"> {line}");
+            sb.AppendLine();
+        }
+        if (summary is not null)
+        {
+            sb.AppendLine("## Abstract");
+            sb.AppendLine();
+            sb.AppendLine(summary.Abstract);
+            sb.AppendLine();
+            sb.AppendLine("## Key points");
+            sb.AppendLine();
+            foreach (var point in summary.KeyPoints)
+                sb.AppendLine($"- {point}");
+            sb.AppendLine();
+            sb.AppendLine($"_Abstract and key points written by {summary.Source} from the session loaded when this was written._");
             sb.AppendLine();
         }
         if (KeyQuestions(qaPairs, kinds, firstNumber, start) is { Length: > 0 } keyQuestions)
@@ -198,7 +213,8 @@ internal static class TranscriptWriter
         IReadOnlyList<PromptKind>? kinds = null,
         int firstNumber = 1,
         string? recalledMemory = null,
-        int start = 0)
+        int start = 0,
+        TranscriptSummary? summary = null)
     {
         var body = new StringBuilder();
         var hyperlinks = new List<(string Id, string Target)>();
@@ -213,6 +229,14 @@ internal static class TranscriptWriter
         {
             body.Append(SimpleParagraph("Memories recalled:", default(RunState) with { Bold = true }));
             AppendMarkdown(body, recalledMemory, hyperlinks, quoteDepth: 1, size: ToolTextSize);
+        }
+        if (summary is not null)
+        {
+            body.Append(HeadingParagraph("Abstract", sizeHalfPoints: 28));
+            AppendMarkdown(body, summary.Abstract, hyperlinks, quoteDepth: 0);
+            body.Append(HeadingParagraph("Key points", sizeHalfPoints: 28));
+            AppendMarkdown(body, string.Join("\n", summary.KeyPoints.Select(p => $"- {p}")), hyperlinks, quoteDepth: 0);
+            body.Append(SimpleParagraph($"Abstract and key points written by {summary.Source} from the session loaded when this was written.", default(RunState) with { Italic = true }));
         }
         if (KeyQuestions(qaPairs, kinds, firstNumber, start) is { Length: > 0 } keyQuestions)
         {

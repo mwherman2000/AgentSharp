@@ -268,4 +268,37 @@ public class ConversationTranscriptTests : IDisposable
         Assert.Contains("## A1", text);
         Assert.DoesNotContain(prompt == expected ? "./b.html" : prompt, text);
     }
+
+    [Fact]
+    public void Write_PutsTheAbstractAndKeyPointsBeforeTheKeyQuestions()
+    {
+        var summary = new TranscriptSummary("We worked out what 2+2 is.", ["The answer is 4.", "No files were changed."], "Anthropic / test-model");
+
+        var text = File.ReadAllText(ConversationTranscript.Write(SampleHistory(), "prompt", _dir, "abstract", summary: summary)).Replace("\r\n", "\n");
+
+        Assert.Contains("## Abstract\n\nWe worked out what 2+2 is.\n\n## Key points\n\n- The answer is 4.\n- No files were changed.\n\n"
+            + "_Abstract and key points written by Anthropic / test-model from the session loaded when this was written._\n\n## Key questions\n", text);
+        Assert.DoesNotContain("## Abstract", File.ReadAllText(ConversationTranscript.Write(SampleHistory(), "prompt", _dir, "plain2")));
+    }
+
+    [Fact]
+    public void Summarizer_ParsesTheReply_AndSaysWhyWhenItCannot()
+    {
+        var (summary, _) = TranscriptSummarizer.Parse("ABSTRACT:\nA short talk.\n\nKEY POINTS:\n- First.\n* Second.\nnot a point", "p / m");
+
+        Assert.Equal("A short talk.", summary!.Abstract);
+        Assert.Equal(["First.", "Second."], summary.KeyPoints);
+        Assert.NotNull(TranscriptSummarizer.Parse("just chatter", "p / m").Error);
+        Assert.NotNull(TranscriptSummarizer.Parse("ABSTRACT:\nx\nKEY POINTS:\n", "p / m").Error);
+    }
+
+    [Fact]
+    public void Summarizer_SendsThePromptsAndRepliesWhole_NotTheGoAheadsOrToolNoise()
+    {
+        var text = TranscriptSummarizer.ConversationText(SampleHistory());
+
+        Assert.Contains("Q1: What is 2+2?", text);
+        Assert.Contains("A1: Let me think.", text);
+        Assert.DoesNotContain("read_file", text);
+    }
 }

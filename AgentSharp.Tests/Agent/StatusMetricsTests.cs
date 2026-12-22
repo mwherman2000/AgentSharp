@@ -234,4 +234,54 @@ public class StatusMetricsTests
         Assert.Equal("649 KB", StatusReport.FormatSize(649 * 1024));
         Assert.Equal("2.5 MB", StatusReport.FormatSize((long)(2.5 * 1_048_576)));
     }
+
+    // ---- the chain
+
+    private static UsageSnapshot Run(string id, double seconds, long input, long output, int grepCalls) => new()
+    {
+        RunId = id, ElapsedSeconds = seconds, InputTokens = input, OutputTokens = output,
+        Tools = [new ToolUsage { Name = "grep", Calls = grepCalls, TotalSeconds = grepCalls, SlowestSeconds = grepCalls }],
+        Waits = new WaitUsage { Requests = 1, TotalSeconds = seconds, LongestSeconds = seconds },
+    };
+
+    [Fact]
+    public void Sum_KeepsTheLatestSnapshotOfEachRun_AndAddsTheRuns()
+    {
+        var total = UsageSnapshot.Sum([Run("a", 100, 10, 1, 2), Run("a", 300, 30, 3, 6), Run("b", 50, 5, 5, 1)]);
+
+        Assert.Equal(350, total.ElapsedSeconds);
+        Assert.Equal((35L, 8L), (total.InputTokens, total.OutputTokens));
+        Assert.Equal(7, Assert.Single(total.Tools).Calls);
+        Assert.Equal(6, total.Tools[0].SlowestSeconds);
+        Assert.Equal(2, total.Waits.Requests);
+    }
+
+    [Fact]
+    public void WithChain_PutsTheChainFigureOnTheSameLine()
+    {
+        Assert.Equal("12", StatusReport.WithChain("12", null));
+        Assert.Equal("12 (chain: 48)", StatusReport.WithChain("12", "48"));
+    }
+
+    [Fact]
+    public void ASavedSession_KeepsTheRunsUsage_ForTheChain()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "agentsharp-usage-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var sessions = new SessionManager(dir);
+            sessions.UsageProvider = () => Run("run1", 90, 7, 2, 3);
+            var history = new ConversationHistory();
+            history.AddUserMessage("hello");
+            var id = sessions.Save(history, "with-usage");
+
+            var usage = sessions.LoadUsage(id!);
+
+            Assert.Equal(("run1", 90.0, 7L), (usage!.RunId, usage.ElapsedSeconds, usage.InputTokens));
+            Assert.Equal(3, usage.ToolStats()[0].Calls);
+            sessions.UsageProvider = null;
+            Assert.Null(sessions.LoadUsage(sessions.Save(history, "without-usage")!));
+        }
+        finally { if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true); }
+    }
 }

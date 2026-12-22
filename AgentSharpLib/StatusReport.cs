@@ -2,6 +2,7 @@ using AgentSharpLib.Agent;
 using AgentSharpLib.Context;
 using AgentSharpLib.Llm;
 using AgentSharpLib.Memory;
+using AgentSharpLib.Transcripts;
 
 namespace AgentSharpLib;
 
@@ -22,7 +23,9 @@ public static class StatusReport
     /// The rows for <paramref name="session"/>. When the context size is only estimated, asks the provider for
     /// its exact count first (bounded to a few seconds; it cannot throw).
     /// </summary>
-    public static async Task<IReadOnlyList<StatusRow>> BuildAsync(AgentSession session, CancellationToken ct = default)
+    /// <param name="chain">Adds, on the same line, the figures for the whole chain: this conversation and the earlier
+    /// sessions /compact saved. The counts come from the messages; the usage figures from what each save recorded.</param>
+    public static async Task<IReadOnlyList<StatusRow>> BuildAsync(AgentSession session, CancellationToken ct = default, bool chain = false)
     {
         var loop = session.Loop;
         var breakdown = loop.AnalyzeContext();
@@ -33,6 +36,8 @@ public static class StatusReport
         // The session saved before the latest /compact. Say so if its file has since been deleted or renamed.
         var previous = session.History.PreviousSessionId;
         var previousNote = previous is not null && session.Sessions?.Exists(previous) == false ? "(not found)" : null;
+
+        var whole = chain ? Chain.Build(session) : null;
 
         return
         [
@@ -48,22 +53,24 @@ public static class StatusReport
             new("Max tokens", session.MaxTokens.ToString()),
             new("Max iterations", session.MaxIterations.ToString()),
             new("Tools", session.Tools.All.Count.ToString(), $"({toolNames})"),
-            new("Turns", session.History.TurnCount.ToString()),
-            new("Messages", session.History.Count.ToString()),
+            new("Turns", WithChain(session.History.TurnCount.ToString(), whole?.History.TurnCount.ToString())),
+            new("Messages", WithChain(session.History.Count.ToString(), whole?.History.Count.ToString())),
             new("Pre-compact session", previous ?? "(none)", previousNote),
+            ChainLengthRow(session, whole),
+            .. whole is null ? Array.Empty<StatusRow>() : [new StatusRow("Chain", whole.Describe())],
             new("Context", loop.DescribeContextUsage()),
             new("Context by source", DescribeSources(breakdown), "(estimated from the text; shares of the whole)"),
             new("Largest in context", DescribeLargest(breakdown)),
             new("Estimator", loop.TokenScale is { } scale
                 ? $"real tokens are {scale:0.00}x the character estimate (as of the provider's last count)"
                 : "(no provider count yet, so no comparison)"),
-            new("Tokens", DescribeTokens(loop)),
-            new("Cache", FormatCacheHitRate(loop)),
-            new("Session", DescribeSession(session.Usage), "(all conversations and sub-agents)"),
-            new("Tool calls", DescribeTools(session.Usage.Stats)),
-            new("Model waits", DescribeWaits(session.Usage.Stats.Waits())),
+            new("Tokens", WithChain(DescribeTokens(loop), whole is null ? null : DescribeTokens(whole.Usage))),
+            new("Cache", WithChain(FormatCacheHitRate(loop), whole is null ? null : FormatCacheHitRate(whole.Usage))),
+            new("Session", WithChain(DescribeSession(session.Usage), whole is null ? null : DescribeSession(whole.Usage)), "(all conversations and sub-agents)"),
+            new("Tool calls", WithChain(DescribeTools(session.Usage.Stats), whole is null ? null : DescribeTools(whole.Usage.ToolStats()))),
+            new("Model waits", WithChain(DescribeWaits(session.Usage.Stats.Waits()), whole is null ? null : DescribeWaits(whole.Usage.WaitStats()))),
             new("Iterations", loop.LastTurnIterations == 0 ? "(no turn yet)" : $"last turn used {loop.LastTurnIterations} of {loop.MaxIterations}"),
-            new("Evidence gaps", DescribeGaps(EvidenceGaps.Scan(session.History.Messages)), "(in the context now)"),
+            new("Evidence gaps", WithChain(DescribeGaps(EvidenceGaps.Scan(session.History.Messages)), whole is null ? null : DescribeGaps(EvidenceGaps.Scan(whole.History.Messages))), "(in the context now)"),
             new("Last saved", DescribeLastSave(session)),
             new("Last request id", session.Llm.LastRequestId ?? "(none yet)"),
             new("Directory", session.Project.WorkingDirectory),
@@ -72,6 +79,59 @@ public static class StatusReport
             MemoryRow("Pando Intellectual memory", session.PersonaMemory == session.Memory ? null : session.PersonaMemory, session.Memory is null),
             MemoryRow("Shared memory", session.Memory, session.Memory is null),
         ];
+    }
+
+    /// <summary>How many saved sessions the chain has: this one, then each earlier one /compact saved, found by following the links back.</summary>
+    private static StatusRow ChainLengthRow(AgentSession session, Chain? whole)
+    {
+        if (whole is not null) return Describe(whole.Chained.SessionsFollowed + 1, null);
+
+        var length = 1;
+        string? missing = null;
+        var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (var id = session.History.PreviousSessionId; id is not null;)
+        {
+            if (!visited.Add(id)) { missing = $"session {id} appears twice"; break; }
+            var (found, previous) = session.Sessions?.PreviousOf(id) ?? (false, null);
+            if (!found) { missing = $"session {id} not found"; break; }
+            length++;
+            id = previous;
+        }
+        return Describe(length, missing);
+
+        static StatusRow Describe(int length, string? note) => new("Chain length",
+            length == 1 ? "1 session (not compacted)" : $"{length} sessions (this one and {length - 1} earlier)",
+            note is null ? null : $"({note}; the chain may be longer)");
+    }
+
+    /// <summary>"12 (chain: 48)": the figure for this session, then, when asked for, the same figure for the whole chain.</summary>
+    internal static string WithChain(string value, string? chain) => chain is null ? value : $"{value} (chain: {chain})";
+
+    /// <summary>The conversation with the turns /compact dropped put back, and the usage of every run that wrote it.</summary>
+    private sealed record Chain(ChainedHistory Chained, UsageSnapshot Usage, int SessionsWithUsage, int Runs)
+    {
+        public ConversationHistory History => Chained.History;
+
+        public string Describe()
+        {
+            var sessions = Chained.SessionsFollowed + 1;
+            var text = Chained.SessionsFollowed == 0
+                ? "this conversation has not been compacted, so the chain is this session alone"
+                : $"this session and {Chained.SessionsFollowed} earlier saved session(s)";
+            text += $"; usage recorded for {SessionsWithUsage} of {sessions} ({Runs} app run(s), each counted whole, with every conversation in it)";
+            return Chained.Gap is null ? text : $"{text}. {Chained.Gap}";
+        }
+
+        public static Chain Build(AgentSession session)
+        {
+            var chained = HistoryChain.Expand(session.History, session.Sessions);
+            // The live totals stand in for this run's saves; each earlier save adds its own run (the latest save of a run wins).
+            var snapshots = new List<UsageSnapshot> { session.Usage.Snapshot() };
+            var known = 1;
+            foreach (var id in chained.SessionIds ?? [])
+                if (session.Sessions?.LoadUsage(id) is { } saved) { snapshots.Add(saved); known++; }
+            return new Chain(chained, UsageSnapshot.Sum(snapshots), known, snapshots.Select(s => s.RunId).Distinct().Count());
+        }
     }
 
     private static StatusRow MemoryRow(string label, MemoryManager? memory, bool off)
@@ -110,22 +170,30 @@ public static class StatusReport
             : string.Join("; ", b.Largest.Select(i => $"{i.Tool}, message {i.MessageNumber}: {i.Chars:N0} chars (~{i.Tokens:N0} tokens, {Percent(i.Tokens, b.Total)})"));
 
     /// <summary>Every kind of input spelled out, adding up: "66 uncached in + 1,029,860 cache written + 4,874,047 cache read = 5,903,973 in; 137,672 out".</summary>
-    internal static string DescribeTokens(AgentLoop loop)
-    {
-        long uncached = loop.TotalInputTokens, written = loop.TotalCacheCreationTokens, read = loop.TotalCacheReadTokens;
-        return $"{uncached:N0} uncached in + {written:N0} cache written + {read:N0} cache read = {uncached + written + read:N0} in; {loop.TotalOutputTokens:N0} out";
-    }
+    internal static string DescribeTokens(AgentLoop loop) =>
+        DescribeTokens(loop.TotalInputTokens, loop.TotalCacheCreationTokens, loop.TotalCacheReadTokens, loop.TotalOutputTokens);
 
-    internal static string DescribeSession(SessionUsage usage)
+    internal static string DescribeTokens(UsageSnapshot u) =>
+        DescribeTokens(u.InputTokens, u.CacheCreationTokens, u.CacheReadTokens, u.OutputTokens);
+
+    private static string DescribeTokens(long uncached, long written, long read, long output) =>
+        $"{uncached:N0} uncached in + {written:N0} cache written + {read:N0} cache read = {uncached + written + read:N0} in; {output:N0} out";
+
+    internal static string DescribeSession(SessionUsage usage) => DescribeSession(usage.Elapsed, usage.TotalTokens, usage.SubAgentTokens);
+
+    internal static string DescribeSession(UsageSnapshot u) => DescribeSession(TimeSpan.FromSeconds(u.ElapsedSeconds), u.TotalTokens, u.SubAgentTokens);
+
+    private static string DescribeSession(TimeSpan elapsed, long tokens, long subAgentTokens)
     {
-        var text = $"{SessionUsage.FormatElapsed(usage.Elapsed)} elapsed, {usage.TotalTokens:N0} tokens";
-        return usage.SubAgentTokens > 0 ? text + $" ({usage.SubAgentTokens:N0} of them in sub-agents)" : text;
+        var text = $"{SessionUsage.FormatElapsed(elapsed)} elapsed, {tokens:N0} tokens";
+        return subAgentTokens > 0 ? text + $" ({subAgentTokens:N0} of them in sub-agents)" : text;
     }
 
     /// <summary>"27 calls, 6m 20s in tools: read_file 12 (avg 0.4s), grep 6 (1 failed, slowest 2.1s), ...".</summary>
-    internal static string DescribeTools(SessionStats stats)
+    internal static string DescribeTools(SessionStats stats) => DescribeTools(stats.Tools());
+
+    internal static string DescribeTools(IReadOnlyList<ToolStat> tools)
     {
-        var tools = stats.Tools();
         if (tools.Count == 0) return "(none yet)";
         var shown = tools.Take(6).Select(t =>
         {
@@ -163,10 +231,15 @@ public static class StatusReport
         return $"{last.Id} at {last.At:HH:mm:ss} ({state}; its token count is {last.TokenCount})";
     }
 
-    private static string FormatCacheHitRate(AgentLoop loop)
+    private static string FormatCacheHitRate(AgentLoop loop) =>
+        FormatCacheHitRate(loop.TotalInputTokens, loop.TotalCacheCreationTokens, loop.TotalCacheReadTokens);
+
+    private static string FormatCacheHitRate(UsageSnapshot u) => FormatCacheHitRate(u.InputTokens, u.CacheCreationTokens, u.CacheReadTokens);
+
+    private static string FormatCacheHitRate(long uncached, long written, long read)
     {
-        var effectiveInput = loop.TotalInputTokens + loop.TotalCacheCreationTokens + loop.TotalCacheReadTokens;
-        return effectiveInput == 0 ? "(nothing sent yet)" : $"{100.0 * loop.TotalCacheReadTokens / effectiveInput:F0}% of input tokens were read from the cache";
+        var effectiveInput = uncached + written + read;
+        return effectiveInput == 0 ? "(nothing sent yet)" : $"{100.0 * read / effectiveInput:F0}% of input tokens were read from the cache";
     }
 
     /// <summary>A timeout as a compact duration ("1m 40s", "1h", "10h") rather than TimeSpan's default text.</summary>

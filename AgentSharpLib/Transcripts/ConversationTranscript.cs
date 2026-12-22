@@ -50,7 +50,7 @@ public static class ConversationTranscript
     /// <exception cref="UnauthorizedAccessException">The file couldn't be written.</exception>
     /// <param name="options">What to include besides prompts and replies; defaults to
     /// thinking only (see <see cref="TranscriptOptions"/>).</param>
-    public static string Write(ConversationHistory history, string systemPrompt, string directory, string name, SessionUsage? usage = null, TranscriptOptions? options = null, string? persona = null)
+    public static string Write(ConversationHistory history, string systemPrompt, string directory, string name, SessionUsage? usage = null, TranscriptOptions? options = null, string? persona = null, TranscriptSummary? summary = null)
     {
         // Path.GetFileName strips any directory portion, so a name like "/trump14020"
         // or "../elsewhere" can't Path.Combine its way outside the directory (a leading
@@ -79,13 +79,15 @@ public static class ConversationTranscript
             p.Segments.Select(s => s with { Text = LocalPaths.Shorten(s.Text) }).ToList())).ToList();
         systemPromptIntro = LocalPaths.Shorten(systemPromptIntro);
         if (recalledMemory is not null) recalledMemory = LocalPaths.Shorten(recalledMemory);
+        if (summary is not null)
+            summary = summary with { Abstract = LocalPaths.Shorten(summary.Abstract), KeyPoints = summary.KeyPoints.Select(LocalPaths.Shorten).ToList() };
         var generatedAt = DateTime.Now;
         var sessionStats = usage is null ? "" : FormatSessionStats(usage);
 
         if (isDocx)
-            File.WriteAllBytes(path, TranscriptWriter.BuildDocx(name, systemPromptIntro, generatedAt, qaPairs, sessionStats, askedAt, kinds, firstNumber, recalledMemory, start));
+            File.WriteAllBytes(path, TranscriptWriter.BuildDocx(name, systemPromptIntro, generatedAt, qaPairs, sessionStats, askedAt, kinds, firstNumber, recalledMemory, start, summary));
         else
-            File.WriteAllText(path, TranscriptWriter.BuildMarkdown(name, systemPromptIntro, generatedAt, qaPairs, sessionStats, askedAt, kinds, firstNumber, recalledMemory, start));
+            File.WriteAllText(path, TranscriptWriter.BuildMarkdown(name, systemPromptIntro, generatedAt, qaPairs, sessionStats, askedAt, kinds, firstNumber, recalledMemory, start, summary));
         return path;
     }
 

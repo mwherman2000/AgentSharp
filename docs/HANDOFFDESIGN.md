@@ -125,7 +125,7 @@ Saves are taken programmatically (`AgentSession.AutoSave`): no checkpoint prompt
 | Before a `/compact` | `ray-compact-before-<time>` | yes |
 | After a `/compact` | `ray-compact-after-<time>` | no |
 | `/save` with no name | `ray-saved-<time>` | yes, as `/save` always writes one |
-| `/transcribe` with no name (flags alone, such as `/transcribe --tools`, work too) | `ray-transcription-<time>.docx` | the transcript itself, a Word file like the one `/save` writes; a name you give without `.docx` is still Markdown |
+| `/transcribe` with no name (flags alone, such as `/transcribe --tools`, work too) | `ray-transcript-<time>.docx` | the transcript itself, a Word file like the one `/save` writes; a name you give without `.docx` is still Markdown |
 
 * **Handoff:** the save is the first thing `Handoff` does, after the target is validated and a handoff to the persona already in charge is ruled out (those save nothing). It is in `Handoff` and not in the tool's `ExecuteAsync` because the tool runs mid-turn, when the history ends with its own unanswered tool call; a session saved then would not load as a consistent conversation. `Handoff` runs right after the turn, so the file holds the conversation as it was, still under the persona being left. A failed save is reported as a warning and the handoff goes ahead, since the handoff loses nothing.
 * **Compact:** `AgentSession.Compact` saves before, compacts, then saves after. If the first save fails, nothing is dropped. It first works out what would be dropped; if that is nothing, neither save is taken. The "before" file holds every turn; the "after" file holds the shortened conversation and the compaction record.
@@ -213,7 +213,7 @@ Needs `ANTHROPIC_API_KEY` set. It spends a handful of real model calls. Run the 
 | 3 | `Which persona are you, and who handed you this conversation?` | Ray answers and names Andy. `/status` shows `Handoff stack: Andy Pando > Ray Pando (current)`. |
 | 4 | `/return` | `Return: Ray Pando -> Andy Pando. Handoff stack: (empty)`. The prompt is `Andy Pando>` again (one ">" again). |
 | 5 | `I'd like to talk with a persistent digital person who has memory and relationships.` | Andy hands off to Lucy on its own: a `Handoff: Andy Pando -> Lucy Pando` line, and the next prompt is `Lucy Pando>`. |
-| 6 | `/save`, then `/transcribe`, then `/clear`, then `/load <the lucy-saved-... name>`, then `/status` | The files `lucy-saved-<time>` and `lucy-transcription-<time>.docx` are written. After the load, `/status` shows `Handoff stack: Andy Pando > Lucy Pando (current)`. In the transcript, each switch is an `H` entry. |
+| 6 | `/save`, then `/transcribe`, then `/clear`, then `/load <the lucy-saved-... name>`, then `/status` | The files `lucy-saved-<time>` and `lucy-transcript-<time>.docx` are written. After the load, `/status` shows `Handoff stack: Andy Pando > Lucy Pando (current)`. In the transcript, each switch is an `H` entry. |
 
 Not all in one go? Steps 2 to 4 alone show a handoff, a persona that knows its history, and a return. For the same checks run for you, with no typing, run `dotnet run --project AgentSharp.HandoffLive` (see its README).
 

@@ -16,6 +16,43 @@ public class SessionManager
     /// <summary>Supplies the running environment to write into every save (set by the session that owns this manager).</summary>
     public Func<SessionEnvironment?>? EnvironmentProvider { get; set; }
 
+    /// <summary>What a save records of the run's usage (tokens, time, tool and wait stats); see <see cref="UsageSnapshot"/>.</summary>
+    public Func<UsageSnapshot?>? UsageProvider { get; set; }
+
+    /// <summary>Whether the saved session <paramref name="sessionId"/> can be read, and the session it continues (null if none). Does not read its messages.</summary>
+    public (bool Found, string? Previous) PreviousOf(string sessionId)
+    {
+        var path = GetSessionPath(Path.GetFileName(sessionId));
+        try
+        {
+            if (!File.Exists(path)) return (false, null);
+            using var document = JsonDocument.Parse(File.ReadAllText(path));
+            return (true, document.RootElement.TryGetProperty("previous_session_id", out var previous) && previous.ValueKind == JsonValueKind.String ? previous.GetString() : null);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return (false, null);
+        }
+    }
+
+    /// <summary>The usage recorded in the saved session <paramref name="sessionId"/>; null if it has none (saved before usage was recorded) or cannot be read.</summary>
+    public UsageSnapshot? LoadUsage(string sessionId)
+    {
+        var path = GetSessionPath(Path.GetFileName(sessionId));
+        try
+        {
+            if (!File.Exists(path)) return null;
+            using var document = JsonDocument.Parse(File.ReadAllText(path));
+            return document.RootElement.TryGetProperty("usage", out var usage) && usage.ValueKind == JsonValueKind.Object
+                ? usage.Deserialize<UsageSnapshot>(JsonOptions)
+                : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>Raised after a conversation has been written, by /save or an automatic save.</summary>
     public event Action? Saved;
 
@@ -157,6 +194,7 @@ public class SessionManager
             HandoffStack = handoff?.Stack.ToList(),
             HandoffPersona = handoff?.Persona,
             Environment = EnvironmentProvider?.Invoke(),
+            Usage = UsageProvider?.Invoke(),
             // The provider's exact count when there is one; else the last exact count scaled for what was added since
             // (an autosave or shutdown save cannot ask the provider); else nothing, and an estimate is made when listed.
             ProviderTokens = history.ContextTokens() is (var tokens, TokenCountKind.Actual) ? tokens : null,
@@ -668,6 +706,8 @@ public record SessionData
     public string? HandoffPersona { get; init; }
     /// <summary>The running environment when saved (provider, model, switches); absent in sessions saved before it was recorded.</summary>
     public SessionEnvironment? Environment { get; init; }
+    /// <summary>The run's usage totals when saved, for /status --chain; absent in sessions saved before it was recorded.</summary>
+    public UsageSnapshot? Usage { get; init; }
     /// <summary>The provider's own token count for the last request, when it was exact at save time; absent otherwise and in older sessions.</summary>
     public long? ProviderTokens { get; init; }
     /// <summary>When there was no exact count: the last exact count plus the growth since, scaled (an estimate anchored to a real figure). Absent otherwise.</summary>

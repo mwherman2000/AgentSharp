@@ -108,7 +108,7 @@ if (commandLine.Prompt is { } oneShotPrompt)
 var running = true;
 object? lastSavedHistory = null; // history object and message count at the last successful /save; /exit skips its save if unchanged
 var lastSavedCount = -1;
-(string Id, TranscriptOptions Options, ConversationHistory History, int Count)? lastSave = null;
+(string Id, TranscriptOptions Options, ConversationHistory History, int Count, TranscriptSummary? Summary)? lastSave = null;
 await CheckWebSearchAsync();
 while (running)
 {
@@ -288,7 +288,25 @@ while (running)
                     Console.WriteLine("Usage: /find [n] <text> | /find [n] \"word\" (the first n hits, default 10, newest first; in quotes, whole words only)");
                 break;
             case "/status":
-                await PrintStatusAsync();
+                await PrintStatusAsync(argument);
+                break;
+            case "/abstract":
+                if (lucy.History.QuestionCount == 0)
+                {
+                    Console.WriteLine("Nothing to summarize yet.");
+                    break;
+                }
+                Console.WriteLine("Composing the abstract and key points...");
+                if (await SummarizeAsync(announce: false) is { } shown)
+                {
+                    Console.WriteLine("Abstract");
+                    Console.WriteLine(shown.Abstract);
+                    Console.WriteLine();
+                    Console.WriteLine("Key points");
+                    foreach (var point in shown.KeyPoints)
+                        Console.WriteLine($"  - {point}");
+                    Console.WriteLine($"Composed by {shown.Source} from the conversation as it is now.");
+                }
                 break;
             case "/model":
                 Console.WriteLine($"Current model: {lucy.Llm.ProviderName} / {lucy.Llm.ModelId}");
@@ -339,13 +357,13 @@ while (running)
                     Console.WriteLine($"{transcriptError} Usage: {TranscriptOptions.Usage}   (.md by default, or <name>.docx)");
                     break;
                 }
-                // No name given: <persona>-transcription-<date, 24-hour time, zone>.docx, like the transcript /save writes.
+                // No name given: <persona>-transcript-<date, 24-hour time, zone>.docx, like the transcript /save writes.
                 if (transcriptName.Length == 0)
-                    transcriptName = lucy.SaveName("transcription") + ".docx";
+                    transcriptName = lucy.SaveName("transcript") + ".docx";
                 if (ConversationTranscript.PathFor(lucy.Project.WorkingDirectory, transcriptName) is { } target && File.Exists(target)
                     && !ConfirmOverwrite(Path.GetFileName(target)))
                     Console.WriteLine("Transcript cancelled; nothing was changed.");
-                else if (TryWriteTranscript(transcriptName, transcriptOptions) is { } path)
+                else if (TryWriteTranscript(transcriptName, transcriptOptions, await SummarizeAsync()) is { } path)
                     Console.WriteLine($"Transcript written: {path}");
                 break;
             default:
@@ -501,14 +519,15 @@ async Task<bool> SaveAsync(string? id, bool recordStatus = false)
     }
     // Both files are written before anything optional: the provider's token count is a nicety (bounded to a few
     // seconds, and it cannot throw), so it can't hold up or break the save.
-    var savedPath = TryWriteTranscript($"{savedId}.docx", saveOptions);
+    var saveSummary = await SummarizeAsync();
+    var savedPath = TryWriteTranscript($"{savedId}.docx", saveOptions, saveSummary);
     await lucy.Loop.RefreshTokenCountAsync();
     Console.WriteLine($"Session saved: {savedId} ({lucy.History.Count} messages, {lucy.History.QuestionCount} questions, {lucy.Loop.DescribeTokenCount()})");
     if (savedPath is { } path)
         Console.WriteLine($"Transcript written: {path}");
     lastSavedHistory = lucy.History;
     lastSavedCount = lucy.History.Count;
-    lastSave = (savedId, saveOptions, lucy.History, lucy.History.Count);
+    lastSave = (savedId, saveOptions, lucy.History, lucy.History.Count, saveSummary);
     return true;
 }
 
@@ -525,7 +544,7 @@ async Task<bool> AddStatusToLastSaveAsync()
         Console.WriteLine($"Could not add the status to session '{last.Id}'.");
         return false;
     }
-    return TryWriteTranscript($"{last.Id}.docx", last.Options) is not null;
+    return TryWriteTranscript($"{last.Id}.docx", last.Options, last.Summary) is not null;
 }
 
 // /find: the first hits for the text across the saved sessions, newest chain first, each with the session it is in
@@ -597,10 +616,15 @@ void PrintSessions(int? limit = null, string? query = null)
         Console.WriteLine($"Showing the {saved.Count} most recent of {matching.Count} {(query is null ? "saved" : "matching")} sessions; /sessions lists all.");
 }
 
-async Task PrintStatusAsync()
+async Task PrintStatusAsync(string? argument = null)
 {
+    if (argument?.Trim() is { Length: > 0 } flag && !flag.Equals("--chain", StringComparison.OrdinalIgnoreCase))
+    {
+        Console.WriteLine("Usage: /status [--chain]");
+        return;
+    }
     // The same rows as the main app (see StatusReport); only the drawing differs.
-    var rows = await StatusReport.BuildAsync(lucy);
+    var rows = await StatusReport.BuildAsync(lucy, chain: argument is not null);
     foreach (var row in rows)
         Console.WriteLine(row);
     // Recorded in the history too, so /save keeps it and the transcript shows it.
@@ -638,11 +662,21 @@ void HandleMemory(string? argument)
     Console.WriteLine(target.Clear() ? $"Cleared {name}." : $"{name} has nothing to clear.");
 }
 
-string? TryWriteTranscript(string name, TranscriptOptions? options = null)
+// The abstract and key points for a transcript: one model call. If it fails the transcript is written without them.
+async Task<TranscriptSummary?> SummarizeAsync(bool announce = true)
+{
+    if (announce) Console.WriteLine("Writing the abstract and key points for the transcript...");
+    var (summary, error) = await lucy.SummarizeForTranscriptAsync();
+    if (summary is null)
+        Console.WriteLine($"No abstract or key points{(announce ? " in the transcript" : "")}: {error ?? "unknown reason"}.");
+    return summary;
+}
+
+string? TryWriteTranscript(string name, TranscriptOptions? options = null, TranscriptSummary? summary = null)
 {
     try
     {
-        var written = lucy.WriteTranscript(name, options, out var chainNote);
+        var written = lucy.WriteTranscript(name, options, out var chainNote, summary);
         if (chainNote is not null)
             Console.WriteLine(chainNote);
         return written;
@@ -670,7 +704,8 @@ static void PrintHelp(string agentName)
           /load, /resume <id>               Continue a saved conversation (sends a "Resumed (/load)" prompt)
           /sessions, /ls [n] [query]        List saved conversations, or those whose id contains the query; n shows only the n most recent
           /find [n] <text>                  Search what was said in the saved conversations (quote a word for whole words only)
-          /status                           Model, superprompts, handoff stack, tools, token usage, directory
+          /status [--chain]                 Model, superprompts, handoff stack, tools, token usage, directory; --chain adds the whole chain's figures on the same line
+          /abstract                         Show an abstract and key points of the conversation as it is now (one model call)
           /model                            Show the current provider and model
           /memory, /mem [clear [shared]]    Show memory; clear {agentName}'s, or the shared one
           /transcribe [name] [Qn] [--tools] [--thinking|--no-thinking] [--chain] [--memory]

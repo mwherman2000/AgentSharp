@@ -21,7 +21,32 @@ public sealed class SessionUsage
 
     public SessionUsage() { Stats = new SessionStats(); }
 
-    private SessionUsage(SessionUsage parent) { _parent = parent; Stats = parent.Stats; }
+    private SessionUsage(SessionUsage parent) { _parent = parent; Stats = parent.Stats; RunId = parent.RunId; }
+
+    /// <summary>Names this app run in the usage a save records, so a later save from the same run replaces an earlier one rather than adding to it.</summary>
+    public string RunId { get; } = Guid.NewGuid().ToString("N");
+
+    /// <summary>The run's totals so far, for a session file.</summary>
+    public UsageSnapshot Snapshot() => new()
+    {
+        RunId = RunId,
+        ElapsedSeconds = Elapsed.TotalSeconds,
+        InputTokens = InputTokens,
+        OutputTokens = OutputTokens,
+        CacheCreationTokens = CacheCreationTokens,
+        CacheReadTokens = CacheReadTokens,
+        SubAgentTokens = SubAgentTokens,
+        Tools = Stats.Tools().Select(t => new ToolUsage
+        {
+            Name = t.Name, Calls = t.Calls, Failed = t.Failed, Denied = t.Denied,
+            TotalSeconds = t.Total.TotalSeconds, SlowestSeconds = t.Slowest.TotalSeconds,
+        }).ToList(),
+        Waits = new WaitUsage
+        {
+            Requests = Stats.Waits().Requests, TotalSeconds = Stats.Waits().Total.TotalSeconds,
+            LongestSeconds = Stats.Waits().Longest.TotalSeconds, Retries = Stats.Waits().Retries, Pings = Stats.Waits().Pings,
+        },
+    };
 
     /// <summary>Tool, wait and retry statistics for the whole session; shared with every sub-agent's view of this usage.</summary>
     public SessionStats Stats { get; }
