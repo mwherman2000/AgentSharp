@@ -19,6 +19,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AgentSharp.HandoffLive", "A
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "FartSoundApp", "FartSoundApp\FartSoundApp.csproj", "{8C4EC11F-315A-45D7-BCF3-B39872AC4107}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "FartApp", "FartApp\FartApp.csproj", "{40B94A58-9D9B-4F8D-88D3-6FD6789B0322}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -125,6 +127,18 @@ Global
 		{8C4EC11F-315A-45D7-BCF3-B39872AC4107}.Release|x64.Build.0 = Release|Any CPU
 		{8C4EC11F-315A-45D7-BCF3-B39872AC4107}.Release|x86.ActiveCfg = Release|Any CPU
 		{8C4EC11F-315A-45D7-BCF3-B39872AC4107}.Release|x86.Build.0 = Release|Any CPU
+		{40B94A58-9D9B-4F8D-88D3-6FD6789B0322}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{40B94A58-9D9B-4F8D-88D3-6FD6789B0322}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{40B94A58-9D9B-4F8D-88D3-6FD6789B0322}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{40B94A58-9D9B-4F8D-88D3-6FD6789B0322}.Debug|x64.Build.0 = Debug|Any CPU
+		{40B94A58-9D9B-4F8D-88D3-6FD6789B0322}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{40B94A58-9D9B-4F8D-88D3-6FD6789B0322}.Debug|x86.Build.0 = Debug|Any CPU
+		{40B94A58-9D9B-4F8D-88D3-6FD6789B0322}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{40B94A58-9D9B-4F8D-88D3-6FD6789B0322}.Release|Any CPU.Build.0 = Release|Any CPU
+		{40B94A58-9D9B-4F8D-88D3-6FD6789B0322}.Release|x64.ActiveCfg = Release|Any CPU
+		{40B94A58-9D9B-4F8D-88D3-6FD6789B0322}.Release|x64.Build.0 = Release|Any CPU
+		{40B94A58-9D9B-4F8D-88D3-6FD6789B0322}.Release|x86.ActiveCfg = Release|Any CPU
+		{40B94A58-9D9B-4F8D-88D3-6FD6789B0322}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
