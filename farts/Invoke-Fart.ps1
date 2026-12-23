@@ -1,120 +1,97 @@
 <#
 .SYNOPSIS
-    Procedurally synthesizes and plays a fart sound. No samples, no NAudio,
-    no downloaded assets -- just a WAV file built one sample at a time from
-    a phase-accumulated sawtooth "lip buzz," a sub-octave rumble, filtered
-    noise for wetness, and a slow tremolo/sputter envelope so each run sounds
-    a little different, the way nature intended.
+    Invoke-Fart — a synthesized flatulent sound, built from first principles.
 
-.PARAMETER Length
-    Duration in seconds. Default 1.4.
+.DESCRIPTION
+    No sound files, no internet, no external assets. We synthesize a 16-bit
+    mono PCM waveform sample-by-sample (pitch sweep + lip-buzz tremolo +
+    filtered noise for rasp), wrap it in a hand-built WAV header in memory,
+    and hand it to System.Media.SoundPlayer. Windows-only, because
+    SoundPlayer is Windows-only; that's a Windows problem, not mine.
 
-.PARAMETER Pitch
-    Starting frequency in Hz of the buzz (it always sweeps downward, because
-    a fart that sweeps UP is a different, more alarming, phenomenon).
-    Default 150.
+.PARAMETER Count
+    How many toots in the sequence. Default 1.
 
-.PARAMETER OutFile
-    Where to write the WAV. Default: a temp file.
+.PARAMETER Duration
+    Approximate length of each toot, in seconds. Default 0.9.
 
-.PARAMETER Keep
-    Keep the WAV file after playing instead of deleting it.
-
-.PARAMETER NoPlay
-    Synthesize and save but don't try to play it (useful on a machine with
-    no audio device -- looking at you, build servers).
+.PARAMETER Seed
+    Random seed, for reproducible flatulence. Default: time-based.
 
 .EXAMPLE
     .\Invoke-Fart.ps1
-    .\Invoke-Fart.ps1 -Length 2.5 -Pitch 90 -Keep -OutFile .\toot.wav
+.EXAMPLE
+    .\Invoke-Fart.ps1 -Count 5 -Duration 0.5
 #>
+[CmdletBinding()]
 param(
-    [double]$Length   = 1.4,
-    [double]$Pitch    = 150,
-    [string]$OutFile  = (Join-Path $env:TEMP "jeff-pando-fart-$([guid]::NewGuid().ToString('N')).wav"),
-    [switch]$Keep,
-    [switch]$NoPlay
+    [int]$Count = 1,
+    [double]$Duration = 0.9,
+    [int]$Seed = -1
 )
 
-Set-StrictMode -Version Latest
-$ErrorActionPreference = 'Stop'
-
-function New-FartSamples {
+function New-FartWav {
     param(
-        [double]$DurationSeconds,
-        [double]$StartFreq,
-        [int]$SampleRate = 44100
+        [double]$DurationSeconds = 0.9,
+        [double]$BaseFrequency   = 130,
+        [System.Random]$Rng
     )
 
-    $n       = [int]($DurationSeconds * $SampleRate)
-    $samples = New-Object double[] $n
-    $rnd     = New-Object System.Random
-
-    $endFreq      = $StartFreq * 0.42          # pitch sags as the "performance" runs out of air
-    $tremFreq     = 14 + ($rnd.NextDouble() * 10)   # 14-24 Hz flutter = the "sputter"
-    $tremFreq2    = 3.5 + ($rnd.NextDouble() * 3)    # a slower irregularity riding on top
-    $tremPhase    = $rnd.NextDouble() * 2 * [math]::PI
-    $noiseAlpha   = 0.12
-    $noiseState   = 0.0
-    $phase        = 0.0
-    $subPhase     = 0.0
-
-    for ($i = 0; $i -lt $n; $i++) {
-
-        $t        = $i / $SampleRate
-        $progress = $i / [double]$n
-
-        # Descending frequency sweep (ease-out curve: fast drop then settle)
-        $sweep = [math]::Pow(1 - $progress, 0.6)
-        $freq  = $endFreq + ($StartFreq - $endFreq) * $sweep
-
-        # Phase-accumulated sawtooth: avoids clicks from a time-varying frequency
-        $phase += 2 * [math]::PI * $freq / $SampleRate
-        if ($phase -gt 2 * [math]::PI) { $phase -= 2 * [math]::PI }
-        $saw = ($phase / [math]::PI) - 1.0          # -1..1 ramp
-
-        # Sub-harmonic rumble, one octave down, for body
-        $subPhase += 2 * [math]::PI * ($freq * 0.5) / $SampleRate
-        if ($subPhase -gt 2 * [math]::PI) { $subPhase -= 2 * [math]::PI }
-        $sub = [math]::Sin($subPhase)
-
-        # Low-passed noise for the "wet" texture
-        $whiteNoise = ($rnd.NextDouble() * 2) - 1.0
-        $noiseState = $noiseState + $noiseAlpha * ($whiteNoise - $noiseState)
-
-        # Tremolo / sputter: product of two incommensurate low rates = irregular pulsing
-        $trem = 0.55 + 0.45 * [math]::Sin(2 * [math]::PI * $tremFreq * $t + $tremPhase)
-        $trem = $trem * (0.7 + 0.3 * [math]::Sin(2 * [math]::PI * $tremFreq2 * $t))
-
-        # Overall envelope: quick attack, long decay, silence at the very end
-        $attack = [math]::Min(1.0, $progress / 0.04)
-        $decay  = [math]::Pow(1 - $progress, 0.8)
-        $env    = $attack * $decay
-
-        $mix = ($saw * 0.55) + ($sub * 0.30) + ($noiseState * 0.35)
-        $value = $mix * $env * $trem
-
-        if ($value -gt 1.0)  { $value = 1.0 }
-        if ($value -lt -1.0) { $value = -1.0 }
-
-        $samples[$i] = $value
-    }
-
-    return ,$samples
-}
-
-function ConvertTo-WavBytes {
-    param(
-        [double[]]$Samples,
-        [int]$SampleRate = 44100
-    )
-
+    $sampleRate    = 44100
+    $numSamples    = [int]($sampleRate * $DurationSeconds)
     $bitsPerSample = 16
     $channels      = 1
-    $byteRate      = $SampleRate * $channels * ($bitsPerSample / 8)
-    $blockAlign    = $channels * ($bitsPerSample / 8)
-    $dataSize      = $Samples.Count * 2
-    $riffSize      = 36 + $dataSize
+
+    # DSP parameters -- tuned by ear, which is to say: by trial, error,
+    # and a willingness to annoy everyone within earshot of this machine.
+    $pitchDropFraction = 0.55
+    $buzzRateHz        = 42 + ($Rng.NextDouble() * 20)
+    $buzzDepth         = 0.55
+    $noiseAmount       = 0.12
+
+    $samples = New-Object 'double[]' $numSamples
+    $noiseState = 0.0
+
+    for ($i = 0; $i -lt $numSamples; $i++) {
+        $t = $i / [double]$sampleRate
+        $progress = $t / $DurationSeconds
+
+        $envelope = [math]::Pow([math]::Sin([math]::PI * [math]::Min(1.0,$progress)), 0.4) * (1.0 - 0.15*$progress)
+        if ($progress -gt 0.92) { $envelope *= (1 - (($progress-0.92)/0.08)) }
+
+        $freq = $BaseFrequency * (1.0 - $pitchDropFraction * $progress)
+
+        $tremolo = 1.0 - $buzzDepth + $buzzDepth * (0.5 + 0.5*[math]::Sin(2*[math]::PI*$buzzRateHz*$t))
+
+        $phase = 2*[math]::PI*$freq*$t
+        $carrier = [math]::Sin($phase) + 0.45*[math]::Sin(2*$phase) + 0.2*[math]::Sin(3*$phase)
+        $sign = if ($carrier -lt 0) { -1 } else { 1 }
+        $carrier = $sign * [math]::Pow([math]::Abs($carrier), 0.7)   # soft clip -> rasp
+
+        $whiteNoise = ($Rng.NextDouble()*2 - 1)
+        $noiseState = $noiseState * 0.85 + $whiteNoise * 0.15
+
+        $samples[$i] = $envelope * ( (1-$noiseAmount)*$tremolo*$carrier + $noiseAmount*$noiseState*3 )
+    }
+
+    $maxAbs = 0.0001
+    foreach ($s in $samples) { if ([math]::Abs($s) -gt $maxAbs) { $maxAbs = [math]::Abs($s) } }
+    $scale = 0.9 / $maxAbs
+
+    $dataBytes = New-Object byte[] ($numSamples * 2)
+    for ($i = 0; $i -lt $numSamples; $i++) {
+        $v = [int]([math]::Round($samples[$i] * $scale * 32767))
+        if ($v -gt 32767) { $v = 32767 }
+        if ($v -lt -32768) { $v = -32768 }
+        $b = [BitConverter]::GetBytes([int16]$v)
+        $dataBytes[$i*2]     = $b[0]
+        $dataBytes[$i*2 + 1] = $b[1]
+    }
+
+    $byteRate   = $sampleRate * $channels * ($bitsPerSample/8)
+    $blockAlign = $channels * ($bitsPerSample/8)
+    $dataSize   = $dataBytes.Length
+    $riffSize   = 36 + $dataSize
 
     $ms = New-Object System.IO.MemoryStream
     $bw = New-Object System.IO.BinaryWriter($ms)
@@ -123,49 +100,39 @@ function ConvertTo-WavBytes {
     $bw.Write([int32]$riffSize)
     $bw.Write([char[]]"WAVE")
     $bw.Write([char[]]"fmt ")
-    $bw.Write([int32]16)                 # fmt chunk size
-    $bw.Write([int16]1)                  # PCM
+    $bw.Write([int32]16)
+    $bw.Write([int16]1)              # PCM
     $bw.Write([int16]$channels)
-    $bw.Write([int32]$SampleRate)
+    $bw.Write([int32]$sampleRate)
     $bw.Write([int32]$byteRate)
     $bw.Write([int16]$blockAlign)
     $bw.Write([int16]$bitsPerSample)
     $bw.Write([char[]]"data")
     $bw.Write([int32]$dataSize)
-
-    foreach ($s in $Samples) {
-        $v = [int16]([math]::Round($s * 32767))
-        $bw.Write($v)
-    }
-
+    $bw.Write($dataBytes)
     $bw.Flush()
-    return $ms.ToArray()
+
+    return $ms
 }
 
-Write-Host "Composing a $Length-second fart in the key of $([math]::Round($Pitch))Hz..." -ForegroundColor DarkYellow
+$rng = if ($Seed -ge 0) { [System.Random]::new($Seed) } else { [System.Random]::new() }
 
-$samples = New-FartSamples -DurationSeconds $Length -StartFreq $Pitch
-$bytes   = ConvertTo-WavBytes -Samples $samples
-[System.IO.File]::WriteAllBytes($OutFile, $bytes)
+Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue | Out-Null
 
-Write-Host "Wrote $($bytes.Length) bytes to $OutFile"
+for ($n = 0; $n -lt $Count; $n++) {
+    $pitch = 95 + $rng.NextDouble()*70         # 95-165 Hz base, i.e. "baritone" to "soprano"
+    $dur   = $Duration * (0.8 + $rng.NextDouble()*0.4)
 
-if (-not $NoPlay) {
-    try {
-        Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue | Out-Null
-        $player = New-Object System.Media.SoundPlayer
-        $player.SoundLocation = $OutFile
-        $player.Load()
-        $player.PlaySync()
-        Write-Host "Played it. You're welcome." -ForegroundColor Green
+    $ms = New-FartWav -DurationSeconds $dur -BaseFrequency $pitch -Rng $rng
+    $ms.Position = 0
+
+    $player = New-Object System.Media.SoundPlayer($ms)
+    $player.PlaySync()
+    $ms.Dispose()
+
+    if ($Count -gt 1 -and $n -lt $Count - 1) {
+        Start-Sleep -Milliseconds (150 + $rng.Next(400))
     }
-    catch {
-        Write-Warning "Couldn't play audio on this machine ($($_.Exception.Message)). The WAV is still at: $OutFile"
-    }
 }
 
-if (-not $Keep -and -not $NoPlay) {
-    try { Remove-Item $OutFile -ErrorAction SilentlyContinue } catch {}
-} else {
-    Write-Host "Saved at: $OutFile"
-}
+Write-Host "Done. $Count toot(s) delivered. You're welcome, or I'm sorry -- pick one." -ForegroundColor DarkYellow

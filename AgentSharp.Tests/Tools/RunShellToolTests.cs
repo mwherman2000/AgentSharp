@@ -17,6 +17,54 @@ public class RunShellToolTests
         Assert.Equal(expected, result);
     }
 
+    [Theory]
+    [InlineData("powershell", true)]
+    [InlineData("PowerShell", true)]
+    [InlineData("pwsh", true)]
+    [InlineData("bash", false)]
+    [InlineData(null, false)]
+    public void WantsPowerShell_ReadsTheShellName(string? name, bool expected) => Assert.Equal(expected, RunShellTool.WantsPowerShell(name));
+
+    [Fact]
+    public void GetShellCommand_PowerShell_PassesTheCommandEncoded_SoNothingCanQuoteItWrong()
+    {
+        if (RunShellTool.FindPowerShell() is null) return;   // no PowerShell on this machine
+
+        const string command = "$b = [byte[]](1,2,3,4); \"$($b[0..1])\"";
+        var (shell, args) = RunShellTool.GetShellCommand(command, "powershell");
+
+        Assert.Equal(RunShellTool.FindPowerShell(), shell);
+        var encoded = args[(args.IndexOf("-EncodedCommand ", StringComparison.Ordinal) + "-EncodedCommand ".Length)..];
+        Assert.Equal(command, System.Text.Encoding.Unicode.GetString(Convert.FromBase64String(encoded)));
+        Assert.DoesNotContain("$", args);   // none of the dollar signs a shell could expand
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_PowerShell_RunsWhatBashWouldHaveMangled()
+    {
+        if (RunShellTool.FindPowerShell() is null) return;
+
+        // Under bash, "$b" is expanded to nothing before pwsh sees it: the failure Pope PowerShell VII ran into.
+        var input = JsonDocument.Parse(JsonSerializer.Serialize(new { command = "$b = [byte[]](65,66,67,68); [System.Text.Encoding]::ASCII.GetString($b[0..1]); $b.Length", shell = "powershell" })).RootElement;
+
+        var result = await new RunShellTool().ExecuteAsync(input);
+
+        Assert.False(result.IsError, result.Output);
+        Assert.Contains("AB", result.Output);
+        Assert.Contains("4", result.Output);
+    }
+
+    [Fact]
+    public void TheSchemaOffersTheShellChoice_AndTheDescriptionSaysWhy()
+    {
+        var tool = new RunShellTool();
+
+        Assert.Contains("\"powershell\"", tool.InputSchema.GetRawText());
+        Assert.Contains("shell to \"powershell\"", tool.Description);
+        Assert.Equal("PowerShell (", RunShellTool.LabelForSummary("Run (PowerShell): $x")[..12]);
+        Assert.StartsWith("Git Bash", RunShellTool.LabelForSummary("Run: echo hi"));
+    }
+
     [Fact]
     public void TruncateOutput_ShortOutput_ReturnedUnchanged()
     {

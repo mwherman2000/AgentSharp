@@ -1,93 +1,86 @@
+#!/usr/bin/env python3
 """
-fart.py - a tiny, dependency-free fart-sound synthesizer.
+fart.py - A console app that makes a farting sound.
 
-Generates a .wav file from scratch (sine/harmonic "buzz" + noise + a
-decaying envelope) and plays it back. Pure Python standard library only
-(wave, struct, math, random, winsound) -- nothing to pip install.
+On Windows it uses the built-in `winsound` module to synthesize a
+sputtering, low-frequency "fart" using a burst of short beeps with
+randomized pitch and duration. On other platforms it falls back to
+printing an ASCII-art rendition (and tries to beep via the terminal
+bell) since there's no standard cross-platform audio synth library
+without extra dependencies.
 
 Usage:
     python fart.py
 """
 
-import math
 import random
-import struct
 import sys
-import wave
+import time
 
 
-def generate_fart(filename: str = "fart.wav", duration: float = 1.6, sample_rate: int = 44100) -> str:
-    n_samples = int(duration * sample_rate)
-    amplitude = 32767
-    samples = []
-    base_freq = 130.0  # starting pitch, Hz
-
-    for i in range(n_samples):
-        t = i / sample_rate
-        progress = i / n_samples
-
-        # Pitch drifts downward over time -> the classic "dying" tail,
-        # with a little jitter so it doesn't sound like a pure tone.
-        freq = base_freq * (1 - 0.55 * progress) + random.uniform(-4, 4)
-
-        # Fast tremolo gives it that "brrrt" raspberry buzz texture.
-        buzz = 1.0 + 0.5 * math.sin(2 * math.pi * 45 * t)
-
-        # Core tone: a few stacked harmonics instead of a plain sine,
-        # for a rougher, less musical timbre.
-        phase = 2 * math.pi * freq * t
-        tone = (
-            math.sin(phase)
-            + 0.5 * math.sin(2 * phase)
-            + 0.3 * math.sin(3 * phase)
-        )
-
-        # A touch of noise for "moist" realism.
-        noise = random.uniform(-1, 1) * 0.25
-
-        # Envelope: quick attack, wobbly sustain, fade-out tail.
-        if progress < 0.05:
-            env = progress / 0.05
-        elif progress > 0.8:
-            env = max(0.0, 1 - (progress - 0.8) / 0.2)
-        else:
-            env = 1.0
-        env *= 0.85 + 0.15 * math.sin(2 * math.pi * 7 * t)
-
-        sample = env * buzz * (tone * 0.6 + noise)
-        sample = max(-1.0, min(1.0, sample))
-        samples.append(int(sample * amplitude))
-
-    with wave.open(filename, "w") as wav_file:
-        wav_file.setnchannels(1)
-        wav_file.setsampwidth(2)
-        wav_file.setframerate(sample_rate)
-        wav_file.writeframes(b"".join(struct.pack("<h", s) for s in samples))
-
-    return filename
+ASCII_FART = r"""
+        .-===-.
+       /        \
+      |  .-===-. |        ~ PFFFFFRRRRT ~
+      | /       \|
+      |/  o   o  \
+      |    <      |
+       \   --'   /
+        '-.___.-'
+"""
 
 
-def play(filename: str) -> None:
+def windows_fart():
+    import winsound
+
+    print(ASCII_FART)
+    print("Bracing for impact...")
+    time.sleep(0.3)
+
+    # A fart is basically a series of short, low, irregular pulses that
+    # trail off in pitch and volume (duration here stands in for "volume"
+    # since winsound.Beep can't control amplitude).
+    num_pulses = random.randint(8, 14)
+    base_freq = random.randint(80, 140)
+
+    for i in range(num_pulses):
+        # Pitch wobbles downward overall, with randomness per pulse
+        trend = int((base_freq * 1.5) * (1 - i / num_pulses))
+        freq = max(37, trend + random.randint(-20, 20))
+        duration = random.randint(60, 220)
+        winsound.Beep(freq, duration)
+        time.sleep(random.uniform(0.0, 0.05))
+
+    print("...and relief. ~")
+
+
+def fallback_fart():
+    print(ASCII_FART)
+    print("\a")  # terminal bell, best effort on non-Windows
+    frames = [
+        "p",
+        "pf",
+        "pfft",
+        "pffffrrrt",
+        "PFFFFFRRRRRT",
+        "...bwaaaaaaap...",
+        "*silence*",
+    ]
+    for f in frames:
+        print(f)
+        time.sleep(0.25)
+
+
+def main():
     if sys.platform.startswith("win"):
         try:
-            import winsound
-            winsound.PlaySound(filename, winsound.SND_FILENAME)
+            windows_fart()
             return
-        except Exception as exc:  # pragma: no cover
-            print(f"(couldn't auto-play via winsound: {exc})")
-    else:
-        # Best-effort on non-Windows platforms.
-        import subprocess
-        for player in (["afplay"], ["aplay"], ["xdg-open"]):
-            try:
-                subprocess.run(player + [filename], check=True)
-                return
-            except Exception:
-                continue
-    print(f"Auto-play unavailable -- open {filename} manually to hear it.")
+        except Exception as exc:  # pragma: no cover - defensive fallback
+            print(f"(winsound unavailable: {exc}, falling back)")
+
+    fallback_fart()
 
 
 if __name__ == "__main__":
-    path = generate_fart()
-    print(f"Generated {path}")
-    play(path)
+    main()

@@ -1535,7 +1535,7 @@ public class AgentLoop
                 "edit_file" => $"Edit file: {input.GetProperty("path").GetString()}",
                 "list_files" => $"List files in: {(input.TryGetProperty("path", out var p) ? p.GetString() : ".")}",
                 "grep" => $"Search for: {input.GetProperty("pattern").GetString()}",
-                "run_shell" => $"Run: {input.GetProperty("command").GetString()}",
+                "run_shell" => $"{(AgentSharpLib.Tools.Implementations.RunShellTool.WantsPowerShell(input.TryGetProperty("shell", out var shellName) && shellName.ValueKind == JsonValueKind.String ? shellName.GetString() : null) ? AgentSharpLib.Tools.Implementations.RunShellTool.PowerShellSummaryPrefix : "Run:")} {input.GetProperty("command").GetString()}",
                 "think" => input.GetProperty("thought").GetString() ?? "Thinking...",
                 "create_digital" => SummarizeCreateDigital(input),
                 "ask_answer_engine" => $"Ask the answer engine: {input.GetProperty("query").GetString()}",

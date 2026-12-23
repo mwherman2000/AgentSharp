@@ -15,6 +15,8 @@ public partial class RunShellTool : ToolBase
     public override string Description =>
         "Execute a shell command and return its stdout and stderr. " +
         ShellGuidance(FindShell()) + " " +
+        "Set shell to \"powershell\" to run the command in PowerShell (pwsh) instead of bash: the command text is passed to it as it is, with no bash quoting in the way " +
+        "(in bash, \"$x\" is expanded before pwsh sees it). " +
         "Commands run in the current working directory. " +
         "Use timeout_ms to limit execution time (default: 30 seconds). " +
         "This tool requires user approval before execution.";
@@ -26,6 +28,7 @@ public partial class RunShellTool : ToolBase
         properties = new
         {
             command = new { type = "string", description = "The shell command to execute" },
+            shell = new { type = "string", @enum = new[] { "bash", "powershell" }, description = "Optional, default bash: powershell runs the command in PowerShell (pwsh), exactly as written" },
             working_directory = new { type = "string", description = "Working directory for the command. Default: current directory" },
             timeout_ms = new { type = "integer", description = "Timeout in milliseconds. Default: 30000 (30 seconds)" }
         },
@@ -55,7 +58,7 @@ public partial class RunShellTool : ToolBase
         try
         {
             // Determine shell based on OS
-            var (shell, shellArgs) = GetShellCommand(command);
+            var (shell, shellArgs) = GetShellCommand(command, GetOptionalString(input, "shell"));
 
             process = new Process
             {
@@ -225,6 +228,42 @@ public partial class RunShellTool : ToolBase
             : shell.EndsWith("bash.exe", StringComparison.OrdinalIgnoreCase) ? "Git Bash"
             : "bash";
         return $"{name} ({shell})";
+    }
+
+    /// <summary>Whether the call asks for PowerShell ("powershell", "pwsh" or "ps", any case).</summary>
+    internal static bool WantsPowerShell(string? shell) =>
+        shell is not null && (shell.Trim().Equals("powershell", StringComparison.OrdinalIgnoreCase) || shell.Trim().Equals("pwsh", StringComparison.OrdinalIgnoreCase)
+                              || shell.Trim().Equals("ps", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>PowerShell 7 (pwsh) from the PATH, else Windows PowerShell; null if neither is installed.</summary>
+    internal static string? FindPowerShell()
+    {
+        var names = OperatingSystem.IsWindows() ? new[] { "pwsh.exe", "powershell.exe" } : new[] { "pwsh" };
+        foreach (var name in names)
+            foreach (var dir in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+            {
+                try { var path = Path.Combine(dir.Trim().Trim('"'), name); if (File.Exists(path)) return path; } catch (ArgumentException) { /* a bad PATH entry */ }
+            }
+        return null;
+    }
+
+    /// <summary>"PowerShell (path)" or "PowerShell (none found)", for a host to show beside a run_shell call that asked for it.</summary>
+    public static string PowerShellLabel => $"PowerShell ({FindPowerShell() ?? "none found"})";
+
+    /// <summary>The shell a run_shell call will use, named for people: from the call's own input summary ("Run (PowerShell): ...") or the default.</summary>
+    public static string LabelForSummary(string summary) =>
+        summary.StartsWith(PowerShellSummaryPrefix, StringComparison.Ordinal) ? PowerShellLabel : ShellLabel;
+
+    /// <summary>What an input summary of a run_shell call that asked for PowerShell starts with (the approval prompt and the tool line show it).</summary>
+    public const string PowerShellSummaryPrefix = "Run (PowerShell):";
+
+    internal static (string shell, string args) GetShellCommand(string command, string? shellName)
+    {
+        if (!WantsPowerShell(shellName)) return GetShellCommand(command);
+        var powershell = FindPowerShell() ?? throw new InvalidOperationException("PowerShell is not installed: pwsh (or powershell.exe) was not found on the PATH.");
+        // -EncodedCommand takes the script as Base64 of UTF-16LE: nothing in it is touched by any quoting, here or in a shell.
+        var encoded = Convert.ToBase64String(System.Text.Encoding.Unicode.GetBytes(command));
+        return (powershell, $"-NoLogo -NoProfile -NonInteractive -EncodedCommand {encoded}");
     }
 
     internal static (string shell, string args) GetShellCommand(string command)
