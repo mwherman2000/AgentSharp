@@ -771,9 +771,9 @@ static void PrintHelp(string agentName)
           /? <query>                        Ask the answer engine: sends the prompt "ask_answer_engine <query>"
           /clear, /cls [persona] [prompt]   Start a new conversation with {agentName}, or with another persona (for example alchemist)
           /personas [n] [filter]            List the Pando Intellectuals, including ones created with create_digital; a filter matches names, aliases and superprompt text; most used first, n shows the first n
-          /call [--noparallel] [--nohistory] [--nomemory] [--blind] <personas> <prompt>  Put the prompt to each listed persona (nicknames, aliases or groups) at the same time, each independent of the others;
+          /call [--noparallel] [--nohistory] [--nomemory] [--nofiles] [--blind] <personas> <prompt>  Put the prompt to each listed persona (nicknames, aliases or groups) at the same time, each independent of the others;
                                             at most {AgentSession.MaxParallelCalls} at a time; control returns to this one. --noparallel runs them one after another. --nohistory: no conversation history, only the prompt;
-                                            --nomemory: no memory; --blind: both.
+                                            --nomemory: no memory; --nofiles: no listing of the local files in the working folder; --blind: all three.
                                             A persona that says the prompt is not its own (refer tool) calls the one it names itself by default (--delegate [N], 16 in all;
                                             --depth M; --handback), or you do after everyone answered (--follow [N], 16), or nothing happens (--noreferral).
                                             Groups: {PersonaGroups.Summary}

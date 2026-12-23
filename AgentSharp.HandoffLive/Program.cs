@@ -24,7 +24,7 @@ async Task Run(string name, string start, string expect, params (string Prompt, 
     Console.WriteLine($"=== {name}  (start: {start}; expect: {expect})");
     var s = await NewSession(start);
     var tools = new List<string>();
-    s.OnToolStart += (n, summary) => tools.Add(n == "handoff" ? $"handoff {summary}" : n);
+    s.OnToolStart += (n, summary, _) => tools.Add(n == "handoff" ? $"handoff {summary}" : n);
     var ok = true;
     foreach (var (prompt, check) in turns)
     {
@@ -50,7 +50,7 @@ var s1 = await NewSession("andy");
 {
     Console.WriteLine("=== explicit request -> awareness -> return  (start: andy)");
     var tools = new List<string>();
-    s1.OnToolStart += (n, summary) => tools.Add(n == "handoff" ? $"handoff {summary}" : n);
+    s1.OnToolStart += (n, summary, _) => tools.Add(n == "handoff" ? $"handoff {summary}" : n);
     var steps = new (string Prompt, Func<string, string, List<string>, string, bool> Check)[]
     {
         ("Hand this conversation to Ray.", (b, a, t, r) => a == "ray" && Called(t, "ray")),
@@ -79,7 +79,7 @@ var s1 = await NewSession("andy");
     Console.WriteLine("=== text after the persona name  (start: andy; expect: handoff to ray with the text as prompt, answered by ray)");
     var sp = await NewSession("andy");
     var tools = new List<string>();
-    sp.OnToolStart += (n, summary) => tools.Add(n == "handoff" ? $"handoff {summary}" : n);
+    sp.OnToolStart += (n, summary, _) => tools.Add(n == "handoff" ? $"handoff {summary}" : n);
     const string ask = "handoff ray In one sentence, what is your first principle?";
     var reply = await sp.SendAsync(ask);
     var after = sp.SuperPrompt ?? "andy";

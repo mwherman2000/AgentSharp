@@ -19,6 +19,12 @@ public class ProjectContext
     public string? ProjectInstructions { get; private set; }
     public string? FileTreeSummary { get; private set; }
 
+    /// <summary>The same context without the listing of the files in the working folder (the rest, git and CLAUDE.md, is kept).</summary>
+    public ProjectContext WithoutFileTree() => new(WorkingDirectory)
+    {
+        GitBranch = GitBranch, IsGitRepo = IsGitRepo, ProjectInstructions = ProjectInstructions, FileTreeSummary = null
+    };
+
     public ProjectContext(string? workingDirectory = null)
     {
         WorkingDirectory = workingDirectory ?? Directory.GetCurrentDirectory();

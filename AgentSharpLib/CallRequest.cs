@@ -7,17 +7,17 @@ public sealed record CallResult(string Persona, string Reply);
 
 /// <summary>
 /// What a call's targets are kept from. <see cref="NoHistory"/>: they start with no conversation history, only the prompt. <see cref="NoMemory"/>: their system
-/// prompt carries no memory (shared or their own) and they cannot use the remember tool. The two are independent; <c>--blind</c> is both.
+/// prompt carries no memory (shared or their own) and they cannot use the remember tool. <see cref="NoFiles"/>: their system prompt has no listing of the local files in the working folder. The three are independent; <c>--blind</c> is all three.
 /// </summary>
-public readonly record struct CallIsolation(bool NoHistory = false, bool NoMemory = false)
+public readonly record struct CallIsolation(bool NoHistory = false, bool NoMemory = false, bool NoFiles = false)
 {
-    public bool Blind => NoHistory && NoMemory;
+    public bool Blind => NoHistory && NoMemory && NoFiles;
 
     /// <summary>The command-line words for it ("--nohistory", "--nomemory"), each followed by a space, or empty.</summary>
-    public string Options => (Blind ? CallRequest.Blind + " " : (NoHistory ? CallRequest.NoHistory + " " : "") + (NoMemory ? CallRequest.NoMemory + " " : ""));
+    public string Options => (Blind ? CallRequest.Blind + " " : (NoHistory ? CallRequest.NoHistory + " " : "") + (NoMemory ? CallRequest.NoMemory + " " : "") + (NoFiles ? CallRequest.NoFiles + " " : ""));
 
     /// <summary>For the call record, for example ", no history, no memory", or empty.</summary>
-    public string Describe() => (NoHistory ? ", no history" : "") + (NoMemory ? ", no memory" : "");
+    public string Describe() => (NoHistory ? ", no history" : "") + (NoMemory ? ", no memory" : "") + (NoFiles ? ", no file listing" : "");
 }
 
 /// <summary>What happens when a called persona says the prompt is not its own and names another (a referral).</summary>
@@ -120,6 +120,9 @@ public sealed record CallRequest(IReadOnlyList<string> Personas, string Prompt, 
     /// <summary>The option that gives the targets no memory.</summary>
     public const string NoMemory = "--nomemory";
 
+    /// <summary>The option that leaves the listing of the local files in the working folder out of the targets' system prompt (independent of the other two; <c>--blind</c> includes it).</summary>
+    public const string NoFiles = "--nofiles";
+
     /// <summary>Both of the above.</summary>
     public const string Blind = "--blind";
 
@@ -135,7 +138,7 @@ public sealed record CallRequest(IReadOnlyList<string> Personas, string Prompt, 
         => TryParse(argument, catalog, out request, out _);
 
     private static readonly string[] KnownOptions =
-        [NoParallel, OrderedOption, NoHistory, NoMemory, Blind, Delegate, Follow, NoReferral, Assess, Handback, Depth];
+        [NoParallel, OrderedOption, NoHistory, NoMemory, NoFiles, Blind, Delegate, Follow, NoReferral, Assess, Handback, Depth];
 
     /// <summary>A word that is meant as an option: a dash and a letter, or two dashes. "-5", "-" and an ordinary word are not.</summary>
     private static bool LooksLikeOption(string word) =>
@@ -187,7 +190,8 @@ public sealed record CallRequest(IReadOnlyList<string> Personas, string Prompt, 
             if (word.Equals(NoParallel, StringComparison.OrdinalIgnoreCase)) parallel = false;
             else if (word.Equals(NoHistory, StringComparison.OrdinalIgnoreCase)) isolation = isolation with { NoHistory = true };
             else if (word.Equals(NoMemory, StringComparison.OrdinalIgnoreCase)) isolation = isolation with { NoMemory = true };
-            else if (word.Equals(Blind, StringComparison.OrdinalIgnoreCase)) isolation = new CallIsolation(true, true);
+            else if (word.Equals(NoFiles, StringComparison.OrdinalIgnoreCase)) isolation = isolation with { NoFiles = true };
+            else if (word.Equals(Blind, StringComparison.OrdinalIgnoreCase)) isolation = new CallIsolation(true, true, true);
             else if (word.Equals(OrderedOption, StringComparison.OrdinalIgnoreCase)) ordered = true;
             else if (word.Equals(NoReferral, StringComparison.OrdinalIgnoreCase)) none = true;
             else if (word.Equals(Assess, StringComparison.OrdinalIgnoreCase)) assess = true;

@@ -266,7 +266,7 @@ public class CallTests
                 : [new ToolUseStart("t1", "think"), new ToolInputDelta("{\"thought\":\"hmm\"}"), new ToolUseEnd(), new StreamDone("tool_use")];
         });
         var session = await Isolated(llm).WithSuperPrompt("andy").WithOutput(output).BuildAsync();
-        session.OnToolStart += (_, _) => output.Info("tool");   // what the REPL does: print a line
+        session.OnToolStart += (_, _, _) => output.Info("tool");   // what the REPL does: print a line
 
         await session.CallAsync(["ray", "donald", "fed", "airia"], "What is 2+2?");
 
@@ -312,7 +312,7 @@ public class CallTests
         });
         var output = new LoggingOutput(log);
         var session = await Isolated(llm).WithSuperPrompt("andy").WithOutput(output).BuildAsync();
-        session.OnToolStart += (name, _) => log.Enqueue($"tool:{name}");
+        session.OnToolStart += (name, _, _) => log.Enqueue($"tool:{name}");
 
         await session.CallAsync(["ray", "donald", "fed"], "What is 2+2?");
 
@@ -397,6 +397,46 @@ public class CallTests
         }
     }
 
+    private sealed class RecordingPrompt : AgentSharpLib.Safety.IApprovalPrompt
+    {
+        public System.Collections.Concurrent.ConcurrentQueue<string> Agents { get; } = new();
+        public Task<AgentSharpLib.Safety.ApprovalResult> PromptAsync(AgentSharpLib.Safety.ApprovalRequest request, CancellationToken ct)
+        {
+            Agents.Enqueue(request.Agent?.Label ?? "");
+            return Task.FromResult(AgentSharpLib.Safety.ApprovalResult.Deny);
+        }
+    }
+
+    [Fact]
+    public async Task TheToolStartEvent_NamesThePersonaUsingTheTool_ForTheCurrentPersonaAndForACalledOne()
+    {
+        var llm = new ByPersonaLlm(r => ToolAnswered(r) ? Reply("done")
+            : [new ToolUseStart("t1", "current_time"), new ToolInputDelta("{}"), new ToolUseEnd(), new StreamDone("tool_use")]);
+        var session = await Isolated(llm).WithSuperPrompt("andy").BuildAsync();
+        var seen = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        session.OnToolStart += (tool, _, persona) => seen.Enqueue($"{tool}:{persona}");
+
+        await session.SendAsync("time?");
+        await session.CallAsync(["donald"], "time?", isolation: new CallIsolation(NoHistory: true));
+
+        Assert.Equal(["current_time:Andy Pando", "current_time:Donald J. Pando"], seen.ToList());
+    }
+
+    [Fact]
+    public async Task TheApprovalPrompt_NamesThePersonaAsking_ForTheCurrentPersonaAndForACalledOne()
+    {
+        var llm = new ByPersonaLlm(r => ToolAnswered(r) ? Reply("done")
+            : [new ToolUseStart("t1", "run_shell"), new ToolInputDelta("{\"command\":\"echo hi\"}"), new ToolUseEnd(), new StreamDone("tool_use")]);
+        var prompt = new RecordingPrompt();
+        var session = await Isolated(llm).WithSuperPrompt("andy").WithApprovalPrompt(prompt).BuildAsync();
+
+        await session.SendAsync("run it");
+        await session.CallAsync(["donald"], "run it too", isolation: new CallIsolation(NoHistory: true, NoMemory: true));   // no history: Andy's tool result is not in its copy
+
+        Assert.Equal(["main (Andy Pando)", "main (Donald J. Pando)"], prompt.Agents.ToList());
+        Assert.Equal("main", AgentSharpLib.Agent.AgentIdentity.Main.Label);   // no persona, no change
+    }
+
     [Fact]
     public async Task AnApprovalPrompt_DuringAParallelCall_IsNotInterruptedByAnyTargetsOutput()
     {
@@ -439,13 +479,13 @@ public class CallTests
     }
 
     [Fact]
-    public void Parse_IsolationOptions_AreIndependent_AndBlindIsBoth()
+    public void Parse_IsolationOptions_AreIndependent_AndBlindIsAllThree()
     {
         Assert.True(CallRequest.TryParse("--nohistory ray hi", PersonaRegistry.Current, out var a));
         Assert.Equal(new CallIsolation(NoHistory: true, NoMemory: false), a!.Isolation);
         Assert.True(CallRequest.TryParse("ray --nomemory hi", PersonaRegistry.Current, out var b));
         Assert.Equal(new CallIsolation(NoHistory: false, NoMemory: true), b!.Isolation);
-        Assert.True(CallRequest.TryParse("--nohistory --nomemory --noparallel ray donald hi", PersonaRegistry.Current, out var c));
+        Assert.True(CallRequest.TryParse("--nohistory --nomemory --nofiles --noparallel ray donald hi", PersonaRegistry.Current, out var c));
         Assert.True(c!.Isolation.Blind);
         Assert.False(c.Parallel);
         Assert.True(CallRequest.TryParse("--blind ray hi", PersonaRegistry.Current, out var d));
@@ -512,7 +552,7 @@ public class CallTests
     }
 
     [Fact]
-    public async Task Blind_IsNoHistoryAndNoMemory_AndTheCallToolTakesTheSameFlags()
+    public async Task Blind_IsNoHistoryNoMemoryAndNoFiles_AndTheCallToolTakesTheSameFlags()
     {
         var llm = new ByPersonaLlm(Answers);
         var session = await Isolated(llm).WithSuperPrompt("connie").BuildAsync();
@@ -521,7 +561,7 @@ public class CallTests
         var result = await tool.ExecuteAsync(JsonDocument.Parse("""{"personas":["ray"],"prompt":"x","blind":true}""").RootElement);
 
         Assert.False(result.IsError);
-        Assert.Contains("no history, no memory", result.Output);
+        Assert.Contains("no history, no memory, no file listing", result.Output);
     }
 
     [Fact]
@@ -1000,6 +1040,40 @@ public class CallTests
         var seen = string.Concat(log.Where(l => l.StartsWith("text:")).Select(l => l[5..]));
         Assert.True(seen.IndexOf("RAY0") < seen.IndexOf("CONNIE0") && seen.IndexOf("CONNIE0") < seen.IndexOf("DONALD0"), seen);
         Assert.Equal(["ray", "connie", "donald"], results.Select(r => r.Persona));
+    }
+
+    [Fact]
+    public async Task NoFiles_LeavesTheFileListingOutOfTheTargetsSystemPrompt_AndNothingElse()
+    {
+        var llm = new ByPersonaLlm(Answers);
+        var session = await new AgentBuilder().WithLlmClient(llm).WithoutMemory().WithSuperPrompt("andy").BuildAsync();   // scans the working folder
+
+        await session.CallAsync(["ray"], "go");
+        await session.CallAsync(["donald"], "go", isolation: new CallIsolation(NoFiles: true));
+
+        var with = llm.From("Ray").Single().SystemPrompt;
+        var without = llm.From("Donald").Single().SystemPrompt;
+        Assert.Contains("# Project File Tree", with);
+        Assert.DoesNotContain("# Project File Tree", without);
+        Assert.Contains("- Working directory:", without);   // the rest of the environment is still there
+        Assert.Contains("# Project File Tree", session.Project.FileTreeSummary is null ? "" : "# Project File Tree");   // the session itself still has its listing
+        Assert.NotNull(session.Project.FileTreeSummary);
+    }
+
+    [Fact]
+    public void Parse_NoFiles_IsAnOption_BlindIncludesIt_AndItIsWrittenBack()
+    {
+        Assert.True(CallRequest.TryParse("--nofiles ray hi", PersonaRegistry.Current, out var a));
+        Assert.Equal(new CallIsolation(NoFiles: true), a!.Isolation);
+        Assert.True(CallRequest.TryParse("--blind --nofiles ray hi", PersonaRegistry.Current, out var b));
+        Assert.Equal(new CallIsolation(true, true, true), b!.Isolation);
+        Assert.Equal("--blind ", b.Isolation.Options);
+        Assert.Equal(", no file listing", a.Isolation.Describe());
+        Assert.True(CallRequest.TryParse("--blind ray hi", PersonaRegistry.Current, out var c));
+        Assert.True(c!.Isolation.NoFiles);   // --blind is all three
+        Assert.True(CallRequest.TryParse("--nohistory --nomemory ray hi", PersonaRegistry.Current, out var d));
+        Assert.False(d!.Isolation.Blind);
+        Assert.Equal("--nohistory --nomemory ", d.Isolation.Options);
     }
 
     [Fact]

@@ -51,7 +51,9 @@ internal static class TranscriptWriter
         int firstNumber = 1,
         string? recalledMemory = null,
         int start = 0,
-        TranscriptSummary? summary = null)
+        TranscriptSummary? summary = null,
+        ReferralGraphImage? graph = null,
+        string? graphFileName = null)
     {
         var sb = new StringBuilder();
         sb.AppendLine($"# {title}");
@@ -102,6 +104,20 @@ internal static class TranscriptWriter
             sb.AppendLine("## Question List");
             sb.AppendLine();
             sb.AppendLine(keyQuestions);
+            sb.AppendLine();
+        }
+        if (graph is not null)
+        {
+            sb.AppendLine("## Referral Graph");
+            sb.AppendLine();
+            if (graph.Png is not null && graphFileName is not null)
+            {
+                sb.AppendLine($"![{graph.Alt}]({graphFileName.Replace(" ", "%20")})");
+                sb.AppendLine();
+                sb.AppendLine("_Grey: a call. Coloured: a referral (a persona saying the prompt is not its own and who it belongs with); solid when that conversation was held, dashed when it was not. A word beside a persona: a referral that named no one._");
+            }
+            else
+                sb.AppendLine($"_The referral graph could not be drawn{(graph.Error is null ? "" : $": {graph.Error}")}._");
             sb.AppendLine();
         }
         if (start < qaPairs.Count)
@@ -241,7 +257,8 @@ internal static class TranscriptWriter
         int firstNumber = 1,
         string? recalledMemory = null,
         int start = 0,
-        TranscriptSummary? summary = null)
+        TranscriptSummary? summary = null,
+        ReferralGraphImage? graph = null)
     {
         var body = new StringBuilder();
         var hyperlinks = new List<(string Id, string Target)>();
@@ -272,6 +289,17 @@ internal static class TranscriptWriter
         {
             body.Append(HeadingParagraph("Question List", sizeHalfPoints: 28));
             AppendMarkdown(body, keyQuestions, hyperlinks, quoteDepth: 0);
+        }
+        if (graph is not null)
+        {
+            body.Append(HeadingParagraph("Referral Graph", sizeHalfPoints: 28));
+            if (graph.Png is not null)
+            {
+                body.Append(PictureParagraph(graph));
+                body.Append(SimpleParagraph("Grey: a call. Coloured: a referral (a persona saying the prompt is not its own and who it belongs with); solid when that conversation was held, dashed when it was not. A word beside a persona: a referral that named no one.", default(RunState) with { Italic = true, Size = ToolTextSize }));
+            }
+            else
+                body.Append(SimpleParagraph($"The referral graph could not be drawn{(graph.Error is null ? "" : $": {graph.Error}")}.", default(RunState) with { Italic = true }));
         }
         if (start < qaPairs.Count)
             body.Append(HeadingParagraph("Conversation", sizeHalfPoints: 28, pageBreakBefore: true));
@@ -329,12 +357,16 @@ internal static class TranscriptWriter
             "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">" +
             relationshipsXml +
             "<Relationship Id=\"rIdFooter1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer\" Target=\"footer1.xml\"/>" +
+            (graph?.Png is null ? "" : "<Relationship Id=\"rIdGraph1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image\" Target=\"media/referral-graph.png\"/>") +
             "</Relationships>";
 
         var documentXml =
             "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>" +
             "<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" " +
-            "xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">" +
+            "xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" " +
+            "xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing\" " +
+            "xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" " +
+            "xmlns:pic=\"http://schemas.openxmlformats.org/drawingml/2006/picture\">" +
             "<w:body>" + body + "<w:sectPr><w:footerReference w:type=\"default\" r:id=\"rIdFooter1\"/></w:sectPr></w:body></w:document>";
 
         using var stream = new MemoryStream();
@@ -345,8 +377,33 @@ internal static class TranscriptWriter
             WriteEntry(archive, "word/document.xml", documentXml);
             WriteEntry(archive, "word/_rels/document.xml.rels", documentRelsXml);
             WriteEntry(archive, "word/footer1.xml", FooterXml);
+            if (graph?.Png is not null)
+            {
+                var media = archive.CreateEntry("word/media/referral-graph.png", CompressionLevel.NoCompression);   // a PNG is compressed already
+                using var mediaStream = media.Open();
+                mediaStream.Write(graph.Png);
+            }
         }
         return stream.ToArray();
+    }
+
+    /// <summary>A paragraph holding <paramref name="graph"/> as an inline picture, as wide as the page allows (6.5 in) and no taller than 8.5 in, its pixels taken as 2 per point.</summary>
+    private static string PictureParagraph(ReferralGraphImage graph)
+    {
+        const double emuPerInch = 914400, pointsPerInch = 72, pixelsPerPoint = 2;
+        var width = graph.Width / pixelsPerPoint / pointsPerInch;
+        var height = graph.Height / pixelsPerPoint / pointsPerInch;
+        var fit = Math.Min(1.0, Math.Min(6.5 / width, 8.5 / height));
+        var cx = (long)(width * fit * emuPerInch);
+        var cy = (long)(height * fit * emuPerInch);
+        var alt = EscapeAttribute(graph.Alt);
+        return "<w:p><w:r><w:drawing><wp:inline distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\">" +
+               $"<wp:extent cx=\"{cx}\" cy=\"{cy}\"/><wp:docPr id=\"1\" name=\"Referral graph\" descr=\"{alt}\"/>" +
+               "<a:graphic><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"><pic:pic>" +
+               "<pic:nvPicPr><pic:cNvPr id=\"0\" name=\"referral-graph.png\"/><pic:cNvPicPr/></pic:nvPicPr>" +
+               "<pic:blipFill><a:blip r:embed=\"rIdGraph1\"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>" +
+               $"<pic:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"{cx}\" cy=\"{cy}\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></pic:spPr>" +
+               "</pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>";
     }
 
     /// <summary>Which entries belong to a /call or call-tool conversation: from a handoff record that says the persona was "called to answer one
@@ -767,6 +824,7 @@ internal static class TranscriptWriter
         "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>" +
         "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">" +
         "<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>" +
+        "<Default Extension=\"png\" ContentType=\"image/png\"/>" +
         "<Default Extension=\"xml\" ContentType=\"application/xml\"/>" +
         "<Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/>" +
         "<Override PartName=\"/word/footer1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml\"/>" +

@@ -79,7 +79,8 @@ public sealed class CallTool : ToolBase
             limit = new { type = "integer", description = "Optional: the most calls referrals may cause in the whole call (default 16)" },
             depth = new { type = "integer", description = "Optional, delegate only, default 2, at most 5: the longest chain of delegations" },
             handback = new { type = "boolean", description = "Optional, delegate only: a delegating persona hands the answer it gets back as it is, instead of assessing it and answering" },
-            blind = new { type = "boolean", description = "Optional, default false: true is nohistory and nomemory together; use it for a poll where nobody should know what the others or earlier rounds said" }
+            nofiles = new { type = "boolean", description = "Optional, default false: true leaves the listing of the local files in the working folder out of each one's system prompt" },
+            blind = new { type = "boolean", description = "Optional, default false: true is nohistory, nomemory and nofiles together; use it for a poll where nobody should know what the others or earlier rounds said" }
         },
         required = new[] { "personas", "prompt" }
     });
@@ -122,7 +123,7 @@ public sealed class CallTool : ToolBase
 
         var parallel = parallelOk;
         bool Flag(string name) => input.TryGetProperty(name, out var f) && f.ValueKind == JsonValueKind.True;
-        var isolation = new CallIsolation(Flag("nohistory") || Flag("blind"), Flag("nomemory") || Flag("blind"));
+        var isolation = new CallIsolation(Flag("nohistory") || Flag("blind"), Flag("nomemory") || Flag("blind"), Flag("nofiles") || Flag("blind"));
         if (keys.Count == 0)
             return Task.FromResult(ToolResult.Error("That group has no Pando Intellectual to call."));
         int? Int(string name) => input.TryGetProperty(name, out var n) && n.ValueKind == JsonValueKind.Number ? (int)n.GetDouble() : null;

@@ -70,8 +70,9 @@ public sealed class AgentSession
     /// <summary>The tally of prompts answered by each persona, or null when none is kept.</summary>
     public PersonaUsage? PersonaUsage { get; init; }
 
-    /// <summary>Raised when a tool starts, whichever conversation is current: (toolName, inputSummary).</summary>
-    public event Action<string, string>? OnToolStart;
+    /// <summary>Raised when a tool starts, whichever conversation is current: (toolName, inputSummary, persona), the persona being the display name of the
+    /// Pando Intellectual using it, or null under a custom system prompt.</summary>
+    public event Action<string, string, string?>? OnToolStart;
 
     /// <summary>Raised when a tool finishes (or is denied), whichever conversation is current.</summary>
     public event Action<string, ToolResult>? OnToolEnd;
@@ -294,7 +295,7 @@ public sealed class AgentSession
         if (Tools.Get("call") is not { } tool || _handoff is null)
             throw new InvalidOperationException("The call tool is not available in this session (a custom system prompt, or handoff is switched off).");
         _handoff.CurrentPersona = _useCustomSystemPrompt ? "" : SystemPromptBuilder.ResolveKey(_superPrompt);
-        var input = JsonSerializer.SerializeToElement(new { personas, prompt, parallel, nohistory = isolation.NoHistory, nomemory = isolation.NoMemory, referral = ReferralName(referral), limit = referral is { } rl && rl != CallReferral.Default ? rl.Total : (int?)null, depth = referral is { Mode: ReferralMode.Delegate } rd && rd != CallReferral.Default ? rd.Depth : (int?)null, handback = referral is { Mode: ReferralMode.Delegate, Assess: false }, ordered });
+        var input = JsonSerializer.SerializeToElement(new { personas, prompt, parallel, nohistory = isolation.NoHistory, nomemory = isolation.NoMemory, nofiles = isolation.NoFiles, referral = ReferralName(referral), limit = referral is { } rl && rl != CallReferral.Default ? rl.Total : (int?)null, depth = referral is { Mode: ReferralMode.Delegate } rd && rd != CallReferral.Default ? rd.Depth : (int?)null, handback = referral is { Mode: ReferralMode.Delegate, Assess: false }, ordered });
         // What the user typed, as it goes on the record: the command line itself, so the transcript shows it as the caller's prompt.
         var commandText = $"/call {(parallel ? "" : CallRequest.NoParallel + " ")}{(ordered ? CallRequest.OrderedOption + " " : "")}{isolation.Options}{(referral ?? CallReferral.Default).Options}{string.Join(' ', personas)} {prompt}";
         var result = await tool.ExecuteAsync(input, ct);
@@ -491,7 +492,7 @@ public sealed class AgentSession
                 var handoffRecord = $"Handoff: {callerName} -> {name} ({reason}). Handoff stack: " +
                                     $"{string.Join(" > ", stackKeys.Select(SystemPromptBuilder.ResolveAgentName))} > {name} (current)";
                 var contextReason = mayRefer ? reason + ". If the prompt is not yours, say so with the refer tool (naming who it belongs with) instead of answering it" : reason;
-                var systemPrompt = new SystemPromptBuilder(Project, isolation.NoMemory ? null : Memory, key, offerHandoff: false,   // a called persona only answers: no handoff catalog to tempt it
+                var systemPrompt = new SystemPromptBuilder(isolation.NoFiles ? Project.WithoutFileTree() : Project, isolation.NoMemory ? null : Memory, key, offerHandoff: false,   // a called persona only answers: no handoff catalog to tempt it
                     handoffContext: HandoffContextText(callerKey, callerName, key, contextReason, returning: false), returnTo: null, handoffStack: stackKeys).Build();   // no "return" to offer: the call hands control back itself
 
                 var referrals = new List<Referral>();
@@ -505,13 +506,16 @@ public sealed class AgentSession
                     loopTools.Register(new ReferTool(() => PersonaRegistry.Current, key, callerKey, (r, tct) => HandleReferralAsync(r)));
                 }
                 var loop = new AgentLoop(Llm, loopTools, Approval, systemPrompt, own, MaxTokens, MaxIterations, output, Usage,
-                    toolScope: new ToolScope { Persona = key, Denied = CalledPersonaDenials(isolation) }, identityReminder: IdentityReminderFor(key));
+                    toolScope: new ToolScope { Persona = key, Denied = CalledPersonaDenials(isolation) }, identityReminder: IdentityReminderFor(key))
+                {
+                    Identity = AgentIdentity.Main with { Persona = name }
+                };
                 // A recorded target's tool lines are kept with its text and shown when its answer is replayed, so they never land in the
                 // middle of another target's answer; the live one prints them as they happen, in step with its own text.
                 loop.OnToolStart += (toolName, summary) =>
                 {
-                    if (recording is not null) recording.Defer(() => OnToolStart?.Invoke(toolName, summary));
-                    else console(() => OnToolStart?.Invoke(toolName, summary));
+                    if (recording is not null) recording.Defer(() => OnToolStart?.Invoke(toolName, summary, name));
+                    else console(() => OnToolStart?.Invoke(toolName, summary, name));
                 };
                 loop.OnToolEnd += (toolName, result) =>
                 {
@@ -843,8 +847,12 @@ public sealed class AgentSession
         _toolScope.Persona = _useCustomSystemPrompt ? "" : SystemPromptBuilder.ResolveKey(_superPrompt);
 
         var loop = new AgentLoop(Llm, Tools, Approval, systemPrompt, history, MaxTokens, MaxIterations, Output, Usage, toolScope: _toolScope,
-            identityReminder: IdentityReminder());
-        loop.OnToolStart += (name, summary) => OnToolStart?.Invoke(name, summary);
+            identityReminder: IdentityReminder())
+        {
+            Identity = AgentIdentity.Main with { Persona = _useCustomSystemPrompt ? null : SystemPromptBuilder.ResolveAgentName(_superPrompt) }
+        };
+        var persona = loop.Identity.Persona;
+        loop.OnToolStart += (name, summary) => OnToolStart?.Invoke(name, summary, persona);
         loop.OnToolEnd += (name, result) => OnToolEnd?.Invoke(name, result);
         return loop;
     }

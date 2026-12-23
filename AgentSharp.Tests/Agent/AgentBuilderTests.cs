@@ -227,7 +227,7 @@ public class AgentBuilderTests
         var session = await Isolated(llm).WithoutBuiltInTools().WithoutSubAgents().WithTool(echo).BuildAsync();
         var started = new List<string>();
         var ended = new List<string>();
-        session.OnToolStart += (name, _) => started.Add(name);
+        session.OnToolStart += (name, _, _) => started.Add(name);
         session.OnToolEnd += (name, _) => ended.Add(name);
 
         session.Reset(); // events subscribed before a reset must still fire afterwards
