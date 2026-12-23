@@ -13,7 +13,7 @@ public sealed record CallRequest(IReadOnlyList<string> Personas, string Prompt, 
 
     /// <summary>
     /// The persona list is the run of leading words that are nicknames or aliases (a trailing comma is ignored); the prompt is the rest,
-    /// untouched (a group name stays a name in <see cref="Personas"/>). <c>team</c>, <c>men</c>, <c>women</c>, <c>canada</c>, <c>usa</c>, <c>europe</c>, <c>asia</c>, <c>africa</c>, <c>central-america</c>, <c>south-america</c>, <c>eu</c> and <c>eastern-europe</c> (see <see cref="PersonaGroups"/>) stand for all of their personas and, like any list, run in parallel up to <see cref="AgentSession.MaxParallelCalls"/> at a time. <c>--noparallel</c> may stand among those leading words. False when there is no persona or no prompt. A prompt that itself starts with a persona's name needs another
+    /// untouched (a group name stays a name in <see cref="Personas"/>). <c>world</c>, <c>men</c>, <c>women</c>, <c>canada</c>, <c>usa</c>, <c>europe</c>, <c>asia</c>, <c>africa</c>, <c>central-america</c>, <c>south-america</c>, <c>eu</c> and <c>eastern-europe</c> (see <see cref="PersonaGroups"/>) stand for all of their personas and, like any list, run in parallel up to <see cref="AgentSession.MaxParallelCalls"/> at a time. <c>--noparallel</c> may stand among those leading words. False when there is no persona or no prompt. A prompt that itself starts with a persona's name needs another
     /// word in front, since the list ends at the first word that is not a persona.
     /// </summary>
     public static bool TryParse(string? argument, PersonaCatalog catalog, out CallRequest? request)
@@ -29,7 +29,7 @@ public sealed record CallRequest(IReadOnlyList<string> Personas, string Prompt, 
             if (word.Equals(NoParallel, StringComparison.OrdinalIgnoreCase)) parallel = false;
             else if (PersonaGroups.IsGroup(word.TrimEnd(',', ';')))
             {
-                // team, men, women, canada, usa, europe, asia, africa, central-america, south-america, eu, eastern-europe: kept as the group name, which the call tool expands (leaving out the caller).
+                // world, men, women, canada, usa, europe, asia, africa, central-america, south-america, eu, eastern-europe: kept as the group name, which the call tool expands (leaving out the caller).
                 var group = word.TrimEnd(',', ';').ToLowerInvariant();
                 if (!keys.Contains(group)) keys.Add(group);
             }

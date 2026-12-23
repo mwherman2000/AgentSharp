@@ -105,11 +105,11 @@ public class PersonaGroupTests
     }
 
     [Fact]
-    public void Team_IsEveryone_AndANonGroupIsNull()
+    public void World_IsEveryone_AndANonGroupIsNull()
     {
-        Assert.Equal(Catalog.Keys, PersonaGroups.Expand("TEAM", Catalog));
+        Assert.Equal(Catalog.Keys, PersonaGroups.Expand("WORLD", Catalog));
         Assert.Null(PersonaGroups.Expand("ray", Catalog));
-        Assert.Equal(["team", "men", "women", "canada", "usa", "europe", "asia", "africa", "central-america", "south-america", "eu", "eastern-europe"], PersonaGroups.Names);
+        Assert.Equal(["world", "men", "women", "canada", "usa", "europe", "asia", "africa", "central-america", "south-america", "eu", "eastern-europe"], PersonaGroups.Names);
     }
 
     [Fact]

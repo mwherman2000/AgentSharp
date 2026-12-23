@@ -34,7 +34,7 @@ public sealed class CallTool : ToolBase
         "Pass the prompt word for word, as if the user had asked it of each. " +
         $"Valid Pando Intellectuals: {string.Join(", ", _catalog().Keys)}. " +
         $"Group names stand for many at once (at most {AgentSession.MaxParallelCalls} answer at a time): " +
-        "\"team\" is every Pando Intellectual, \"men\" and \"women\" those whose superprompt says they are male or female, and " +
+        "\"world\" is every Pando Intellectual, \"men\" and \"women\" those whose superprompt says they are male or female, and " +
         "\"canada\", \"usa\", \"europe\", \"asia\", \"africa\", \"central-america\" and \"south-america\" those whose superprompt puts them in a time zone there, and " +
         "\"eu\" (European Union member states) and \"eastern-europe\" those in a time zone there.";
     public override ToolRiskLevel RiskLevel => ToolRiskLevel.ReadOnly;

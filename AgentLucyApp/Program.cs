@@ -549,7 +549,8 @@ async Task<bool> SaveAsync(string? id, bool recordStatus = false)
         Console.WriteLine("Checkpoint failed; saving the session anyway.");
     }
     // /exit: the status goes on the record after the checkpoint, so it is in the files written next.
-    if (recordStatus) await PrintStatusAsync();
+    // It is printed last, after the abstract, summary and key points (below).
+    var exitStatus = recordStatus ? await PrintStatusAsync(print: false) : null;
     // No name given: <persona>-saved-<date, 24-hour time, zone>, named after the checkpoint turn so it carries the persona in charge now.
     var savedId = await sessions.SaveAsync(lucy.History, id ?? lucy.SaveName("saved"), lucy.HandoffState);
     if (savedId is null)
@@ -568,13 +569,14 @@ async Task<bool> SaveAsync(string? id, bool recordStatus = false)
     lastSavedHistory = lucy.History;
     lastSavedCount = lucy.History.Count;
     lastSave = (savedId, saveOptions, lucy.History, lucy.History.Count, saveSummary);
+    if (exitStatus is not null) PrintExitReport(saveSummary, exitStatus);
     return true;
 }
 
 // /exit just after a /save: the status is added to that session and transcript, with no second checkpoint.
 async Task<bool> AddStatusToLastSaveAsync()
 {
-    await PrintStatusAsync();
+    var rows = await PrintStatusAsync();
     // Only when this run's own /save is still current (the status record is the one entry added since); a session
     // that was merely loaded is left as it is.
     if (lastSave is not { } last || !ReferenceEquals(last.History, lucy.History) || last.Count + 1 != lucy.History.Count)
@@ -584,7 +586,9 @@ async Task<bool> AddStatusToLastSaveAsync()
         Console.WriteLine($"Could not add the status to session '{last.Id}'.");
         return false;
     }
-    return TryWriteTranscript($"{last.Id}.docx", last.Options, last.Summary) is not null;
+    var written = TryWriteTranscript($"{last.Id}.docx", last.Options, last.Summary) is not null;
+    if (rows is not null) PrintExitReport(last.Summary, rows);
+    return written;
 }
 
 // /find: the first hits for the text across the saved sessions, newest chain first, each with the session it is in
@@ -656,19 +660,48 @@ void PrintSessions(int? limit = null, string? query = null)
         Console.WriteLine($"Showing the {saved.Count} most recent of {matching.Count} {(query is null ? "saved" : "matching")} sessions; /sessions lists all.");
 }
 
-async Task PrintStatusAsync(string? argument = null)
+async Task<IReadOnlyList<StatusRow>?> PrintStatusAsync(string? argument = null, bool print = true)
 {
     if (argument?.Trim() is { Length: > 0 } flag && !flag.Equals("--chain", StringComparison.OrdinalIgnoreCase))
     {
         Console.WriteLine("Usage: /status [--chain]");
-        return;
+        return null;
     }
     // The same rows as the main app (see StatusReport); only the drawing differs.
     var rows = await StatusReport.BuildAsync(lucy, chain: argument is not null);
-    foreach (var row in rows)
-        Console.WriteLine(row);
+    if (print)
+        foreach (var row in rows)
+            Console.WriteLine(row);
     // Recorded in the history too, so /save keeps it and the transcript shows it.
     lucy.History.AddStatusRecord(string.Join(Environment.NewLine, rows));
+    return rows;
+}
+
+// What /exit ends with: the abstract, summary and key points (when there are any), then the /status listing.
+void PrintExitReport(TranscriptSummary? summary, IReadOnlyList<StatusRow> rows)
+{
+    if (summary is not null)
+    {
+        Console.WriteLine();
+        PrintSummary(summary);
+        Console.WriteLine();
+    }
+    foreach (var row in rows)
+        Console.WriteLine(row);
+}
+
+void PrintSummary(TranscriptSummary summary)
+{
+    Console.WriteLine("Abstract");
+    Console.WriteLine(summary.Abstract);
+    Console.WriteLine();
+    Console.WriteLine("Summary");
+    Console.WriteLine(summary.Summary);
+    Console.WriteLine();
+    Console.WriteLine("Key points");
+    foreach (var point in summary.KeyPoints)
+        Console.WriteLine($"  - {point}");
+    Console.WriteLine("Composed by Pando Intellectuals");
 }
 
 // /memory shows the shared and persona memory; /memory clear deletes the persona's, clear shared the shared one.

@@ -264,7 +264,7 @@ public sealed class AgentSession
     private int _callRunning;
 
     /// <summary>How many of the Pando Intellectuals in one call answer at the same time; the rest wait their turn. A group such as
-    /// <c>team</c> can be every persona, and that many requests at once would hit the provider's rate limits. It is the sub-agent
+    /// <c>world</c> can be every persona, and that many requests at once would hit the provider's rate limits. It is the sub-agent
     /// limit, <see cref="AgentOrchestrator.DefaultMaxConcurrentSubAgents"/>, so the two are always the same number.</summary>
     public const int MaxParallelCalls = AgentOrchestrator.DefaultMaxConcurrentSubAgents;
 
@@ -332,9 +332,11 @@ public sealed class AgentSession
 
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             using var slots = new SemaphoreSlim(MaxParallelCalls);
-            // One writer at a time on the console: the first target's live output, each replay and the other targets' tool lines all take it.
-            var consoleLock = new object();
-            var liveOutput = new LockedAgentOutput(Output, consoleLock);
+            // One writer at a time on the console: the first target's live output, each replay and tool lines all go through the approval gate's
+            // output hold. It runs a write at once, one at a time, but queues it while the user is being asked to approve something, so an
+            // approval prompt is never printed in the middle of an answer and no answer is printed over the prompt.
+            Action<Action> console = Approval.Hold.Write;
+            var liveOutput = new LockedAgentOutput(Output, console);
             // Task.Run, so that no target's synchronous start (building its prompt, the first request) holds up the others starting.
             var tasks = new List<Task<(string Persona, string Reply, ConversationHistory History, RecordingAgentOutput? Recording)>>();
             if (parallel)
@@ -346,7 +348,7 @@ public sealed class AgentSession
                 {
                     if (!parallel) { var (key, index) = (keys[i], i); tasks.Add(Task.Run(() => AskAsync(key, index))); }
                     var done = await tasks[i];
-                    if (done.Recording is { } recorded) { lock (consoleLock) recorded.Replay(Output); }
+                    if (done.Recording is { } recorded) console(() => recorded.Replay(Output));
                     foreach (var message in done.History.Messages.Skip(startCount))
                         main.AddRestored(message);
                     results.Add(new CallResult(done.Persona, done.Reply));
@@ -387,12 +389,12 @@ public sealed class AgentSession
                     loop.OnToolStart += (toolName, summary) =>
                     {
                         if (recording is not null) recording.Defer(() => OnToolStart?.Invoke(toolName, summary));
-                        else lock (consoleLock) OnToolStart?.Invoke(toolName, summary);
+                        else console(() => OnToolStart?.Invoke(toolName, summary));
                     };
                     loop.OnToolEnd += (toolName, result) =>
                     {
                         if (recording is not null) recording.Defer(() => OnToolEnd?.Invoke(toolName, result));
-                        else lock (consoleLock) OnToolEnd?.Invoke(toolName, result);
+                        else console(() => OnToolEnd?.Invoke(toolName, result));
                     };
 
                     own.AddHandoffRecord(handoffRecord);

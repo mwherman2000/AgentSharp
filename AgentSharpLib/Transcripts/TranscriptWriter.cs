@@ -260,36 +260,46 @@ internal static class TranscriptWriter
         if (start < qaPairs.Count)
             body.Append(HeadingParagraph("Conversation", sizeHalfPoints: 28, pageBreakBefore: true));
 
+        // A /call or call-tool conversation, from the handoff record that sends the prompt to a persona to the record that brings control back, is
+        // indented half an inch from the left margin, so each called persona's exchange reads as set apart from the caller's own conversation.
+        var calledEntries = CalledEntries(qaPairs, kinds, start);
         for (int i = start; i < qaPairs.Count; i++)
         {
+            var entry = new StringBuilder();
+            AppendEntry(entry, i);
+            body.Append(calledEntries[i] ? IndentHalfInch(entry.ToString()) : entry.ToString());
+        }
+
+        void AppendEntry(StringBuilder entry, int i)
+        {
             var (question, segments) = qaPairs[i];
-            body.Append(HeadingParagraph(PromptLabel(kinds, i, firstNumber), sizeHalfPoints: 28));
+            entry.Append(HeadingParagraph(PromptLabel(kinds, i, firstNumber), sizeHalfPoints: 28));
             if (FormatAskedAt(askedAt, i) is { } asked)
-                body.Append(SimpleParagraph(asked, default(RunState) with { Italic = true }));
-            AppendMarkdown(body, question, hyperlinks, quoteDepth: 0, size: IsStatus(kinds, i) ? StatusTextSize : null);
-            if (IsError(kinds, i)) continue;
-            body.Append(HeadingParagraph($"A{PromptNumber(kinds, i, firstNumber)}", sizeHalfPoints: 28));
+                entry.Append(SimpleParagraph(asked, default(RunState) with { Italic = true }));
+            AppendMarkdown(entry, question, hyperlinks, quoteDepth: 0, size: IsStatus(kinds, i) ? StatusTextSize : null);
+            if (IsError(kinds, i)) return;
+            entry.Append(HeadingParagraph($"A{PromptNumber(kinds, i, firstNumber)}", sizeHalfPoints: 28));
 
             if (segments.Count == 0)
             {
-                body.Append(SimpleParagraph("(no response)", default(RunState) with { Italic = true }));
-                continue;
+                entry.Append(SimpleParagraph("(no response)", default(RunState) with { Italic = true }));
+                return;
             }
 
             foreach (var segment in segments)
             {
                 if (segment.IsThought)
                 {
-                    body.Append(SimpleParagraph("Thinking...", default(RunState) with { Bold = true, Italic = true }, quoteDepth: 1));
-                    AppendMarkdown(body, segment.Text, hyperlinks, quoteDepth: 1, forceItalic: true);
+                    entry.Append(SimpleParagraph("Thinking...", default(RunState) with { Bold = true, Italic = true }, quoteDepth: 1));
+                    AppendMarkdown(entry, segment.Text, hyperlinks, quoteDepth: 1, forceItalic: true);
                 }
                 else if (segment.IsTool)
                 {
-                    AppendMarkdown(body, segment.Text, hyperlinks, quoteDepth: 0, size: ToolTextSize);
+                    AppendMarkdown(entry, segment.Text, hyperlinks, quoteDepth: 0, size: ToolTextSize);
                 }
                 else
                 {
-                    AppendMarkdown(body, segment.Text, hyperlinks, quoteDepth: 0);
+                    AppendMarkdown(entry, segment.Text, hyperlinks, quoteDepth: 0);
                 }
             }
         }
@@ -319,6 +329,49 @@ internal static class TranscriptWriter
             WriteEntry(archive, "word/footer1.xml", FooterXml);
         }
         return stream.ToArray();
+    }
+
+    /// <summary>Which entries belong to a /call or call-tool conversation: from a handoff record that says the persona was "called to answer one
+    /// prompt" to the return record that says it "answered the call" (or to the end, if the call never finished). Those two records, and any other
+    /// handoff or return record between them, are not part of it: they stay at the left margin.</summary>
+    internal static bool[] CalledEntries(IReadOnlyList<(string Question, List<AnswerSegment> Segments)> qaPairs, IReadOnlyList<PromptKind>? kinds, int start)
+    {
+        var called = new bool[qaPairs.Count];
+        var inside = false;
+        for (var i = start; i < qaPairs.Count; i++)
+        {
+            var isRecord = kinds is not null && i < kinds.Count && kinds[i] == PromptKind.Hnd;
+            if (isRecord && qaPairs[i].Question.Contains("called to answer one prompt", StringComparison.Ordinal)) inside = true;
+            called[i] = inside && !isRecord;   // the handoff and return records themselves stay at the margin
+            if (isRecord && qaPairs[i].Question.Contains("answered the call", StringComparison.Ordinal)) inside = false;
+        }
+        return called;
+    }
+
+    private const int HalfInch = 720;   // twips
+
+    /// <summary>The paragraphs and tables in <paramref name="xml"/> moved half an inch to the right. A paragraph that already has an indent gets
+    /// that much more; a table is indented as a whole, and the paragraphs in its cells are left alone.</summary>
+    internal static string IndentHalfInch(string xml)
+    {
+        var parts = System.Text.RegularExpressions.Regex.Split(xml, @"(<w:tbl>.*?</w:tbl>)", System.Text.RegularExpressions.RegexOptions.Singleline);
+        for (var n = 0; n < parts.Length; n++)
+        {
+            if (parts[n].StartsWith("<w:tbl>", StringComparison.Ordinal))
+            {
+                parts[n] = parts[n].Replace("<w:tblW w:w=\"0\" w:type=\"auto\"/>", $"<w:tblW w:w=\"0\" w:type=\"auto\"/><w:tblInd w:w=\"{HalfInch}\" w:type=\"dxa\"/>");
+                continue;
+            }
+            // A paragraph with an indent already: add to it. One with other properties: put the indent in. One with none: give it some.
+            parts[n] = System.Text.RegularExpressions.Regex.Replace(parts[n], @"<w:p><w:pPr>(?:<w:ind w:left=""(\d+)""|(?!<w:ind))|<w:p>(?!<w:pPr>)", m =>
+            {
+                if (m.Value == "<w:p>") return $"<w:p><w:pPr><w:ind w:left=\"{HalfInch}\"/></w:pPr>";
+                return m.Groups[1].Success
+                    ? $"<w:p><w:pPr><w:ind w:left=\"{int.Parse(m.Groups[1].Value) + HalfInch}\""
+                    : $"<w:p><w:pPr><w:ind w:left=\"{HalfInch}\"/>";
+            });
+        }
+        return string.Concat(parts);
     }
 
     /// <summary>

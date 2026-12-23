@@ -319,6 +319,98 @@ public class CallTests
         Assert.Equal(2, events.Count(e => e == "tool:think"));   // each of the other two targets' one tool call, shown once
     }
 
+    [Fact]
+    public async Task TheTranscript_IndentsEachCalledConversationHalfAnInch_ExceptItsHandoffAndReturnRecords()
+    {
+        var llm = new ByPersonaLlm(Answers);
+        var session = await Isolated(llm).WithSuperPrompt("andy").BuildAsync();
+        await session.SendAsync("my own question");                 // answered "Earlier answer." by the fake
+        await session.CallAsync(["ray", "donald"], "What is 2+2?");
+        await session.SendAsync("my last question");
+
+        var dir = Path.Combine(Path.GetTempPath(), "call-indent-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var path = AgentSharpLib.Transcripts.ConversationTranscript.Write(session.History, "prompt", dir, "t.docx", persona: "andy");
+            string xml;
+            using (var zip = System.IO.Compression.ZipFile.OpenRead(path))
+            using (var reader = new StreamReader(zip.GetEntry("word/document.xml")!.Open()))
+                xml = reader.ReadToEnd();
+
+            new System.Xml.XmlDocument().LoadXml(xml);   // still well-formed
+            // The paragraph a piece of text sits in, from its opening tag up to the text.
+            string ParagraphOf(string text)
+            {
+                var at = xml.IndexOf(text, xml.IndexOf("Conversation", StringComparison.Ordinal), StringComparison.Ordinal);   // after the Question List, which repeats the prompts
+                Assert.True(at > 0, $"'{text}' is in the document");
+                return xml.Substring(xml.LastIndexOf("<w:p>", at, StringComparison.Ordinal), at - xml.LastIndexOf("<w:p>", at, StringComparison.Ordinal));
+            }
+            const string halfInch = "<w:ind w:left=\"720\"";
+            Assert.Contains(halfInch, ParagraphOf("Ray says four."));
+            Assert.Contains(halfInch, ParagraphOf("Donald says four too."));
+            Assert.DoesNotContain("w:ind", ParagraphOf("called to answer one prompt"));    // the handoff record that opens it stays at the margin
+            Assert.DoesNotContain("w:ind", ParagraphOf("answered the call"));              // and so does the return record that closes it
+            Assert.Contains(halfInch, ParagraphOf("What is 2+2?"));                        // the prompt put to the persona is indented
+            Assert.DoesNotContain("w:ind", ParagraphOf("My own question"));            // the caller's own turns are not moved
+            Assert.DoesNotContain("w:ind", ParagraphOf("My last question"));
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void IndentHalfInch_AddsToAnExistingIndent_AndMovesATableAsAWhole()
+    {
+        var xml = "<w:p><w:r/></w:p><w:p><w:pPr><w:ind w:left=\"720\"/></w:pPr></w:p><w:p><w:pPr><w:spacing w:before=\"1\"/></w:pPr></w:p>" +
+                  "<w:tbl><w:tblPr><w:tblW w:w=\"0\" w:type=\"auto\"/></w:tblPr><w:tr><w:tc><w:p><w:r/></w:p></w:tc></w:tr></w:tbl>";
+
+        var moved = AgentSharpLib.Transcripts.TranscriptWriter.IndentHalfInch(xml);
+
+        Assert.StartsWith("<w:p><w:pPr><w:ind w:left=\"720\"/></w:pPr><w:r/></w:p>", moved);
+        Assert.Contains("<w:ind w:left=\"1440\"/>", moved);                       // 720 already, 720 more
+        Assert.Contains("<w:pPr><w:ind w:left=\"720\"/><w:spacing", moved);      // properties it had are kept
+        Assert.Contains("<w:tblInd w:w=\"720\" w:type=\"dxa\"/>", moved);
+        Assert.Contains("<w:tc><w:p><w:r/></w:p></w:tc>", moved);                 // cell paragraphs are not moved a second time
+    }
+
+    private sealed class SlowPrompt(System.Collections.Concurrent.ConcurrentQueue<string> log) : AgentSharpLib.Safety.IApprovalPrompt
+    {
+        public async Task<AgentSharpLib.Safety.ApprovalResult> PromptAsync(AgentSharpLib.Safety.ApprovalRequest request, CancellationToken ct)
+        {
+            log.Enqueue("prompt:begin");
+            await Task.Delay(700, ct);   // the user thinking
+            log.Enqueue("prompt:end");
+            return AgentSharpLib.Safety.ApprovalResult.Deny;
+        }
+    }
+
+    [Fact]
+    public async Task AnApprovalPrompt_DuringAParallelCall_IsNotInterruptedByAnyTargetsOutput()
+    {
+        var log = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        var llm = new ByPersonaLlm(r =>
+        {
+            // Ray streams its text a moment after Donald's tool call has started the approval prompt.
+            if (r.SystemPrompt.Contains("You are Ray")) { Thread.Sleep(300); return [.. Enumerable.Range(0, 20).Select(i => (StreamEvent)new TextDelta($"ray{i} ")), new StreamDone("end_turn")]; }
+            var toolAnswered = r.Messages.Any(m => m.Role == AgentSharpLib.Llm.MessageRole.User && m.Content.OfType<AgentSharpLib.Llm.ToolResultBlock>().Any());
+            return toolAnswered ? Reply("done")
+                : [new ToolUseStart("t1", "run_shell"), new ToolInputDelta("{\"command\":\"echo hi\"}"), new ToolUseEnd(), new StreamDone("tool_use")];
+        });
+        var session = await Isolated(llm).WithSuperPrompt("andy").WithOutput(new LoggingOutput(log)).WithApprovalPrompt(new SlowPrompt(log)).BuildAsync();
+
+        await session.CallAsync(["ray", "donald"], "What is 2+2?");
+
+        var events = log.ToList();
+        var begin = events.IndexOf("prompt:begin");
+        var end = events.IndexOf("prompt:end");
+        Assert.True(begin >= 0 && end > begin, "the approval prompt did not run");
+        Assert.DoesNotContain(events.Skip(begin + 1).Take(end - begin - 1), e => e.StartsWith("text:"));
+        Assert.Contains(events.Skip(end), e => e.StartsWith("text:ray"));   // and the held text came out afterwards
+    }
+
     private sealed class LoggingOutput(System.Collections.Concurrent.ConcurrentQueue<string> log) : AgentSharpLib.Output.IAgentOutput
     {
         public void Text(string text) => log.Enqueue($"text:{text}");

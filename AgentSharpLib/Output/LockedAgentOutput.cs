@@ -4,16 +4,17 @@ using AgentSharpLib.Llm;
 namespace AgentSharpLib.Output;
 
 /// <summary>
-/// Passes every event to <paramref name="inner"/> while holding <paramref name="gate"/>, so the lines it writes never land in the middle
-/// of another writer's that takes the same gate. A call that runs several Pando Intellectuals at once uses one gate for the first target's
-/// live output, for each recorded target's replay and for the other targets' tool lines: the console is written by one of them at a time.
+/// Passes every event to <paramref name="inner"/> through <paramref name="run"/>, which runs a write one at a time (and may queue it for later),
+/// so the lines it writes never land in the middle of another writer's that goes through the same <paramref name="run"/>. A call that runs
+/// several Pando Intellectuals at once uses one for the first target's live output, for each recorded target's replay and for tool lines:
+/// the console is written by one of them at a time, and not at all while the user is being asked to approve something.
 /// </summary>
-public sealed class LockedAgentOutput(IAgentOutput inner, object gate) : IAgentOutput
+public sealed class LockedAgentOutput(IAgentOutput inner, Action<Action> run) : IAgentOutput
 {
-    private void Locked(Action<IAgentOutput> write)
-    {
-        lock (gate) write(inner);
-    }
+    /// <summary>Writes one at a time under a plain lock on <paramref name="gate"/>.</summary>
+    public LockedAgentOutput(IAgentOutput inner, object gate) : this(inner, write => { lock (gate) write(); }) { }
+
+    private void Locked(Action<IAgentOutput> write) => run(() => write(inner));
 
     public void Text(string text) => Locked(o => o.Text(text));
     public void LineBreak() => Locked(o => o.LineBreak());

@@ -1,22 +1,22 @@
 namespace AgentSharpLib.Context;
 
 /// <summary>
-/// The magic names a call accepts in place of a persona: <c>team</c> is every persona; <c>men</c> and <c>women</c> are chosen by sex, and
+/// The magic names a call accepts in place of a persona: <c>world</c> is every persona; <c>men</c> and <c>women</c> are chosen by sex, and
 /// <c>canada</c>, <c>usa</c>, <c>europe</c>, <c>asia</c>, <c>africa</c>, <c>central-america</c>, <c>south-america</c>, <c>eu</c> and <c>eastern-europe</c> by time zone (the last two are parts of <c>europe</c>, so they overlap it). The last eleven are rules over the persona's own text (see
 /// <see cref="PersonaTraits"/>), not fields in its file, so a persona whose text says nothing is in none of them. A group can be most of
 /// the catalog, so a call runs at most <see cref="AgentSession.MaxParallelCalls"/> of them at a time.
 /// </summary>
 public static class PersonaGroups
 {
-    public const string Team = "team", Men = "men", Women = "women", Canada = "canada", Usa = "usa", Europe = "europe", Asia = "asia", Africa = "africa", CentralAmerica = "central-america", SouthAmerica = "south-america", Eu = "eu", EasternEurope = "eastern-europe";
+    public const string World = "world", Men = "men", Women = "women", Canada = "canada", Usa = "usa", Europe = "europe", Asia = "asia", Africa = "africa", CentralAmerica = "central-america", SouthAmerica = "south-america", Eu = "eu", EasternEurope = "eastern-europe";
 
     /// <summary>The group names, for listing.</summary>
-    public static IReadOnlyList<string> Names { get; } = [Team, Men, Women, Canada, Usa, Europe, Asia, Africa, CentralAmerica, SouthAmerica, Eu, EasternEurope];
+    public static IReadOnlyList<string> Names { get; } = [World, Men, Women, Canada, Usa, Europe, Asia, Africa, CentralAmerica, SouthAmerica, Eu, EasternEurope];
 
     /// <summary>What each group stands for, in the words the help uses. One line each, in the order of <see cref="Names"/>.</summary>
     public static IReadOnlyList<(string Name, string Meaning)> Descriptions { get; } =
     [
-        (Team, "every Pando Intellectual"),
+        (World, "every Pando Intellectual"),
         (Men, "the male ones"),
         (Women, "the female ones"),
         (Canada, "those whose time zone is in Canada"),
@@ -30,7 +30,7 @@ public static class PersonaGroups
         (EasternEurope, "in Eastern Europe"),
     ];
 
-    /// <summary>The groups on one line for a help text: "team (every Pando Intellectual), men (the male ones), ...".</summary>
+    /// <summary>The groups on one line for a help text: "world (every Pando Intellectual), men (the male ones), ...".</summary>
     public static string Summary => string.Join(", ", Descriptions.Select(d => $"{d.Name} ({d.Meaning})"));
 
     public static bool IsGroup(string name) =>
@@ -42,7 +42,7 @@ public static class PersonaGroups
         var group = name.Trim().ToLowerInvariant();
         return group switch
         {
-            Team => catalog.Keys,
+            World => catalog.Keys,
             Men => Select(catalog, p => PersonaTraits.Sex(p) == PersonaTraits.Male),
             Women => Select(catalog, p => PersonaTraits.Sex(p) == PersonaTraits.Female),
             Eu => Select(catalog, PersonaTraits.InEu),

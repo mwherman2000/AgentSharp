@@ -360,7 +360,8 @@ public class ReplHost
             AnsiConsole.MarkupLine("[yellow]Checkpoint failed; saving the session anyway.[/]");
         }
         // /exit: the status goes on the record after the checkpoint, so it is in the files written next.
-        if (recordStatus) await RecordStatusAsync(ct);
+        // It is printed last, after the abstract, summary and key points (below).
+        var exitStatus = recordStatus ? await RecordStatusAsync(ct, print: false) : null;
         // No name given: ray-saved-<date, 24-hour time, zone>. Named here, after the checkpoint turn, so it
         // carries the persona in charge now (the turn may have handed the conversation over).
         var sessionId = await _sessions.SaveAsync(_session.History, saveId.Length > 0 ? saveId : _session.SaveName("saved"), _session.HandoffState);
@@ -381,6 +382,7 @@ public class ReplHost
             _lastSavedHistory = _session.History;
             _lastSavedCount = _session.History.Count;
             _lastSave = (sessionId, saveOptions, _session.History, _session.History.Count, saveSummary);
+            if (exitStatus is not null) PrintExitReport(saveSummary, exitStatus);
             return true;
         }
         AnsiConsole.MarkupLine($"[red]Error:[/] Could not save session '{Markup.Escape(argument ?? "")}'.");
@@ -406,13 +408,45 @@ public class ReplHost
     }
 
     /// <summary>/status: prints the listing and records it in the history (and so in /save and the transcript).</summary>
-    private async Task RecordStatusAsync(CancellationToken ct, bool chain = false)
+    private async Task<IReadOnlyList<StatusRow>> RecordStatusAsync(CancellationToken ct, bool chain = false, bool print = true)
     {
         // Every row is printed and also collected, so the same listing can be recorded once it is complete.
         var statusRows = await StatusReport.BuildAsync(_session, ct, chain);
+        if (print) PrintStatusRows(statusRows);
+        _session.History.AddStatusRecord(string.Join(Environment.NewLine, statusRows));
+        return statusRows;
+    }
+
+    private static void PrintStatusRows(IReadOnlyList<StatusRow> statusRows)
+    {
         foreach (var row in statusRows)
             AnsiConsole.MarkupLine($"[bold]{row.Label}:[/] {Markup.Escape(row.Value)}{(row.Note is null ? "" : $" [dim]{Markup.Escape(row.Note)}[/]")}");
-        _session.History.AddStatusRecord(string.Join(Environment.NewLine, statusRows));
+    }
+
+    /// <summary>What /exit ends with: the abstract, summary and key points (when there are any), then the /status listing.</summary>
+    private static void PrintExitReport(TranscriptSummary? summary, IReadOnlyList<StatusRow> statusRows)
+    {
+        if (summary is not null)
+        {
+            AnsiConsole.WriteLine();
+            PrintSummary(summary);
+            AnsiConsole.WriteLine();
+        }
+        PrintStatusRows(statusRows);
+    }
+
+    private static void PrintSummary(TranscriptSummary summary)
+    {
+        AnsiConsole.MarkupLine("[bold]Abstract[/]");
+        AnsiConsole.MarkupLine(Markup.Escape(summary.Abstract));
+        AnsiConsole.WriteLine();
+        AnsiConsole.MarkupLine("[bold]Summary[/]");
+        AnsiConsole.MarkupLine(Markup.Escape(summary.Summary));
+        AnsiConsole.WriteLine();
+        AnsiConsole.MarkupLine("[bold]Key points[/]");
+        foreach (var point in summary.KeyPoints)
+            AnsiConsole.MarkupLine($"  - {Markup.Escape(point)}");
+        AnsiConsole.MarkupLine("[dim]Composed by Pando Intellectuals[/]");
     }
 
     /// <summary>/exit just after a /save: the status is added to that session and transcript, with no second checkpoint.</summary>
@@ -424,7 +458,7 @@ public class ReplHost
             await RecordStatusAsync(ct);
             return true;
         }
-        await RecordStatusAsync(ct);
+        var rows = await RecordStatusAsync(ct, print: false);
         if (await _sessions.SaveAsync(_session.History, last.Id, _session.HandoffState) is null)
         {
             AnsiConsole.MarkupLine($"[yellow]Could not add the status to session '{Markup.Escape(last.Id)}'.[/]");
@@ -432,7 +466,9 @@ public class ReplHost
         }
         if (_session.Loop.EstimateContextTokens() is (var counted, TokenCountKind.Actual))
             _sessions.RecordProviderTokens(last.Id, counted);
-        return WriteTranscript($"{last.Id}.docx", last.Options, last.Summary) is not null;
+        var written = WriteTranscript($"{last.Id}.docx", last.Options, last.Summary) is not null;
+        PrintExitReport(last.Summary, rows);
+        return written;
     }
 
     private async Task<bool> HandleCommandAsync(ParsedCommand command, CancellationToken ct)
@@ -823,16 +859,7 @@ public class ReplHost
                         AnsiConsole.MarkupLine($"[yellow]No abstract, summary or key points: {Markup.Escape(abstractError ?? "unknown reason")}.[/]");
                         break;
                     }
-                    AnsiConsole.MarkupLine("[bold]Abstract[/]");
-                    AnsiConsole.MarkupLine(Markup.Escape(abstractSummary.Abstract));
-                    AnsiConsole.WriteLine();
-                    AnsiConsole.MarkupLine("[bold]Summary[/]");
-                    AnsiConsole.MarkupLine(Markup.Escape(abstractSummary.Summary));
-                    AnsiConsole.WriteLine();
-                    AnsiConsole.MarkupLine("[bold]Key points[/]");
-                    foreach (var point in abstractSummary.KeyPoints)
-                        AnsiConsole.MarkupLine($"  - {Markup.Escape(point)}");
-                    AnsiConsole.MarkupLine($"[dim]Composed by Pando Intellectuals[/]");
+                    PrintSummary(abstractSummary);
                 }
                 catch (OperationCanceledException)
                 {
