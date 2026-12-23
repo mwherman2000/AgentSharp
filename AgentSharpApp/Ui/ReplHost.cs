@@ -146,7 +146,7 @@ public class ReplHost
         var historyCountBeforeCall = _session.History.Count;
         try
         {
-            await _session.CallWithToolAsync(request.Personas, request.Prompt, _turnCts.Token, request.Parallel, request.Isolation);
+            await _session.CallWithToolAsync(request.Personas, request.Prompt, _turnCts.Token, request.Parallel, request.Isolation, request.Referral);
         }
         catch (OperationCanceledException)
         {
@@ -636,8 +636,9 @@ public class ReplHost
 
             case CommandType.Call:
                 // /call <persona list> <prompt>: each listed persona (or group) answers the prompt, independently and at the same time; control stays with this one.
-                if (!CallRequest.TryParse(command.Argument, PersonaRegistry.Current, out var callRequest))
+                if (!CallRequest.TryParse(command.Argument, PersonaRegistry.Current, out var callRequest, out var callError))
                 {
+                    if (callError is not null) { AnsiConsole.MarkupLine($"[red]Error:[/] {Markup.Escape(callError)}"); break; }
                     AnsiConsole.MarkupLine("[yellow]Usage:[/] /call [[--noparallel]] <persona> [[<persona> ...]] <prompt> (personas are nicknames or aliases; the prompt is everything after the last one). Groups: " + Markup.Escape(string.Join(", ", PersonaGroups.Names)));
                     break;
                 }
@@ -1212,7 +1213,7 @@ public class ReplHost
             .AddRow("/personas [[n]] [[filter]]", "List the Pando Intellectuals, including ones created with create_digital (the alchemist's tool), or those whose name, nickname, alias, superprompt or role contains the filter; most used first, and n shows only the first n")
             .AddRow("/handoff <persona> [[prompt]]", "Hand the conversation, with its history, to another Pando Intellectual, then submit the optional prompt to it; shows the handoff stack")
             .AddRow("/abort", "(also /exit --abort) Quit at once without the save /exit does: no checkpoint, session or .docx transcript (anything saved earlier stays)")
-            .AddRow("/call [[--noparallel]] [[--nohistory]] [[--nomemory]] [[--blind]] <personas> <prompt>", $"Put the prompt to each listed Pando Intellectual (nicknames, aliases or groups) at the same time, each starting from the conversation as it is now and independent of the others; at most {AgentSession.MaxParallelCalls} answer at a time. Each prompt and answer is recorded in the history and control returns to the caller. --noparallel runs them one after another (for testing). --nohistory starts them with no conversation history (only the prompt), --nomemory with no memory (shared or their own, and no remember tool); the two are independent, --blind is both. The model's call tool is limited to Connie")
+            .AddRow("/call [[--delegate [[N]]]] [[--depth M]] [[--assess|--handback]] | [[--follow [[N]]]] | [[--noreferral]]  [[--noparallel]] [[--nohistory]] [[--nomemory]] [[--blind]] <personas> <prompt>", $"Put the prompt to each listed Pando Intellectual (nicknames, aliases or groups) at the same time, each starting from the conversation as it is now and independent of the others; at most {AgentSession.MaxParallelCalls} answer at a time. Each prompt and answer is recorded in the history and control returns to the caller. --noparallel runs them one after another (for testing). --nohistory starts them with no conversation history (only the prompt), --nomemory with no memory (shared or their own, and no remember tool); the two are independent, --blind is both. When one says the prompt is not its own and names another (the refer tool), by default it calls that one itself and assesses the answer (--delegate [[N]], total 16; --depth M, default 2; --handback hands the answer back as it is); --follow [[N]] has you call the referred ones after everyone has answered (total 16); --noreferral only shows the referral. The three are exclusive. The model's call tool is limited to Connie")
             .AddRow("  /call groups", Markup.Escape(PersonaGroups.Summary) + ". The location groups follow the time zone each superprompt states; a group leaves out the caller")
             .AddRow("/return [[reason]]", "Hand the conversation back to the Pando Intellectual that handed it over (the same history continues); shows the handoff stack. The stack is saved with /save and restored by /load")
             .AddRow("/save [[id]] [[--tools]] [[--thinking|--no-thinking]] [[--chain]] [[--memory]]", "Send a \"Checkpoint (/save)\" prompt, wait for the reply, then save the conversation (and a .docx transcript; without an id it is named <persona>-saved-<time>; the flags shape the transcript only)")

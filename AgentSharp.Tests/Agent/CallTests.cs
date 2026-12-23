@@ -530,6 +530,257 @@ public class CallTests
         Assert.DoesNotContain("(no response)", text);
     }
 
+    // ---- referrals: the refer tool, --delegate, --assess, --handback, --depth, --follow, --noreferral ----
+
+    private static StreamEvent[] Refer(string kind, string? persona, string reason = "not mine")
+        => [new ToolUseStart("r1", "refer"), new ToolInputDelta(System.Text.Json.JsonSerializer.Serialize(new { kind, persona, reason })), new ToolUseEnd(), new StreamDone("tool_use")];
+
+    private static bool ToolAnswered(LlmRequest r) =>
+        r.Messages.Any(m => m.Role == AgentSharpLib.Llm.MessageRole.User && m.Content.OfType<AgentSharpLib.Llm.ToolResultBlock>().Any());
+
+    private static string ToolResultsOf(LlmRequest r) =>
+        string.Join("\n", r.Messages.SelectMany(m => m.Content.OfType<AgentSharpLib.Llm.ToolResultBlock>()).Select(t => t.Content));
+
+    /// <summary>The named personas refer the prompt to the target on their first request, and answer after the tool result; everyone else just answers.</summary>
+    private static Func<LlmRequest, StreamEvent[]> Referrers(string target, params string[] referrers) => r =>
+    {
+        foreach (var who in referrers)
+            if (r.SystemPrompt.Contains($"You are {who}"))
+                return ToolAnswered(r) ? Reply($"{who} weighs in.") : Refer("redirect", target);
+        return r.SystemPrompt.Contains("You are Ray") ? Reply("Ray says four.")
+            : r.SystemPrompt.Contains("You are Maxine") ? Reply("Maxine says four.")
+            : Reply("Someone answers.");
+    };
+
+    private static bool Offers(LlmRequest r) => r.Tools!.Any(t => t.Name == "refer");
+
+    [Fact]
+    public void Parse_ReferralOptions_AndTheirConflicts()
+    {
+        Assert.Equal(CallReferral.Default, CallRequest.TryParse("ray hi", PersonaRegistry.Current, out var none) ? none!.Referrals : null);
+        Assert.True(CallRequest.TryParse("--delegate 5 --depth 3 --handback ray donald hi", PersonaRegistry.Current, out var a));
+        Assert.Equal(new CallReferral(ReferralMode.Delegate, 5, 3, false), a!.Referrals);
+        Assert.Equal(["ray", "donald"], a.Personas);
+        Assert.Equal("hi", a.Prompt);
+        Assert.True(CallRequest.TryParse("--follow ray hi", PersonaRegistry.Current, out var f));
+        Assert.Equal(CallReferral.Follow(16), f!.Referrals);
+        Assert.True(CallRequest.TryParse("--follow 3 ray hi", PersonaRegistry.Current, out var f3));
+        Assert.Equal(CallReferral.Follow(3), f3!.Referrals);
+        Assert.True(CallRequest.TryParse("--noreferral ray hi", PersonaRegistry.Current, out var off));
+        Assert.Equal(CallReferral.Off, off!.Referrals);
+        Assert.True(CallRequest.TryParse("--assess ray hi", PersonaRegistry.Current, out var assess));
+        Assert.Equal(CallReferral.Default, assess!.Referrals);
+
+        foreach (var bad in new[] { "--follow --delegate ray hi", "--follow --depth 2 ray hi", "--noreferral --assess ray hi", "--follow --noreferral ray hi",
+                                    "--assess --handback ray hi", "--delegate 0 ray hi", "--follow 0 ray hi", "--depth 0 ray hi", "--depth 6 ray hi", "--depth ray hi", "--delegate 101 ray hi" })
+        {
+            Assert.False(CallRequest.TryParse(bad, PersonaRegistry.Current, out _, out var error), bad);
+            Assert.False(string.IsNullOrEmpty(error), bad);
+        }
+    }
+
+    [Fact]
+    public void ReferralOptions_AreWrittenBackAsTheyWereTyped()
+    {
+        Assert.Equal("", CallReferral.Default.Options);
+        Assert.Equal("--noreferral ", CallReferral.Off.Options);
+        Assert.Equal("--follow ", CallReferral.Follow().Options);
+        Assert.Equal("--follow 3 ", CallReferral.Follow(3).Options);
+        Assert.Equal("--delegate 5 --handback --depth 3 ", new CallReferral(ReferralMode.Delegate, 5, 3, false).Options);
+        Assert.Equal("", CallReferral.Default.Describe());
+    }
+
+    [Fact]
+    public async Task Delegate_Assess_TheTargetCallsTheOneItNames_ReadsItsAnswer_AndAnswersItself()
+    {
+        var llm = new ByPersonaLlm(Referrers("ray", "Donald"));
+        var session = await Isolated(llm).WithSuperPrompt("andy").BuildAsync();
+
+        var results = await session.CallAsync(["donald"], "What is 2+2?");
+
+        Assert.Equal("Donald weighs in.", Assert.Single(results).Reply);
+        var ray = Assert.Single(llm.From("Ray"));
+        Assert.Contains("What is 2+2?", AllText(ray));
+        Assert.Contains("Ray Pando answered", ToolResultsOf(llm.From("Donald")[1]));
+        Assert.Contains("Ray says four.", ToolResultsOf(llm.From("Donald")[1]));
+        Assert.False(Offers(ray));                         // depth 2: the delegated one cannot delegate further
+        var records = session.History.Messages.Where(m => m.Kind == PromptKind.Hnd).Select(m => m.GetText()).ToList();
+        int At(string start) => records.FindIndex(r => r.StartsWith(start));
+        Assert.True(At("Handoff: Andy Pando -> Donald") < At("Referral: Donald J. Pando -> Ray Pando (redirect)"));
+        Assert.True(At("Referral: Donald") < At("Handoff: Donald J. Pando -> Ray Pando"));
+        Assert.True(At("Handoff: Donald J. Pando -> Ray Pando") < At("Return: Ray Pando -> Donald"));
+        Assert.True(At("Return: Ray Pando -> Donald") < At("Return: Donald J. Pando -> Andy"));
+        Assert.Contains("delegated by Donald J. Pando", records[At("Handoff: Donald J. Pando -> Ray Pando")]);
+        Assert.Contains(session.History.Messages, m => m.GetText() == "Ray says four.");
+    }
+
+    [Fact]
+    public async Task Delegate_Handback_TheNamedOnesAnswerIsTheAnswer()
+    {
+        var llm = new ByPersonaLlm(Referrers("ray", "Donald"));
+        var session = await Isolated(llm).WithSuperPrompt("andy").BuildAsync();
+
+        var results = await session.CallAsync(["donald"], "What is 2+2?", referral: new CallReferral(ReferralMode.Delegate, 16, 2, Assess: false));
+
+        Assert.Equal("Ray says four.", Assert.Single(results).Reply);
+        Assert.Contains("handed back", ToolResultsOf(llm.From("Donald")[1]));
+    }
+
+    [Fact]
+    public async Task Delegate_ManyReferToOnePersona_OneConversationIsSharedAndCountsOnce()
+    {
+        var llm = new ByPersonaLlm(Referrers("ray", "Donald", "Connie")) { Delay = TimeSpan.FromMilliseconds(30) };
+        var session = await Isolated(llm).WithSuperPrompt("andy").BuildAsync();
+
+        var results = await session.CallAsync(["donald", "connie"], "What is 2+2?", referral: new CallReferral(ReferralMode.Delegate, Total: 1));
+
+        Assert.Equal(2, results.Count);
+        Assert.Single(llm.From("Ray"));                    // one conversation, though two referred to him
+        Assert.All(new[] { "Donald", "Connie" }, who => Assert.Contains("Ray says four.", ToolResultsOf(llm.From(who)[1])));
+        Assert.Single(session.History.Messages.Where(m => m.GetText().StartsWith("Handoff: ") && m.GetText().Contains("-> Ray Pando")));
+    }
+
+    [Fact]
+    public async Task Delegate_TheTotalLimitsDelegatedCalls_AndThePersonaIsToldToAnswerItself()
+    {
+        var llm = new ByPersonaLlm(r => r.SystemPrompt.Contains("You are Donald") ? (ToolAnswered(r) ? Reply("Donald weighs in.") : Refer("redirect", "ray"))
+                                      : r.SystemPrompt.Contains("You are Connie") ? (ToolAnswered(r) ? Reply("Connie weighs in.") : Refer("redirect", "maxine"))
+                                      : Reply("Someone answers.")) { Delay = TimeSpan.FromMilliseconds(30) };
+        var session = await Isolated(llm).WithSuperPrompt("andy").BuildAsync();
+
+        await session.CallAsync(["donald", "connie"], "go", referral: new CallReferral(ReferralMode.Delegate, Total: 1));
+
+        Assert.Equal(1, llm.From("Ray").Count + llm.From("Maxine").Count);     // exactly one was called
+        var refusals = new[] { "Donald", "Connie" }.Count(who => ToolResultsOf(llm.From(who)[1]).Contains("limit of 1"));
+        Assert.Equal(1, refusals);
+    }
+
+    [Fact]
+    public async Task Delegate_DepthOne_OffersNoReferTool_AndNoReferralOffersNone()
+    {
+        var llm = new ByPersonaLlm(Answers);
+        var session = await Isolated(llm).WithSuperPrompt("andy").BuildAsync();
+
+        await session.CallAsync(["ray"], "x");                                                                  // default: depth 2, so the target may refer
+        await session.CallAsync(["donald"], "x", referral: new CallReferral(ReferralMode.Delegate, 16, 1));     // depth 1: it may not
+        await session.CallAsync(["connie"], "x", referral: CallReferral.Off);
+
+        Assert.True(Offers(llm.From("Ray").Single()));
+        Assert.False(Offers(llm.From("Donald").Single()));
+        Assert.False(Offers(llm.From("Connie").Single()));
+        Assert.Contains("refer tool", llm.From("Ray").Single().SystemPrompt);
+        Assert.DoesNotContain("refer tool", llm.From("Donald").Single().SystemPrompt);
+    }
+
+    [Fact]
+    public async Task Follow_TheCallerCallsEachReferredPersonaOnce_AfterEveryoneHasAnswered()
+    {
+        var llm = new ByPersonaLlm(Referrers("ray", "Donald", "Connie"));
+        var session = await Isolated(llm).WithSuperPrompt("andy").BuildAsync();
+
+        var results = await session.CallAsync(["donald", "connie"], "What is 2+2?", referral: CallReferral.Follow());
+
+        Assert.Equal(["donald", "connie", "ray"], results.Select(r => r.Persona));     // both referred; Ray was called once, after them
+        Assert.Single(llm.From("Ray"));
+        Assert.Contains("will put the prompt to Ray Pando", ToolResultsOf(llm.From("Donald")[1]));
+        var texts = session.History.Messages.Select(m => m.GetText()).ToList();
+        Assert.True(texts.IndexOf("Connie weighs in.") < texts.IndexOf("Ray says four."));
+        Assert.Contains(texts, t => t.StartsWith("Handoff: Andy Pando -> Ray Pando") && t.Contains("referred by Donald J. Pando, Connie Pando"));
+    }
+
+    [Fact]
+    public async Task Follow_TheTotalLimitsFollowUps_AndAFollowedAnswerMayReferAgain()
+    {
+        var llm = new ByPersonaLlm(r => r.SystemPrompt.Contains("You are Donald") ? (ToolAnswered(r) ? Reply("Donald weighs in.") : Refer("redirect", "ray"))
+                                      : r.SystemPrompt.Contains("You are Connie") ? (ToolAnswered(r) ? Reply("Connie weighs in.") : Refer("redirect", "maxine"))
+                                      : r.SystemPrompt.Contains("You are Ray") ? (ToolAnswered(r) ? Reply("Ray passes it on.") : Refer("redirect", "erica"))
+                                      : Reply("Someone answers."));
+        var session = await Isolated(llm).WithSuperPrompt("andy").BuildAsync();
+
+        var limited = await session.CallAsync(["donald", "connie"], "go", referral: CallReferral.Follow(1));
+        Assert.Equal(3, limited.Count);                 // two targets and one follow-up: Ray; his own referral is not followed
+        Assert.Empty(llm.From("Maxine"));
+
+        var llm2 = new ByPersonaLlm(llm.Requests.Count > 0 ? (Func<LlmRequest, StreamEvent[]>)(r => r.SystemPrompt.Contains("You are Donald") ? (ToolAnswered(r) ? Reply("Donald weighs in.") : Refer("redirect", "ray"))
+                                      : r.SystemPrompt.Contains("You are Ray") ? (ToolAnswered(r) ? Reply("Ray passes it on.") : Refer("redirect", "maxine"))
+                                      : Reply("Someone answers.")) : Answers);
+        var session2 = await Isolated(llm2).WithSuperPrompt("andy").BuildAsync();
+        var chained = await session2.CallAsync(["donald"], "go", referral: CallReferral.Follow());
+        Assert.Equal(["donald", "ray", "maxine"], chained.Select(r => r.Persona));     // Donald -> Ray -> Maxine, a round each
+    }
+
+    [Fact]
+    public async Task APassOrARecusal_NamesNoOne_AndNothingIsCalled()
+    {
+        var llm = new ByPersonaLlm(r => ToolAnswered(r) ? Reply("I sit this out.") : Refer("pass", null, "not my topic"));
+        var session = await Isolated(llm).WithSuperPrompt("andy").BuildAsync();
+
+        var results = await session.CallAsync(["ray"], "go");
+
+        Assert.Equal("I sit this out.", Assert.Single(results).Reply);
+        Assert.Contains(session.History.Messages, m => m.GetText().StartsWith("Referral: Ray Pando -> no one (pass)"));
+        Assert.Single(llm.Requests.Where(r => r.SystemPrompt.Contains("You are Ray")).ToList().Take(1));
+    }
+
+    [Fact]
+    public async Task TheCallRecordAndTheCommandKeepTheReferralOptions()
+    {
+        var llm = new ByPersonaLlm(Answers);
+        var session = await Isolated(llm).WithSuperPrompt("andy").BuildAsync();
+
+        await session.CallWithToolAsync(["ray"], "What is 2+2?", referral: CallReferral.Follow(3));
+
+        var texts = session.History.Messages.Select(m => m.GetText()).ToList();
+        Assert.Contains("/call --follow 3 ray What is 2+2?", texts);
+        Assert.Contains(texts, t => t.StartsWith("Call:") && t.Contains("follow referrals (up to 3)"));
+    }
+
+    [Fact]
+    public async Task TheCallTool_TakesTheReferralFields_AndRefusesWrongOnes()
+    {
+        var session = await Isolated(new ByPersonaLlm(Answers)).WithSuperPrompt("connie").BuildAsync();
+        var tool = session.Tools.Get("call")!;
+
+        var ok = await tool.ExecuteAsync(JsonDocument.Parse("""{"personas":["ray"],"prompt":"x","referral":"follow","limit":3}""").RootElement);
+        Assert.False(ok.IsError);
+        Assert.Contains("follow referrals (up to 3)", ok.Output);
+        foreach (var (bad, expected) in new[]
+        {
+            ("""{"personas":["ray"],"prompt":"x","referral":"follow","depth":2}""", "depth, handback and assess go with delegating"),
+            ("""{"personas":["ray"],"prompt":"x","limit":0}""", "limit must be from 1"),
+            ("""{"personas":["ray"],"prompt":"x","referral":"sometimes"}""", "referral must be delegate, follow or none") })
+        {
+            var fresh = await Isolated(new ByPersonaLlm(Answers)).WithSuperPrompt("connie").BuildAsync();   // nothing queued yet, so the refusal is the field's own
+            var refused = await fresh.Tools.Get("call")!.ExecuteAsync(JsonDocument.Parse(bad).RootElement);
+            Assert.True(refused.IsError, bad);
+            Assert.Contains(expected, refused.Output);
+        }
+    }
+
+    [Fact]
+    public void TheTranscript_IndentsADelegatedConversationOneStepFurtherThanTheOneThatStartedIt()
+    {
+        var history = new ConversationHistory();
+        history.AddUserMessage("/call donald go");
+        history.AddHandoffRecord("Handoff: Andy Pando -> Donald J. Pando (called to answer one prompt; control returns). Handoff stack: Andy > Donald (current)");
+        history.AddUserMessage("go", PromptKind.Ini);
+        history.AddAssistantMessage(AgentSharpLib.Llm.ChatMessage.AssistantText("Let me ask Ray."));
+        history.AddHandoffRecord("Referral: Donald J. Pando -> Ray Pando (redirect)");
+        history.AddHandoffRecord("Handoff: Donald J. Pando -> Ray Pando (called to answer one prompt, delegated by Donald J. Pando; control returns). Handoff stack: Andy > Donald > Ray (current)");
+        history.AddUserMessage("go", PromptKind.Ini);
+        history.AddAssistantMessage(AgentSharpLib.Llm.ChatMessage.AssistantText("Four."));
+        history.AddHandoffRecord("Return: Ray Pando -> Donald J. Pando (answered the call; control is back with donald). Handoff stack: ");
+        history.AddHandoffRecord("Return: Donald J. Pando -> Andy Pando (answered the call; control is back with andy). Handoff stack: ");
+        var kinds = new List<PromptKind>();
+        var pairs = AgentSharpLib.Transcripts.ConversationTranscript.BuildQaPairs(history, kinds: kinds, currentPersona: "andy");
+
+        var levels = AgentSharpLib.Transcripts.TranscriptWriter.CalledEntries(pairs, kinds, 0);
+
+        Assert.Equal(2, levels.Max());                              // Ray's conversation is two steps in
+        Assert.Contains(1, levels);                                 // Donald's is one
+        Assert.Equal(0, levels[0]);                                 // the command is at the margin
+    }
+
     [Fact]
     public async Task TheCallCommand_IsRecordedAsTheCallersFirstPrompt_AndNoTargetSeesIt()
     {

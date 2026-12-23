@@ -128,7 +128,7 @@ public sealed class AgentSession
     private async Task<string> SendAsync(string message, CancellationToken ct, PromptKind kind, bool allowInitialPrompt)
     {
         string? initialPrompt = null;
-        (IReadOnlyList<string> Personas, string Prompt, bool Parallel, CallIsolation Isolation)? call = null;
+        (IReadOnlyList<string> Personas, string Prompt, bool Parallel, CallIsolation Isolation, CallReferral Referral)? call = null;
         string reply;
         try
         {
@@ -159,7 +159,7 @@ public sealed class AgentSession
         }
 
         if (call is { } queuedCall)
-            await CallAsync(queuedCall.Personas, queuedCall.Prompt, ct, queuedCall.Parallel, isolation: queuedCall.Isolation);
+            await CallAsync(queuedCall.Personas, queuedCall.Prompt, ct, queuedCall.Parallel, isolation: queuedCall.Isolation, referral: queuedCall.Referral);
 
         if (initialPrompt is null)
             return reply;
@@ -270,19 +270,24 @@ public sealed class AgentSession
     /// limit, <see cref="AgentOrchestrator.DefaultMaxConcurrentSubAgents"/>, so the two are always the same number.</summary>
     public const int MaxParallelCalls = AgentOrchestrator.DefaultMaxConcurrentSubAgents;
 
+    private static string? ReferralName(CallReferral? r) => r?.Mode switch { ReferralMode.Follow => "follow", ReferralMode.None => "none", _ => null };
+
+    /// <summary>One conversation of a call: who answered, what, its history, what was recorded of it (null if shown live) and what it referred.</summary>
+    private sealed record CallAnswer(string Persona, string Reply, ConversationHistory History, RecordingAgentOutput? Recording, List<Referral> Referrals);
+
     /// <summary>
     /// What the <c>/call</c> command runs: the same <c>call</c> tool the model uses, so both are checked and queued by one piece of
     /// code, then run exactly as the model's call is when its turn ends. (The tool's per-persona limit is the model's, not the user's.)
     /// Throws <see cref="InvalidOperationException"/> with the tool's own message when it refuses, for example a call to oneself.
     /// </summary>
-    public async Task<IReadOnlyList<CallResult>> CallWithToolAsync(IReadOnlyList<string> personas, string prompt, CancellationToken ct = default, bool parallel = true, CallIsolation isolation = default)
+    public async Task<IReadOnlyList<CallResult>> CallWithToolAsync(IReadOnlyList<string> personas, string prompt, CancellationToken ct = default, bool parallel = true, CallIsolation isolation = default, CallReferral? referral = null)
     {
         if (Tools.Get("call") is not { } tool || _handoff is null)
             throw new InvalidOperationException("The call tool is not available in this session (a custom system prompt, or handoff is switched off).");
         _handoff.CurrentPersona = _useCustomSystemPrompt ? "" : SystemPromptBuilder.ResolveKey(_superPrompt);
-        var input = JsonSerializer.SerializeToElement(new { personas, prompt, parallel, nohistory = isolation.NoHistory, nomemory = isolation.NoMemory });
+        var input = JsonSerializer.SerializeToElement(new { personas, prompt, parallel, nohistory = isolation.NoHistory, nomemory = isolation.NoMemory, referral = ReferralName(referral), limit = referral is { } rl && rl != CallReferral.Default ? rl.Total : (int?)null, depth = referral is { Mode: ReferralMode.Delegate } rd && rd != CallReferral.Default ? rd.Depth : (int?)null, handback = referral is { Mode: ReferralMode.Delegate, Assess: false } });
         // What the user typed, as it goes on the record: the command line itself, so the transcript shows it as the caller's prompt.
-        var commandText = $"/call {(parallel ? "" : CallRequest.NoParallel + " ")}{isolation.Options}{string.Join(' ', personas)} {prompt}";
+        var commandText = $"/call {(parallel ? "" : CallRequest.NoParallel + " ")}{isolation.Options}{(referral ?? CallReferral.Default).Options}{string.Join(' ', personas)} {prompt}";
         var result = await tool.ExecuteAsync(input, ct);
         if (result.IsError)
         {
@@ -290,7 +295,7 @@ public sealed class AgentSession
             throw new InvalidOperationException(result.Output);
         }
         var queued = _handoff.TakeCall() ?? throw new InvalidOperationException("The call tool queued nothing.");
-        return await CallAsync(queued.Personas, queued.Prompt, ct, queued.Parallel, commandText, queued.Isolation);
+        return await CallAsync(queued.Personas, queued.Prompt, ct, queued.Parallel, commandText, queued.Isolation, queued.Referral);
     }
 
     /// <summary>
@@ -305,7 +310,7 @@ public sealed class AgentSession
     /// copies are used but the targets run one after another, each shown live. Throws <see cref="ArgumentException"/> for an unknown name (before anything happens) and
     /// <see cref="InvalidOperationException"/> with a custom system prompt or while another call is running.
     /// </summary>
-    public async Task<IReadOnlyList<CallResult>> CallAsync(IReadOnlyList<string> personas, string prompt, CancellationToken ct = default, bool parallel = true, string? commandText = null, CallIsolation isolation = default)
+    public async Task<IReadOnlyList<CallResult>> CallAsync(IReadOnlyList<string> personas, string prompt, CancellationToken ct = default, bool parallel = true, string? commandText = null, CallIsolation isolation = default, CallReferral? referral = null)
     {
         if (_useCustomSystemPrompt)
             throw new InvalidOperationException("A custom system prompt is not a persona, so it cannot call others.");
@@ -330,7 +335,7 @@ public sealed class AgentSession
             var copyCount = History.Count;
             if (commandText is not null) History.AddUserMessage(commandText);
             History.AddHandoffRecord($"Call: {SystemPromptBuilder.ResolveAgentName(issuer)} -> {string.Join(", ", keys.Select(SystemPromptBuilder.ResolveAgentName))} " +
-                                     $"({keys.Count} Pando Intellectual{(keys.Count == 1 ? "" : "s")}, {(parallel ? "in parallel" : "one at a time")}{isolation.Describe()}). Prompt: {prompt}");
+                                     $"({keys.Count} Pando Intellectual{(keys.Count == 1 ? "" : "s")}, {(parallel ? "in parallel" : "one at a time")}{isolation.Describe()}{(referral ?? CallReferral.Default).Describe()}). Prompt: {prompt}");
             AutoSaveAndReport($"call-{(keys.Count > 3 ? $"{keys.Count}-personas" : string.Join('-', keys))}");
             if (keys.Count >= 3)
                 Output.Info($"Calling {keys.Count} Pando Intellectuals{(parallel ? (keys.Count > MaxParallelCalls ? $", {MaxParallelCalls} at a time" : "") : ", one at a time")}: {string.Join(", ", keys)}");
@@ -340,7 +345,6 @@ public sealed class AgentSession
             var commandPrompts = commandText is null ? 0 : 1;   // the command takes a prompt number of its own; the targets' come after it
             var stack = _handoffStack.Append(issuer).ToList();           // who handed over to whom, as each target sees it
             var issuerName = SystemPromptBuilder.ResolveAgentName(issuer);
-            var returnRecord = $"Return: {{0}} -> {issuerName} (answered the call; control is back with {issuer}). Handoff stack: {DescribeHandoffStack()}";
 
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             using var slots = new SemaphoreSlim(MaxParallelCalls);
@@ -349,21 +353,63 @@ public sealed class AgentSession
             // approval prompt is never printed in the middle of an answer and no answer is printed over the prompt.
             Action<Action> console = Approval.Hold.Write;
             var liveOutput = new LockedAgentOutput(Output, console);
+            var plan = referral ?? CallReferral.Default;
+            var serial = keys.Count;                    // numbering index of the next conversation beyond the targets (a delegated or followed-up one)
+            var delegatedCalls = 0;                     // calls started by delegation, against plan.Total
+            var shared = new Dictionary<string, Lazy<Task<CallAnswer>>>();   // delegated conversations by persona: one however many refer to it
+            var sharedLock = new object();
+
             // Task.Run, so that no target's synchronous start (building its prompt, the first request) holds up the others starting.
-            var tasks = new List<Task<(string Persona, string Reply, ConversationHistory History, RecordingAgentOutput? Recording)>>();
+            var tasks = new List<Task<CallAnswer>>();
             if (parallel)
-                for (var i = 0; i < keys.Count; i++) { var (key, index) = (keys[i], i); tasks.Add(Task.Run(() => AskAsync(key, index))); }
+                for (var i = 0; i < keys.Count; i++) { var (key, index) = (keys[i], i); tasks.Add(Task.Run(() => AskLimitedAsync(key, index, null, record: index != 0))); }
             var results = new List<CallResult>();
+            var answers = new List<CallAnswer>();
             try
             {
                 for (var i = 0; i < keys.Count; i++)
                 {
-                    if (!parallel) { var (key, index) = (keys[i], i); tasks.Add(Task.Run(() => AskAsync(key, index))); }
+                    if (!parallel) { var (key, index) = (keys[i], i); tasks.Add(Task.Run(() => AskLimitedAsync(key, index, null, record: false))); }
                     var done = await tasks[i];
-                    if (done.Recording is { } recorded) console(() => recorded.Replay(Output));
-                    foreach (var message in done.History.Messages.Skip(isolation.NoHistory ? 0 : startCount))
-                        main.AddRestored(message);
-                    results.Add(new CallResult(done.Persona, done.Reply));
+                    AppendAnswer(done);
+                    answers.Add(done);
+                }
+
+                // --follow: once the targets have answered, the caller puts the prompt to each persona they referred it to, once however many
+                // referred to it, at most plan.Total calls in all; those answers may refer again, and are followed the same way.
+                if (plan.Mode == ReferralMode.Follow)
+                {
+                    var remaining = plan.Total;
+                    var pending = answers.SelectMany(a => a.Referrals).ToList();
+                    while (remaining > 0)
+                    {
+                        var wanted = pending.Where(r => r.Names).GroupBy(r => r.To!).ToList();
+                        if (wanted.Count == 0) break;
+                        var take = wanted.Take(remaining).ToList();
+                        remaining -= take.Count;
+                        if (wanted.Count > take.Count)
+                            Output.Warning($"{wanted.Count - take.Count} referral(s) were not followed: the limit of {plan.Total} follow-up calls is reached.");
+                        var round = new List<Task<CallAnswer>>();
+                        foreach (var group in take)
+                        {
+                            var (target, number) = (group.Key, Interlocked.Increment(ref serial) - 1);
+                            var names = group.Select(r => SystemPromptBuilder.ResolveAgentName(r.From)).Distinct().ToList();
+                            var via = $"referred by {string.Join(", ", names.Take(3))}{(names.Count > 3 ? $" and {names.Count - 3} others" : "")}";
+                            var task = Task.Run(() => AskLimitedAsync(target, number, via, record: true));
+                            round.Add(task);
+                            if (!parallel) await task;
+                        }
+                        var next = new List<Referral>();
+                        foreach (var task in round)
+                        {
+                            var done = await task;
+                            AppendAnswer(done);
+                            next.AddRange(done.Referrals);
+                        }
+                        pending = next;
+                    }
+                    if (remaining == 0 && pending.Any(r => r.Names))
+                        Output.Warning($"Further referrals were not followed: the limit of {plan.Total} follow-up calls is reached.");
                 }
             }
             catch
@@ -379,61 +425,134 @@ public sealed class AgentSession
             _handoff?.Discard();
             return results;
 
-            async Task<(string Persona, string Reply, ConversationHistory History, RecordingAgentOutput? Recording)> AskAsync(string key, int index)
+            // One answer's conversation goes into the real history, after showing it if it was not shown live.
+            void AppendAnswer(CallAnswer done)
+            {
+                if (done.Recording is { } recorded) console(() => recorded.Replay(Output));
+                foreach (var message in done.History.Messages.Skip(isolation.NoHistory ? 0 : startCount))
+                    main.AddRestored(message);
+                results.Add(new CallResult(done.Persona, done.Reply));
+            }
+
+            async Task<CallAnswer> AskLimitedAsync(string key, int numbering, string? via, bool record)
             {
                 if (parallel) await slots.WaitAsync(cts.Token);   // at most MaxParallelCalls at once; the rest wait here
-                try
+                try { return await AskAsync(key, numbering, 1, issuer, stack, via, record); }
+                finally { if (parallel) slots.Release(); }
+            }
+
+            // One persona answering the prompt, a target (depth 1), a delegated one (deeper) or a followed-up one. callerKey is who called it
+            // and stackKeys the handoff stack as it sees it (ending with the caller).
+            async Task<CallAnswer> AskAsync(string key, int numbering, int depth, string callerKey, IReadOnlyList<string> stackKeys, string? via, bool record)
+            {
+                // Its own copy of the conversation as it is now, numbered as if the conversations before it had been held.
+                var own = main.Copy(startCount, extraPrompts: numbering + commandPrompts);
+                if (isolation.NoHistory)
                 {
-                    // Its own copy of the conversation as it is now, numbered as if the targets before it had answered.
-                    var own = main.Copy(startCount, extraPrompts: index + commandPrompts);
-                    if (isolation.NoHistory)
-                    {
-                        // No history: nothing of the conversation, only the prompt. The numbering still goes on from where it is, so the transcript stays consistent.
-                        var (questions, turns) = (own.QuestionCount, own.TurnCount);
-                        own.TruncateTo(0);
-                        own.RestoreOffsets(questions, turns);
-                    }
-                    var name = SystemPromptBuilder.ResolveAgentName(key);
-                    var recording = index == 0 || !parallel ? null : new RecordingAgentOutput();
-                    IAgentOutput output = recording is not null ? recording : liveOutput;
-
-                    var reason = $"called to answer one prompt; control returns to {issuer} by itself afterwards, so do not hand off or return";
-                    var handoffRecord = $"Handoff: {issuerName} -> {name} ({reason}). Handoff stack: " +
-                                        $"{string.Join(" > ", stack.Select(SystemPromptBuilder.ResolveAgentName))} > {name} (current)";
-                    var systemPrompt = new SystemPromptBuilder(Project, isolation.NoMemory ? null : Memory, key, offerHandoff: false,   // a called persona only answers: no handoff catalog to tempt it
-                        handoffContext: HandoffContextText(issuer, issuerName, key, reason, returning: false), returnTo: null, handoffStack: stack).Build();   // no "return" to offer: the call hands control back itself
-                    var loop = new AgentLoop(Llm, Tools, Approval, systemPrompt, own, MaxTokens, MaxIterations, output, Usage,
-                        toolScope: new ToolScope { Persona = key, Denied = isolation.NoMemory ? new HashSet<string> { "remember" } : null }, identityReminder: IdentityReminderFor(key));
-                    // A recorded target's tool lines are kept with its text and shown when its answer is replayed, so they never land in the
-                    // middle of another target's answer; the live one prints them as they happen, in step with its own text.
-                    loop.OnToolStart += (toolName, summary) =>
-                    {
-                        if (recording is not null) recording.Defer(() => OnToolStart?.Invoke(toolName, summary));
-                        else console(() => OnToolStart?.Invoke(toolName, summary));
-                    };
-                    loop.OnToolEnd += (toolName, result) =>
-                    {
-                        if (recording is not null) recording.Defer(() => OnToolEnd?.Invoke(toolName, result));
-                        else console(() => OnToolEnd?.Invoke(toolName, result));
-                    };
-
-                    own.AddHandoffRecord(handoffRecord);
-                    output.Handoff(handoffRecord);
-                    output.SystemPrompt(PromptKind.Ini, own.QuestionCount + 1, prompt, name);
-                    output.TurnStart(own.TurnCount + 1);
-                    PersonaUsage?.Record(key);
-                    var reply = await (AgentFlags.SyncMode
-                        ? loop.RunTurnNonStreamingAsync(prompt, cts.Token, PromptKind.Ini)
-                        : loop.RunTurnStreamingAsync(prompt, cts.Token, PromptKind.Ini));
-
-                    var back = string.Format(returnRecord, name);
-                    own.AddHandoffRecord(back);
-                    output.Handoff(back);
-                    return (key, reply, own, recording);
+                    // No history: nothing of the conversation, only the prompt. The numbering still goes on from where it is, so the transcript stays consistent.
+                    var (questions, turns) = (own.QuestionCount, own.TurnCount);
+                    own.TruncateTo(0);
+                    own.RestoreOffsets(questions, turns);
                 }
-                finally
+                var name = SystemPromptBuilder.ResolveAgentName(key);
+                var callerName = SystemPromptBuilder.ResolveAgentName(callerKey);
+                var recording = record ? new RecordingAgentOutput() : null;
+                IAgentOutput output = recording is not null ? recording : liveOutput;
+
+                // Whether it may say the prompt is not its own: in every mode but none, and when delegating only if a chain may still grow.
+                var mayRefer = plan.Mode == ReferralMode.Follow || (plan.Mode == ReferralMode.Delegate && depth < plan.Depth);
+                var reason = $"called to answer one prompt{(via is null ? "" : $", {via}")}; control returns to {callerKey} by itself afterwards, so do not hand off or return";
+                var handoffRecord = $"Handoff: {callerName} -> {name} ({reason}). Handoff stack: " +
+                                    $"{string.Join(" > ", stackKeys.Select(SystemPromptBuilder.ResolveAgentName))} > {name} (current)";
+                var contextReason = mayRefer ? reason + ". If the prompt is not yours, say so with the refer tool (naming who it belongs with) instead of answering it" : reason;
+                var systemPrompt = new SystemPromptBuilder(Project, isolation.NoMemory ? null : Memory, key, offerHandoff: false,   // a called persona only answers: no handoff catalog to tempt it
+                    handoffContext: HandoffContextText(callerKey, callerName, key, contextReason, returning: false), returnTo: null, handoffStack: stackKeys).Build();   // no "return" to offer: the call hands control back itself
+
+                var referrals = new List<Referral>();
+                var started = new List<CallAnswer>();    // conversations this one started by delegating, in order
+                string? handedBack = null;
+                var loopTools = Tools;
+                if (mayRefer)
                 {
-                    if (parallel) slots.Release();
+                    loopTools = new ToolRegistry();
+                    foreach (var tool in Tools.All) loopTools.Register(tool);
+                    loopTools.Register(new ReferTool(() => PersonaRegistry.Current, key, callerKey, (r, tct) => HandleReferralAsync(r)));
+                }
+                var loop = new AgentLoop(Llm, loopTools, Approval, systemPrompt, own, MaxTokens, MaxIterations, output, Usage,
+                    toolScope: new ToolScope { Persona = key, Denied = isolation.NoMemory ? new HashSet<string> { "remember" } : null }, identityReminder: IdentityReminderFor(key));
+                // A recorded target's tool lines are kept with its text and shown when its answer is replayed, so they never land in the
+                // middle of another target's answer; the live one prints them as they happen, in step with its own text.
+                loop.OnToolStart += (toolName, summary) =>
+                {
+                    if (recording is not null) recording.Defer(() => OnToolStart?.Invoke(toolName, summary));
+                    else console(() => OnToolStart?.Invoke(toolName, summary));
+                };
+                loop.OnToolEnd += (toolName, result) =>
+                {
+                    if (recording is not null) recording.Defer(() => OnToolEnd?.Invoke(toolName, result));
+                    else console(() => OnToolEnd?.Invoke(toolName, result));
+                };
+
+                own.AddHandoffRecord(handoffRecord);
+                output.Handoff(handoffRecord);
+                output.SystemPrompt(PromptKind.Ini, own.QuestionCount + 1, prompt, name);
+                output.TurnStart(own.TurnCount + 1);
+                PersonaUsage?.Record(key);
+                var reply = await (AgentFlags.SyncMode
+                    ? loop.RunTurnNonStreamingAsync(prompt, cts.Token, PromptKind.Ini)
+                    : loop.RunTurnStreamingAsync(prompt, cts.Token, PromptKind.Ini));
+                reply = handedBack ?? reply;
+
+                // What it referred, then the conversations it started, go into its own history ahead of its return, so a transcript reads in order
+                // and shows a delegated conversation one step further in than the one that started it.
+                foreach (var r in referrals)
+                    own.AddHandoffRecord($"Referral: {name} -> {(r.To is null ? "no one" : SystemPromptBuilder.ResolveAgentName(r.To))} ({r.Kind}){(r.Reason.Length > 0 ? $": {r.Reason}" : "")}");
+                foreach (var child in started)
+                    foreach (var message in child.History.Messages.Skip(isolation.NoHistory ? 0 : startCount))
+                        own.AddRestored(message);
+                var back = $"Return: {name} -> {callerName} (answered the call; control is back with {callerKey}). Handoff stack: {DescribeHandoffStack()}";
+                own.AddHandoffRecord(back);
+                output.Handoff(back);
+                return new CallAnswer(key, reply, own, recording, referrals);
+
+                // What the persona is told when it uses the refer tool. In every mode the referral is shown and recorded; what is done depends on the mode.
+                async Task<string> HandleReferralAsync(Referral r)
+                {
+                    lock (referrals) referrals.Add(r);
+                    var toName = r.To is null ? "no one" : SystemPromptBuilder.ResolveAgentName(r.To);
+                    output.Info($"{name} refers this prompt to {toName} ({r.Kind}){(r.Reason.Length > 0 ? $": {r.Reason}" : "")}");
+                    if (!r.Names || plan.Mode == ReferralMode.None)
+                        return "Noted. No one is called. Reply with one short sentence.";
+                    if (plan.Mode == ReferralMode.Follow)
+                        return $"Noted: {callerName} will put the prompt to {toName} once everyone has answered. Do not answer the prompt yourself; reply with one short sentence.";
+
+                    // Delegating: call it now. One conversation per persona in the whole call, shared by everyone who refers to it.
+                    Lazy<Task<CallAnswer>>? lazy;
+                    var created = false;
+                    lock (sharedLock)
+                    {
+                        if (!shared.TryGetValue(r.To!, out lazy))
+                        {
+                            if (delegatedCalls >= plan.Total)
+                                return $"The limit of {plan.Total} calls caused by referrals is reached, so {toName} is not called. Answer the prompt yourself, or say you decline.";
+                            delegatedCalls++;
+                            var (target, number) = (r.To!, Interlocked.Increment(ref serial) - 1);
+                            var childStack = stackKeys.Append(key).ToList();
+                            lazy = new Lazy<Task<CallAnswer>>(() => AskAsync(target, number, depth + 1, key, childStack, $"delegated by {name}", record: true));
+                            shared[target] = lazy;
+                            created = true;
+                        }
+                    }
+                    var nested = await lazy.Value;
+                    if (created)
+                    {
+                        lock (started) started.Add(nested);
+                        nested.Recording?.Replay(output);   // shown where it was asked, inside this persona's own answer
+                    }
+                    if (plan.Assess)
+                        return $"{toName} answered:\n\n{nested.Reply}\n\nNow give your own answer to the prompt, using or correcting that.";
+                    handedBack = nested.Reply;
+                    return $"{toName}'s answer is handed back to {callerName} as the answer. Write nothing more.";
                 }
             }
         }

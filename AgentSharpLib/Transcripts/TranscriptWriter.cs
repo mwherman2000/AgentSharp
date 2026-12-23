@@ -277,7 +277,9 @@ internal static class TranscriptWriter
         {
             var entry = new StringBuilder();
             AppendEntry(entry, i);
-            body.Append(calledEntries[i] ? IndentHalfInch(entry.ToString()) : entry.ToString());
+            var text = entry.ToString();
+            for (var step = 0; step < calledEntries[i]; step++) text = IndentHalfInch(text);   // a delegated conversation goes one step further in than the one that started it
+            body.Append(text);
         }
 
         void AppendEntry(StringBuilder entry, int i)
@@ -344,16 +346,17 @@ internal static class TranscriptWriter
     /// <summary>Which entries belong to a /call or call-tool conversation: from a handoff record that says the persona was "called to answer one
     /// prompt" to the return record that says it "answered the call" (or to the end, if the call never finished). Those two records, and any other
     /// handoff or return record between them, are not part of it: they stay at the left margin.</summary>
-    internal static bool[] CalledEntries(IReadOnlyList<(string Question, List<AnswerSegment> Segments)> qaPairs, IReadOnlyList<PromptKind>? kinds, int start)
+    internal static int[] CalledEntries(IReadOnlyList<(string Question, List<AnswerSegment> Segments)> qaPairs, IReadOnlyList<PromptKind>? kinds, int start)
     {
-        var called = new bool[qaPairs.Count];
-        var inside = false;
+        // How many steps in each entry goes: 0 at the margin, 1 inside a called conversation, 2 inside one it started by delegating, and so on.
+        var called = new int[qaPairs.Count];
+        var level = 0;
         for (var i = start; i < qaPairs.Count; i++)
         {
             var isRecord = kinds is not null && i < kinds.Count && kinds[i] == PromptKind.Hnd;
-            if (isRecord && qaPairs[i].Question.Contains("called to answer one prompt", StringComparison.Ordinal)) inside = true;
-            called[i] = inside && !isRecord;   // the handoff and return records themselves stay at the margin
-            if (isRecord && qaPairs[i].Question.Contains("answered the call", StringComparison.Ordinal)) inside = false;
+            if (isRecord && qaPairs[i].Question.Contains("called to answer one prompt", StringComparison.Ordinal)) level++;
+            called[i] = isRecord ? 0 : level;   // the handoff and return records themselves stay at the margin
+            if (isRecord && qaPairs[i].Question.Contains("answered the call", StringComparison.Ordinal) && level > 0) level--;
         }
         return called;
     }

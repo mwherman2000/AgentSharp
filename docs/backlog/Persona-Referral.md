@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **Backlogged.** Harmless as it is (the refusal works); worth harnessing. |
+| Status | **Built (2026-12-23):** the `refer` tool, `--delegate [N]`, `--assess`, `--handback`, `--depth M`, `--follow [N]` and `--noreferral`, as described in 4c, with one change: under `--delegate` one conversation per persona is **shared** by everyone who refers to it and counts once toward N (the first referrer starts it; the others reuse its answer). Not built: hiding `handoff` and `call` from called personas, confirming each follow-up, the reason kinds in the call summary. |
 | Name | **Referral**: a called persona says "this one isn't mine, try Ray", and the caller decides what to do. A decline with no name is a referral to nobody. |
 | Date | 2026-12-23 |
 | Raised by | Michael W. Herman |
@@ -62,11 +62,11 @@ follow-up `/call` to Ray without the user typing it.
 
 * **Limit: one number, N, the total follow-up calls in the whole `/call`.** It bounds every shape (a loop, a chain, a group
   fan-out) on its own, so `--follow` has **no loop guard and no depth**: a ping-pong (DevMan refers to Ray, Ray to DevMan) just
-  uses up N, and the referral that is left over is shown and not followed. **Default N is 10** (the same as the cap on how many personas answer a call at once).
+  uses up N, and the referral that is left over is shown and not followed. **Default N is 16**, the same as `--delegate`.
 * **Coalescing, not a guard:** referrals to the same persona are followed with one call, however many referred to him (12 personas
   in a group call all saying "try Ray" make one call to Ray, not twelve). An optimization; each distinct persona counts once
   toward N.
-* **`/call --follow [N]`:** set N (default 10); `--follow` alone is the default. N must be at least 1; `--follow 0` is an error.
+* **`/call --follow [N]`:** set N (default 16); `--follow` alone is the default. N must be at least 1; `--follow 0` is an error.
 * **Off:** `--noreferral` (see 4c) turns referrals off for both modes, so a referral is only shown. `--follow 0` is an error.
 * **Syntax:** `/call [--follow [N]] [--blind] [--nohistory] [--nomemory] [--noparallel] <personas> <prompt>`.
   `--follow` with `--delegate`, `--depth`, `--assess` or `--handback` is an error.
@@ -128,7 +128,7 @@ rests with the persona, within the limits.
 | `--delegate N` | the same, with your total |
 | `--handback` | delegate, but hand back: the delegated persona's answer goes straight back to the caller as the answer, the delegating persona adds nothing |
 | `--depth M` | the longest chain (proposed default 2, hard maximum 5) |
-| `--follow [N]` | the caller-follows mode instead (default N 10); delegation is off |
+| `--follow [N]` | the caller-follows mode instead (default N 16); delegation is off |
 | `--noreferral` | no referrals acted on, whichever mode: a referral is shown and nothing is called (replaces `--nofollow`) |
 
 Syntax: `/call [--delegate [N] | --follow [N] | --noreferral] [--assess | --handback] [--depth M] [--blind] [--nohistory] [--nomemory] [--noparallel] <personas> <prompt>`.

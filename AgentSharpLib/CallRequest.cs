@@ -20,9 +20,85 @@ public readonly record struct CallIsolation(bool NoHistory = false, bool NoMemor
     public string Describe() => (NoHistory ? ", no history" : "") + (NoMemory ? ", no memory" : "");
 }
 
-/// <summary>A parsed "/call &lt;persona list&gt; &lt;prompt&gt;".</summary>
-public sealed record CallRequest(IReadOnlyList<string> Personas, string Prompt, bool Parallel = true, CallIsolation Isolation = default)
+/// <summary>What happens when a called persona says the prompt is not its own and names another (a referral).</summary>
+public enum ReferralMode
 {
+    /// <summary>The called persona itself calls the one it names (the default).</summary>
+    Delegate,
+    /// <summary>The called persona only says so; the caller makes the follow-up call once the targets have answered.</summary>
+    Follow,
+    /// <summary>A referral is shown and nothing is called.</summary>
+    None
+}
+
+/// <summary>
+/// The referral options of a call. <see cref="Total"/> is the most calls a referral may cause in the whole call (not counting the targets),
+/// <see cref="Depth"/> the longest chain (the target is 1; Andy -> DevMan -> Ray is 2), <see cref="Assess"/> whether a delegating persona reads
+/// the answer it gets and replies with its own (the default) or hands it back to the caller as it is (<c>--handback</c>).
+/// </summary>
+public sealed record CallReferral(ReferralMode Mode = ReferralMode.Delegate, int Total = CallReferral.DefaultDelegateTotal, int Depth = CallReferral.DefaultDepth, bool Assess = true)
+{
+    public const int DefaultDelegateTotal = 16;
+    public const int DefaultFollowTotal = 16;
+    public const int DefaultDepth = 2;
+    public const int MaxDepth = 5;
+    public const int MaxTotal = 100;
+
+    public static readonly CallReferral Default = new();
+
+    public static CallReferral Follow(int total = DefaultFollowTotal) => new(ReferralMode.Follow, total, 0, false);
+    public static CallReferral Off => new(ReferralMode.None, 0, 0, false);
+
+    /// <summary>The command-line words that give this (empty for the default), each followed by a space.</summary>
+    public string Options => Mode switch
+    {
+        ReferralMode.None => "--noreferral ",
+        ReferralMode.Follow => Total == DefaultFollowTotal ? "--follow " : $"--follow {Total} ",
+        _ => (Total != DefaultDelegateTotal ? $"--delegate {Total} " : "") + (Assess ? "" : "--handback ") + (Depth != DefaultDepth ? $"--depth {Depth} " : "")
+    };
+
+    /// <summary>For the call record, for example ", delegate up to 5, depth 3, handback"; empty for the default.</summary>
+    public string Describe() => this == Default ? "" : Mode switch
+    {
+        ReferralMode.None => ", no referrals",
+        ReferralMode.Follow => $", follow referrals (up to {Total})",
+        _ => $", delegate (up to {Total}, depth {Depth}, {(Assess ? "assess" : "handback")})"
+    };
+
+    /// <summary>The words the model's call tool takes, checked the same way as the command line. Null error: fine.</summary>
+    public static CallReferral? FromParts(string? mode, int? limit, int? depth, bool handback, bool assess, out string? error)
+    {
+        error = null;
+        mode = string.IsNullOrWhiteSpace(mode) ? "delegate" : mode.Trim().ToLowerInvariant();
+        if (mode is not ("delegate" or "follow" or "none")) { error = "referral must be delegate, follow or none."; return null; }
+        if (limit is { } l && (l < 1 || l > MaxTotal)) { error = $"limit must be from 1 to {MaxTotal}."; return null; }
+        if (depth is { } d && (d < 1 || d > MaxDepth)) { error = $"depth must be from 1 to {MaxDepth}."; return null; }
+        if (handback && assess) { error = "handback and assess exclude each other."; return null; }
+        if (mode != "delegate" && (depth is not null || handback || assess)) { error = "depth, handback and assess go with delegating, not with follow or none."; return null; }
+        return mode switch
+        {
+            "none" => limit is not null ? Fail(out error, "limit goes with delegate or follow, not none.") : Off,
+            "follow" => Follow(limit ?? DefaultFollowTotal),
+            _ => new CallReferral(ReferralMode.Delegate, limit ?? DefaultDelegateTotal, depth ?? DefaultDepth, !handback)
+        };
+
+        static CallReferral? Fail(out string? e, string text) { e = text; return null; }
+    }
+}
+
+/// <summary>A parsed "/call &lt;persona list&gt; &lt;prompt&gt;".</summary>
+public sealed record CallRequest(IReadOnlyList<string> Personas, string Prompt, bool Parallel = true, CallIsolation Isolation = default, CallReferral? Referral = null)
+{
+    /// <summary>The referral options, the default when none were given.</summary>
+    public CallReferral Referrals => Referral ?? CallReferral.Default;
+
+    public const string Delegate = "--delegate";
+    public const string Follow = "--follow";
+    public const string NoReferral = "--noreferral";
+    public const string Assess = "--assess";
+    public const string Handback = "--handback";
+    public const string Depth = "--depth";
+
     /// <summary>The option that starts the targets with no history (only the prompt).</summary>
     public const string NoHistory = "--nohistory";
 
@@ -41,8 +117,15 @@ public sealed record CallRequest(IReadOnlyList<string> Personas, string Prompt, 
     /// word in front, since the list ends at the first word that is not a persona.
     /// </summary>
     public static bool TryParse(string? argument, PersonaCatalog catalog, out CallRequest? request)
+        => TryParse(argument, catalog, out request, out _);
+
+    /// <summary>As above; when an option is wrong (a conflict, a number out of range) <paramref name="error"/> says what.</summary>
+    public static bool TryParse(string? argument, PersonaCatalog catalog, out CallRequest? request, out string? error)
     {
         request = null;
+        error = null;
+        int? delegateTotal = null, followTotal = null, depth = null;
+        var delegateSeen = false; var followSeen = false; var none = false; var assess = false; var handback = false;
         var text = (argument ?? "").Trim();
         var keys = new List<string>();
         var parallel = true;
@@ -55,6 +138,27 @@ public sealed record CallRequest(IReadOnlyList<string> Personas, string Prompt, 
             else if (word.Equals(NoHistory, StringComparison.OrdinalIgnoreCase)) isolation = isolation with { NoHistory = true };
             else if (word.Equals(NoMemory, StringComparison.OrdinalIgnoreCase)) isolation = isolation with { NoMemory = true };
             else if (word.Equals(Blind, StringComparison.OrdinalIgnoreCase)) isolation = new CallIsolation(true, true);
+            else if (word.Equals(NoReferral, StringComparison.OrdinalIgnoreCase)) none = true;
+            else if (word.Equals(Assess, StringComparison.OrdinalIgnoreCase)) assess = true;
+            else if (word.Equals(Handback, StringComparison.OrdinalIgnoreCase)) handback = true;
+            else if (word.Equals(Delegate, StringComparison.OrdinalIgnoreCase) || word.Equals(Follow, StringComparison.OrdinalIgnoreCase) || word.Equals(Depth, StringComparison.OrdinalIgnoreCase))
+            {
+                // A number after the option is its value (the total; for --depth, required). A prompt cannot follow an option directly, since the personas come first.
+                var option = word.ToLowerInvariant();
+                var rest = end < 0 ? "" : text[end..].TrimStart();
+                var nextEnd = rest.IndexOfAny([' ', '\t', '\r', '\n']);
+                var next = nextEnd < 0 ? rest : rest[..nextEnd];
+                int? number = null;
+                if (next.Length > 0 && next.All(char.IsAsciiDigit) && int.TryParse(next, out var parsed))
+                {
+                    number = parsed;
+                    end = end < 0 ? -1 : text.Length - rest.Length + next.Length;
+                }
+                if (option == Depth && number is null) { error = "--depth needs a number."; return false; }
+                if (option == Delegate) { delegateSeen = true; delegateTotal = number ?? delegateTotal; }
+                else if (option == Follow) { followSeen = true; followTotal = number ?? followTotal; }
+                else depth = number;
+            }
             else if (PersonaGroups.IsGroup(word.TrimEnd(',', ';')))
             {
                 // world, men, women, canada, usa, europe, asia, africa, central-america, south-america, eu, eastern-europe: kept as the group name, which the call tool expands (leaving out the caller).
@@ -66,7 +170,14 @@ public sealed record CallRequest(IReadOnlyList<string> Personas, string Prompt, 
             text = end < 0 ? "" : text[end..].TrimStart();
         }
         if (keys.Count == 0 || text.Length == 0) return false;
-        request = new CallRequest(keys, text, parallel, isolation);
+        var delegating = delegateSeen || assess || handback || depth is not null;
+        if ((followSeen || none) && delegating) { error = "--follow and --noreferral cannot be combined with --delegate, --assess, --handback or --depth."; return false; }
+        if (followSeen && none) { error = "--follow and --noreferral cannot be combined."; return false; }
+        if (assess && handback) { error = "--assess and --handback cannot be combined."; return false; }
+        if ((delegateSeen && delegateTotal is 0) || (followSeen && followTotal is 0)) { error = "The number must be at least 1; --noreferral turns referrals off."; return false; }
+        var referral = CallReferral.FromParts(none ? "none" : followSeen ? "follow" : "delegate", followSeen ? followTotal : delegateTotal, depth, handback, assess, out var referralError);
+        if (referral is null) { error = referralError; return false; }
+        request = new CallRequest(keys, text, parallel, isolation, referral == CallReferral.Default ? null : referral);
         return true;
     }
 }

@@ -219,14 +219,15 @@ while (running)
                 break;
             case "/call":
                 // /call <persona list> <prompt>: each listed persona (or group) answers the prompt, independently and at the same time; control stays with this one.
-                if (!CallRequest.TryParse(argument, PersonaRegistry.Current, out var callRequest))
+                if (!CallRequest.TryParse(argument, PersonaRegistry.Current, out var callRequest, out var callError))
                 {
+                    if (callError is not null) { Console.WriteLine($"Error: {callError}"); break; }
                     Console.WriteLine($"Usage: /call [--noparallel] <persona> [<persona> ...] <prompt> (personas are nicknames or aliases; the prompt is everything after the last one). Groups: {string.Join(", ", PersonaGroups.Names)}");
                     break;
                 }
                 try
                 {
-                    await lucy.CallWithToolAsync(callRequest!.Personas, callRequest.Prompt, parallel: callRequest.Parallel, isolation: callRequest.Isolation);
+                    await lucy.CallWithToolAsync(callRequest!.Personas, callRequest.Prompt, parallel: callRequest.Parallel, isolation: callRequest.Isolation, referral: callRequest.Referral);
                 }
                 catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or HttpRequestException)
                 {
@@ -773,6 +774,8 @@ static void PrintHelp(string agentName)
           /call [--noparallel] [--nohistory] [--nomemory] [--blind] <personas> <prompt>  Put the prompt to each listed persona (nicknames, aliases or groups) at the same time, each independent of the others;
                                             at most {AgentSession.MaxParallelCalls} at a time; control returns to this one. --noparallel runs them one after another. --nohistory: no conversation history, only the prompt;
                                             --nomemory: no memory; --blind: both.
+                                            A persona that says the prompt is not its own (refer tool) calls the one it names itself by default (--delegate [N], 16 in all;
+                                            --depth M; --handback), or you do after everyone answered (--follow [N], 16), or nothing happens (--noreferral).
                                             Groups: {PersonaGroups.Summary}
           /handoff <persona> [prompt]       Hand this conversation, with its history, to another persona, then submit the optional prompt to it
           /return [reason]                  Hand it back to the persona that handed it over (the stack is saved with /save)

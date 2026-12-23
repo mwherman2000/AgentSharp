@@ -74,6 +74,10 @@ public sealed class CallTool : ToolBase
             parallel = new { type = "boolean", description = "Optional, default true: they answer at the same time. false runs them one after another (each still independent); for testing" },
             nohistory = new { type = "boolean", description = "Optional, default false: true gives each of them no conversation history, only the prompt" },
             nomemory = new { type = "boolean", description = "Optional, default false: true gives each of them no memory (neither the shared memory nor their own, and no remember tool)" },
+            referral = new { type = "string", @enum = new[] { "delegate", "follow", "none" }, description = "Optional, default delegate: what happens when one of them says the prompt is not theirs and names another. delegate: they call that one themselves; follow: you call it after they have all answered; none: nothing is called" },
+            limit = new { type = "integer", description = "Optional: the most calls referrals may cause in the whole call (default 16)" },
+            depth = new { type = "integer", description = "Optional, delegate only, default 2, at most 5: the longest chain of delegations" },
+            handback = new { type = "boolean", description = "Optional, delegate only: a delegating persona hands the answer it gets back as it is, instead of assessing it and answering" },
             blind = new { type = "boolean", description = "Optional, default false: true is nohistory and nomemory together; use it for a poll where nobody should know what the others or earlier rounds said" }
         },
         required = new[] { "personas", "prompt" }
@@ -120,9 +124,13 @@ public sealed class CallTool : ToolBase
         var isolation = new CallIsolation(Flag("nohistory") || Flag("blind"), Flag("nomemory") || Flag("blind"));
         if (keys.Count == 0)
             return Task.FromResult(ToolResult.Error("That group has no Pando Intellectual to call."));
-        _queue.RequestCall(keys, prompt, parallel, isolation);
+        int? Int(string name) => input.TryGetProperty(name, out var n) && n.ValueKind == JsonValueKind.Number ? (int)n.GetDouble() : null;
+        var referral = CallReferral.FromParts(GetOptionalString(input, "referral"), Int("limit"), Int("depth"), Flag("handback"), assess: false, out var referralError);
+        if (referral is null)
+            return Task.FromResult(ToolResult.Error(referralError!));
+        _queue.RequestCall(keys, prompt, parallel, isolation, referral == CallReferral.Default ? null : referral);
         return Task.FromResult(ToolResult.Success(
-            $"Call to {string.Join(", ", keys)} queued; it runs{(parallel ? "" : " one at a time")}{isolation.Describe()} when this turn ends, one at a time, and control then returns to you. " +
+            $"Call to {string.Join(", ", keys)} queued; it runs{(parallel ? "" : " one at a time")}{isolation.Describe()}{referral.Describe()} when this turn ends, one at a time, and control then returns to you. " +
             "Tell the user briefly whom you are calling; do not answer the prompt yourself and do not call again."));
     }
 }
