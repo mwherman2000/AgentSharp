@@ -290,14 +290,15 @@ public sealed class AgentSession
     /// code, then run exactly as the model's call is when its turn ends. (The tool's per-persona limit is the model's, not the user's.)
     /// Throws <see cref="InvalidOperationException"/> with the tool's own message when it refuses, for example a call to oneself.
     /// </summary>
-    public async Task<IReadOnlyList<CallResult>> CallWithToolAsync(IReadOnlyList<string> personas, string prompt, CancellationToken ct = default, bool parallel = true, CallIsolation isolation = default, CallReferral? referral = null, bool ordered = false)
+    public async Task<IReadOnlyList<CallResult>> CallWithToolAsync(IReadOnlyList<string> personas, string prompt, CancellationToken ct = default, bool parallel = true, CallIsolation isolation = default, CallReferral? referral = null, bool ordered = false, string? typedCommand = null)
     {
         if (Tools.Get("call") is not { } tool || _handoff is null)
             throw new InvalidOperationException("The call tool is not available in this session (a custom system prompt, or handoff is switched off).");
         _handoff.CurrentPersona = _useCustomSystemPrompt ? "" : SystemPromptBuilder.ResolveKey(_superPrompt);
         var input = JsonSerializer.SerializeToElement(new { personas, prompt, parallel, nohistory = isolation.NoHistory, nomemory = isolation.NoMemory, nofiles = isolation.NoFiles, referral = ReferralName(referral), limit = referral is { } rl && rl != CallReferral.Default ? rl.Total : (int?)null, depth = referral is { Mode: ReferralMode.Delegate } rd && rd != CallReferral.Default ? rd.Depth : (int?)null, handback = referral is { Mode: ReferralMode.Delegate, Assess: false }, ordered });
         // What the user typed, as it goes on the record: the command line itself, so the transcript shows it as the caller's prompt.
-        var commandText = $"/call {(parallel ? "" : CallRequest.NoParallel + " ")}{(ordered ? CallRequest.OrderedOption + " " : "")}{isolation.Options}{(referral ?? CallReferral.Default).Options}{string.Join(' ', personas)} {prompt}";
+        // The line as the user typed it (options where they put them), when there is one; otherwise one rebuilt from what was asked for.
+        var commandText = !string.IsNullOrWhiteSpace(typedCommand) ? typedCommand.Trim() : $"/call {(parallel ? "" : CallRequest.NoParallel + " ")}{(ordered ? CallRequest.OrderedOption + " " : "")}{isolation.Options}{(referral ?? CallReferral.Default).Options}{string.Join(' ', personas)} {prompt}";
         var result = await tool.ExecuteAsync(input, ct);
         if (result.IsError)
         {
@@ -489,7 +490,7 @@ public sealed class AgentSession
                 // Whether it may say the prompt is not its own: in every mode but none, and when delegating only if a chain may still grow.
                 var mayRefer = plan.Mode == ReferralMode.Follow || (plan.Mode == ReferralMode.Delegate && depth < plan.Depth);
                 var reason = $"called to answer one prompt{(via is null ? "" : $", {via}")}; control returns to {callerKey} by itself afterwards, so do not hand off or return";
-                var handoffRecord = $"Handoff: {callerName} -> {name} ({reason}). Handoff stack: " +
+                var handoffRecord = $"Handoff: {callerName} -> {name} ({reason}). PI stack: " +
                                     $"{string.Join(" > ", stackKeys.Select(SystemPromptBuilder.ResolveAgentName))} > {name} (current)";
                 var contextReason = mayRefer ? reason + ". If the prompt is not yours, say so with the refer tool (naming who it belongs with) instead of answering it" : reason;
                 var systemPrompt = new SystemPromptBuilder(isolation.NoFiles ? Project.WithoutFileTree() : Project, isolation.NoMemory ? null : Memory, key, offerHandoff: false,   // a called persona only answers: no handoff catalog to tempt it
@@ -549,7 +550,7 @@ public sealed class AgentSession
                 foreach (var child in started)
                     foreach (var message in child.History.Messages.Skip(isolation.NoHistory ? 0 : startCount))
                         own.AddRestored(message);
-                var back = $"Return: {name} -> {callerName} (answered the call; control is back with {callerKey}). Handoff stack: {DescribeHandoffStack()}";
+                var back = $"Return: {name} -> {callerName} (answered the call; control is back with {callerKey}). PI stack: {DescribeHandoffStack()}";
                 own.AddHandoffRecord(back);
                 output.Handoff(back);
                 if (baton is not null && recording is not null) baton.Finished(recording);   // the next one waiting gets the screen
@@ -764,7 +765,7 @@ public sealed class AgentSession
         // A record in the history, so the saved session and its transcript show where the persona changed
         // (the same text goes to the console). Full names; never sent to the provider.
         var record = $"{(returning ? "Return" : "Handoff")}: {fromName} -> {toName}" +
-                     $"{(string.IsNullOrWhiteSpace(reason) ? "" : $" ({reason.Trim()})")}. Handoff stack: {DescribeHandoffStack()}";
+                     $"{(string.IsNullOrWhiteSpace(reason) ? "" : $" ({reason.Trim()})")}. PI stack: {DescribeHandoffStack()}";
         Loop.History.AddHandoffRecord(record);
         Output.Handoff(record);
     }

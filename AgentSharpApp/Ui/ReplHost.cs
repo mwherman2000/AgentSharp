@@ -140,13 +140,13 @@ public class ReplHost
     /// recorded in the history. Returns false if the turn was interrupted or failed.
     /// </summary>
     /// <summary>Run a /call, interruptible like a turn. Control is back with the caller afterwards whatever happens; an interrupted call leaves no half-written turn behind.</summary>
-    private async Task RunCallAsync(CallRequest request, CancellationToken ct)
+    private async Task RunCallAsync(CallRequest request, string typedCommand, CancellationToken ct)
     {
         _turnCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var historyCountBeforeCall = _session.History.Count;
         try
         {
-            await _session.CallWithToolAsync(request.Personas, request.Prompt, _turnCts.Token, request.Parallel, request.Isolation, request.Referral, request.Ordered);
+            await _session.CallWithToolAsync(request.Personas, request.Prompt, _turnCts.Token, request.Parallel, request.Isolation, request.Referral, request.Ordered, typedCommand);
         }
         catch (OperationCanceledException)
         {
@@ -613,11 +613,11 @@ public class ReplHost
             case CommandType.Handoff:
                 // Hand this conversation, history and all, to another persona: /handoff <persona> [reason].
                 // Any persona is allowed here (the model's handoff tool is limited to the handoff targets).
-                // The session prints the "Handoff: A -> B ... Handoff stack: ..." line itself.
+                // The session prints the "Handoff: A -> B ... PI stack: ..." line itself.
                 var handoffParts = (command.Argument ?? "").Split(' ', 2, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
                 if (handoffParts.Length == 0)
                 {
-                    AnsiConsole.MarkupLine($"[yellow]Usage:[/] /handoff <persona> [[prompt]]. [bold]Handoff stack:[/] {Markup.Escape(_session.DescribeHandoffStack())}");
+                    AnsiConsole.MarkupLine($"[yellow]Usage:[/] /handoff <persona> [[prompt]]. [bold]PI stack:[/] {Markup.Escape(_session.DescribeHandoffStack())}");
                     break;
                 }
                 try
@@ -642,7 +642,7 @@ public class ReplHost
                     AnsiConsole.MarkupLine("[yellow]Usage:[/] /call [[--noparallel]] <persona> [[<persona> ...]] <prompt> (personas are nicknames or aliases; the prompt is everything after the last one). Groups: " + Markup.Escape(string.Join(", ", PersonaGroups.Names)));
                     break;
                 }
-                await RunCallAsync(callRequest!, ct);
+                await RunCallAsync(callRequest!, "/call " + command.Argument, ct);
                 break;
 
             case CommandType.Personas:
@@ -680,7 +680,7 @@ public class ReplHost
                 // the reason); applies to the next prompt. The session prints the "Return: A -> B ... Handoff
                 // stack: ..." line itself, the same line /status shows, so only the empty case is printed here.
                 if (_session.HandoffStack.Count == 0)
-                    AnsiConsole.MarkupLine($"[yellow]Nothing to return to:[/] this conversation has not been handed over. [bold]Handoff stack:[/] {Markup.Escape(_session.DescribeHandoffStack())}");
+                    AnsiConsole.MarkupLine($"[yellow]Nothing to return to:[/] this conversation has not been handed over. [bold]PI stack:[/] {Markup.Escape(_session.DescribeHandoffStack())}");
                 else
                     _session.Return(string.IsNullOrWhiteSpace(command.Argument) ? null : command.Argument,
                         commandText: string.IsNullOrWhiteSpace(command.Argument) ? "/return" : $"/return {command.Argument}");   // recorded as the caller's prompt
@@ -787,7 +787,7 @@ public class ReplHost
                 WarnIfCountNotExact();
                 AnsiConsole.MarkupLine($"[green]Session loaded:[/] {Markup.Escape(loadId)} ({history.Count} messages, {history.QuestionCount} questions, {_session.Loop.DescribeTokenCount()})");
                 if (_session.HandoffStack.Count > 0)
-                    AnsiConsole.MarkupLine($"[bold]Handoff stack:[/] {Markup.Escape(_session.DescribeHandoffStack())}");
+                    AnsiConsole.MarkupLine($"[bold]PI stack:[/] {Markup.Escape(_session.DescribeHandoffStack())}");
                 // A normal turn, so the marker and the agent's reply become part of the conversation.
                 await RunTurnAsync($"Resumed (/load) {LocalTime.Format(DateTimeOffset.Now, LocalTime.Seconds)}", ct, kind: PromptKind.Chk);
                 break;

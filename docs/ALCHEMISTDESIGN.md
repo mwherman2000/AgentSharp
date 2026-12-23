@@ -145,7 +145,7 @@ Two sources narrow what a persona may use, and `ToolScope` (set by the session t
 * **Load.** At startup, from all three, in that order. A key or alias must not clash with another persona's.
 * **Limits.** The handoff tool's schema and description follow the registry (see section 9), but the persona list inside the system prompt is built when a conversation starts, is cleared, is loaded or is handed over.
 * **Files are not locked.** A locked file would stop your editor saving (many editors replace the file by renaming), has no effect on Linux and macOS, and would block any tool that writes persona files. Instead, a persona whose file is deleted or becomes invalid is *retired*: the registry keeps its last good version, it still resolves by name and alias, so a conversation using it carries on, but it is not listed and cannot be handed to. A file with its name coming back makes it live again. Retired personas are kept until the app exits, and a retired name can still be typed in `--Superprompt` or `/clear`. If an invalid edit is to a file that replaced a built-in, the built-in takes over again, with a warning.
-* **Handoff stack.** The saved stack stores nicknames, so a stack that names a created persona resolves only if its file is still present; otherwise `/load` reports it as missing.
+* **PI stack.** The saved stack stores nicknames, so a stack that names a created persona resolves only if its file is still present; otherwise `/load` reports it as missing.
 
 ## 8. Runtime integration
 

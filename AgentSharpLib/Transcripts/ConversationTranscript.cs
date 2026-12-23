@@ -231,7 +231,7 @@ public static class ConversationTranscript
     /// <summary>The two display names in a handoff or return record, or null if the text is not one.</summary>
     private static (string From, string To)? HandoffRecordNames(string text)
     {
-        var m = System.Text.RegularExpressions.Regex.Match(text, @"^(?:Handoff|Return): (.+?) -> (.+?)(?: \(|\. Handoff stack:)");
+        var m = System.Text.RegularExpressions.Regex.Match(text, @"^(?:Handoff|Return): (.+?) -> (.+?)(?: \(|\. (?:PI|Handoff) stack:)");
         return m.Success ? (m.Groups[1].Value, m.Groups[2].Value) : null;
     }
 
@@ -239,7 +239,7 @@ public static class ConversationTranscript
     /// A side that is not a known persona (a custom system prompt) is null.</summary>
     private static (string? From, string? To)? ParseHandoffRecord(string text)
     {
-        var m = System.Text.RegularExpressions.Regex.Match(text, @"^(?:Handoff|Return): (.+?) -> (.+?)(?: \(|\. Handoff stack:)");
+        var m = System.Text.RegularExpressions.Regex.Match(text, @"^(?:Handoff|Return): (.+?) -> (.+?)(?: \(|\. (?:PI|Handoff) stack:)");
         return m.Success
             ? (SystemPromptBuilder.KeyForName(m.Groups[1].Value), SystemPromptBuilder.KeyForName(m.Groups[2].Value))
             : null;

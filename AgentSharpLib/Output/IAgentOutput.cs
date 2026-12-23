@@ -52,7 +52,7 @@ public interface IAgentOutput
     void TurnStart(int turn) { }
 
     /// <summary>The conversation was handed to another persona or returned: a line such as
-    /// "Handoff: Andy Pando -> Ray Pando (reason). Handoff stack: andy > ray (current)". The default
+    /// "Handoff: Andy Pando -> Ray Pando (reason). PI stack: andy > ray (current)". The default
     /// shows it as <see cref="Info"/>.</summary>
     void Handoff(string message) => Info(message);
 

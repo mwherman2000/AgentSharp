@@ -464,7 +464,7 @@ public class SessionManager
     }
 
     private static readonly System.Text.RegularExpressions.Regex HandoffRecord =
-        new(@"^(?:Handoff|Return): (?<from>.+?) -> (?<to>.+?)(?: \(|\. Handoff stack|$)", System.Text.RegularExpressions.RegexOptions.Singleline);
+        new(@"^(?:Handoff|Return): (?<from>.+?) -> (?<to>.+?)(?: \(|\. (?:PI|Handoff) stack|$)", System.Text.RegularExpressions.RegexOptions.Singleline);
 
     /// <summary>
     /// The persona that was answering at each message (the full name, "Andy Pando"), in step with <see cref="SessionData.Messages"/>.

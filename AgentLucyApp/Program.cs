@@ -200,7 +200,7 @@ while (running)
                 var handoffParts = (argument ?? "").Split(' ', 2, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
                 if (handoffParts.Length == 0)
                 {
-                    Console.WriteLine($"Usage: /handoff <persona> [prompt]. Handoff stack: {lucy.DescribeHandoffStack()}");
+                    Console.WriteLine($"Usage: /handoff <persona> [prompt]. PI stack: {lucy.DescribeHandoffStack()}");
                     break;
                 }
                 try
@@ -227,7 +227,7 @@ while (running)
                 }
                 try
                 {
-                    await lucy.CallWithToolAsync(callRequest!.Personas, callRequest.Prompt, parallel: callRequest.Parallel, isolation: callRequest.Isolation, referral: callRequest.Referral, ordered: callRequest.Ordered);
+                    await lucy.CallWithToolAsync(callRequest!.Personas, callRequest.Prompt, parallel: callRequest.Parallel, isolation: callRequest.Isolation, referral: callRequest.Referral, ordered: callRequest.Ordered, typedCommand: "/call " + argument);
                 }
                 catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or HttpRequestException)
                 {
@@ -238,7 +238,7 @@ while (running)
                 // Hand the conversation back to the persona that handed it over: /return [reason].
                 if (lucy.HandoffStack.Count == 0)
                 {
-                    Console.WriteLine($"Nothing to return to: this conversation has not been handed over. Handoff stack: {lucy.DescribeHandoffStack()}");
+                    Console.WriteLine($"Nothing to return to: this conversation has not been handed over. PI stack: {lucy.DescribeHandoffStack()}");
                     break;
                 }
                 lucy.Return(string.IsNullOrWhiteSpace(argument) ? null : argument,

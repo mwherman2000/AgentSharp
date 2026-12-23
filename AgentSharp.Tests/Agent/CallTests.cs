@@ -423,6 +423,38 @@ public class CallTests
     }
 
     [Fact]
+    public async Task TheTypedCallLine_IsRecordedExactlyAsTyped_OptionsWhereTheUserPutThem()
+    {
+        var llm = new ByPersonaLlm(Answers);
+        var session = await Isolated(llm).WithSuperPrompt("andy").BuildAsync();
+        const string typed = "/call donald ray --follow --blind  Say it   twice, please.";
+        Assert.True(CallRequest.TryParse(typed["/call ".Length..], PersonaRegistry.Current, out var request));
+
+        await session.CallWithToolAsync(request!.Personas, request.Prompt, parallel: request.Parallel, isolation: request.Isolation, referral: request.Referral,
+            ordered: request.Ordered, typedCommand: typed);
+
+        var typedPrompts = session.History.Messages.Where(m => m.Kind == PromptKind.Std && m.Role == AgentSharpLib.Llm.MessageRole.User).Select(m => m.GetText()).ToList();
+        Assert.Equal([typed], typedPrompts);                                       // not "/call --follow --blind donald ray Say it twice, please."
+        var call = session.History.Messages.Select(m => m.GetText()).Single(t => t.StartsWith("Call:"));
+        Assert.Contains("follow referrals (up to 16)", call);                      // the settings it ran with are still in the Call: record
+        Assert.Contains("Prompt: Say it   twice, please.", call);
+    }
+
+    [Fact]
+    public void RecordsSavedBeforeThePIStackRename_AreStillRead()
+    {
+        var history = new ConversationHistory();
+        history.AddUserMessage("hi");
+        history.AddHandoffRecord("Handoff: Andy Pando -> Ray Pando (needs the principles). Handoff stack: andy > ray (current)");   // the old wording
+        history.AddAssistantMessage([new AgentSharpLib.Llm.TextBlock { Text = "ok" }]);
+
+        var contributors = AgentSharpLib.Transcripts.ConversationTranscript.Contributors(history, "ray");
+
+        Assert.Contains(contributors, c => c.Name == "Ray Pando");
+        Assert.Contains(contributors, c => c.Name == "Andy Pando");
+    }
+
+    [Fact]
     public async Task TheApprovalPrompt_NamesThePersonaAsking_ForTheCurrentPersonaAndForACalledOne()
     {
         var llm = new ByPersonaLlm(r => ToolAnswered(r) ? Reply("done")
@@ -569,7 +601,7 @@ public class CallTests
     {
         var history = new ConversationHistory();
         history.AddUserMessage("/handoff donald");
-        history.AddHandoffRecord("Handoff: Ray Pando -> Donald J. Pando. Handoff stack: Ray > Donald (current)");
+        history.AddHandoffRecord("Handoff: Ray Pando -> Donald J. Pando. PI stack: Ray > Donald (current)");
         var path = AgentSharpLib.Transcripts.ConversationTranscript.Write(history, "prompt", Path.GetTempPath(), "cmd-" + Guid.NewGuid().ToString("N") + ".md", persona: "donald");
         var text = File.ReadAllText(path);
         File.Delete(path);
@@ -840,15 +872,15 @@ public class CallTests
     {
         var history = new ConversationHistory();
         history.AddUserMessage("/call donald go");
-        history.AddHandoffRecord("Handoff: Andy Pando -> Donald J. Pando (called to answer one prompt; control returns). Handoff stack: Andy > Donald (current)");
+        history.AddHandoffRecord("Handoff: Andy Pando -> Donald J. Pando (called to answer one prompt; control returns). PI stack: Andy > Donald (current)");
         history.AddUserMessage("go", PromptKind.Ini);
         history.AddAssistantMessage(AgentSharpLib.Llm.ChatMessage.AssistantText("Let me ask Ray."));
         history.AddHandoffRecord("Referral: Donald J. Pando -> Ray Pando (redirect)");
-        history.AddHandoffRecord("Handoff: Donald J. Pando -> Ray Pando (called to answer one prompt, delegated by Donald J. Pando; control returns). Handoff stack: Andy > Donald > Ray (current)");
+        history.AddHandoffRecord("Handoff: Donald J. Pando -> Ray Pando (called to answer one prompt, delegated by Donald J. Pando; control returns). PI stack: Andy > Donald > Ray (current)");
         history.AddUserMessage("go", PromptKind.Ini);
         history.AddAssistantMessage(AgentSharpLib.Llm.ChatMessage.AssistantText("Four."));
-        history.AddHandoffRecord("Return: Ray Pando -> Donald J. Pando (answered the call; control is back with donald). Handoff stack: ");
-        history.AddHandoffRecord("Return: Donald J. Pando -> Andy Pando (answered the call; control is back with andy). Handoff stack: ");
+        history.AddHandoffRecord("Return: Ray Pando -> Donald J. Pando (answered the call; control is back with donald). PI stack: ");
+        history.AddHandoffRecord("Return: Donald J. Pando -> Andy Pando (answered the call; control is back with andy). PI stack: ");
         var kinds = new List<PromptKind>();
         var pairs = AgentSharpLib.Transcripts.ConversationTranscript.BuildQaPairs(history, kinds: kinds, currentPersona: "andy");
 
@@ -896,15 +928,15 @@ public class CallTests
     {
         var history = new ConversationHistory();
         history.AddUserMessage("/call donald go");
-        history.AddHandoffRecord("Handoff: Andy Pando -> Donald J. Pando (called to answer one prompt; control returns). Handoff stack: Andy > Donald (current)");
+        history.AddHandoffRecord("Handoff: Andy Pando -> Donald J. Pando (called to answer one prompt; control returns). PI stack: Andy > Donald (current)");
         history.AddUserMessage("go", PromptKind.Ini);
         history.AddAssistantMessage(AgentSharpLib.Llm.ChatMessage.AssistantText("Let me ask Ray."));
         history.AddHandoffRecord("Referral: Donald J. Pando -> Ray Pando (redirect)");
-        history.AddHandoffRecord("Handoff: Donald J. Pando -> Ray Pando (called to answer one prompt, delegated by Donald J. Pando; control returns). Handoff stack: Andy > Donald > Ray (current)");
+        history.AddHandoffRecord("Handoff: Donald J. Pando -> Ray Pando (called to answer one prompt, delegated by Donald J. Pando; control returns). PI stack: Andy > Donald > Ray (current)");
         history.AddUserMessage("go", PromptKind.Ini);
         history.AddAssistantMessage(AgentSharpLib.Llm.ChatMessage.AssistantText("Four."));
-        history.AddHandoffRecord("Return: Ray Pando -> Donald J. Pando (answered the call; control is back with donald). Handoff stack: ");
-        history.AddHandoffRecord("Return: Donald J. Pando -> Andy Pando (answered the call; control is back with andy). Handoff stack: ");
+        history.AddHandoffRecord("Return: Ray Pando -> Donald J. Pando (answered the call; control is back with donald). PI stack: ");
+        history.AddHandoffRecord("Return: Donald J. Pando -> Andy Pando (answered the call; control is back with andy). PI stack: ");
         var dir = Path.Combine(Path.GetTempPath(), "md-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         try

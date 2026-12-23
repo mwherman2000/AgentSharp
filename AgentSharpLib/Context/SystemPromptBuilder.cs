@@ -187,8 +187,8 @@ public class SystemPromptBuilder
             // Shown even without a handoff note (a loaded conversation has the stack but not the note).
             // By nickname, the spelling the handoff tool takes (people see full names; the model sees these).
             var chain = string.Join(" > ", _handoffStack) + $" > {_personaKey} (you)";
-            sb.AppendLine("\n# Handoff stack");
-            sb.AppendLine($"This conversation has passed between Pando Intellectuals. Handoff stack, oldest first: {chain}. " +
+            sb.AppendLine("\n# PI stack");
+            sb.AppendLine($"This conversation has passed between Pando Intellectuals. PI stack, oldest first: {chain}. " +
                           "Earlier assistant turns in the history may have been written by any of the others; " +
                           "you do not need to work out which turn was whose.");
         }

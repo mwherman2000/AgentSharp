@@ -66,8 +66,8 @@ A handoff pushes the persona being left onto a stack (`AgentSession.HandoffStack
 `/return` and `/status` print the stack on one line, oldest first, ending with the persona in charge:
 
 ```
-Handoff stack: Andy Pando > Ray Pando > Donald J. Pando (current)
-Handoff stack: (empty)
+PI stack: Andy Pando > Ray Pando > Donald J. Pando (current)
+PI stack: (empty)
 ```
 
 ### Nicknames and full names
@@ -90,10 +90,10 @@ Each persona has a nickname (`ray`, `donald`) and a full name (`Ray Pando`, `Don
 
 ### What the new persona knows about the stack
 
-The system prompt gets a `# Handoff stack` section whenever the stack is not empty, naming everyone in order with the persona in charge last:
+The system prompt gets a `# PI stack` section whenever the stack is not empty, naming everyone in order with the persona in charge last:
 
 ```
-Handoff stack, oldest first: andy > ray > donald (you).
+PI stack, oldest first: andy > ray > donald (you).
 ```
 
 It also says earlier assistant turns may have been written by any of the others and that the persona does not need to work out which turn was whose. This is a peripheral awareness of who came before, not an attribution of each turn. The section comes from the stack itself, so it is still there after `/load`, which restores the stack but not the handoff-received note.
@@ -103,8 +103,8 @@ It also says earlier assistant turns may have been written by any of the others 
 Every handoff and return adds an assistant-role record to the history (`PromptKind.Hnd`, code `hnd`, label `H`), for example:
 
 ```
-Handoff: Andy Pando -> Ray Pando (needs the principles). Handoff stack: andy > ray (current)
-Return: Ray Pando -> Andy Pando. Handoff stack: (empty)
+Handoff: Andy Pando -> Ray Pando (needs the principles). PI stack: andy > ray (current)
+Return: Ray Pando -> Andy Pando. PI stack: (empty)
 ```
 
 * **Never sent to a provider.** `AgentLoop.BuildRequest` filters it out, like the `/compact` record. `GetLastAssistantText` skips it.
@@ -209,11 +209,11 @@ Needs `ANTHROPIC_API_KEY` set. It spends a handful of real model calls. Run the 
 | # | Type | You should see |
 |---|---|---|
 | 1 | *(start the app)* | The prompt reads `1 Andy Pando>`. |
-| 2 | `Hand this conversation to Ray.` | Andy says it is handing over, then `Auto-saved andy-handoff-ray-<time> (transcript: ...)` and `Handoff: Andy Pando -> Ray Pando (...). Handoff stack: Andy Pando > Ray Pando (current)`. The next prompt reads `2 Ray Pando>>` (one ">" for each persona in the handoff stack). |
-| 3 | `Which persona are you, and who handed you this conversation?` | Ray answers and names Andy. `/status` shows `Handoff stack: Andy Pando > Ray Pando (current)`. |
-| 4 | `/return` | `Return: Ray Pando -> Andy Pando. Handoff stack: (empty)`. The prompt is `Andy Pando>` again (one ">" again). |
+| 2 | `Hand this conversation to Ray.` | Andy says it is handing over, then `Auto-saved andy-handoff-ray-<time> (transcript: ...)` and `Handoff: Andy Pando -> Ray Pando (...). PI stack: Andy Pando > Ray Pando (current)`. The next prompt reads `2 Ray Pando>>` (one ">" for each persona in the handoff stack). |
+| 3 | `Which persona are you, and who handed you this conversation?` | Ray answers and names Andy. `/status` shows `PI stack: Andy Pando > Ray Pando (current)`. |
+| 4 | `/return` | `Return: Ray Pando -> Andy Pando. PI stack: (empty)`. The prompt is `Andy Pando>` again (one ">" again). |
 | 5 | `I'd like to talk with a persistent digital person who has memory and relationships.` | Andy hands off to Lucy on its own: a `Handoff: Andy Pando -> Lucy Pando` line, and the next prompt is `Lucy Pando>`. |
-| 6 | `/save`, then `/transcribe`, then `/clear`, then `/load <the lucy-saved-... name>`, then `/status` | The files `lucy-saved-<time>` and `lucy-transcript-<time>.docx` are written. After the load, `/status` shows `Handoff stack: Andy Pando > Lucy Pando (current)`. In the transcript, each switch is an `H` entry. |
+| 6 | `/save`, then `/transcribe`, then `/clear`, then `/load <the lucy-saved-... name>`, then `/status` | The files `lucy-saved-<time>` and `lucy-transcript-<time>.docx` are written. After the load, `/status` shows `PI stack: Andy Pando > Lucy Pando (current)`. In the transcript, each switch is an `H` entry. |
 
 Not all in one go? Steps 2 to 4 alone show a handoff, a persona that knows its history, and a return. For the same checks run for you, with no typing, run `dotnet run --project AgentSharp.HandoffLive` (see its README).
 

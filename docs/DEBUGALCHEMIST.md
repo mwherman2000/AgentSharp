@@ -152,9 +152,9 @@ printf '/personas\n/handoff\n/return\n/handoff alchemist testing\n/handoff nosuc
 | Step | Expect |
 |---|---|
 | `/personas` | 13 personas, `andy` first and `alchemist` last, each with its role; no `[user]` or `[project]` tags yet |
-| `/handoff` | `Usage: /handoff <persona> [reason]. Handoff stack: (empty)` |
+| `/handoff` | `Usage: /handoff <persona> [reason]. PI stack: (empty)` |
 | `/return` | `Nothing to return to: this conversation has not been handed over.` |
-| `/handoff alchemist testing` | An auto-save line, then `Handoff: Lucy Pando -> Pando Alchemist (testing). Handoff stack: Lucy Pando > Pando Alchemist (current)`; the prompt becomes `Pando Alchemist>>` |
+| `/handoff alchemist testing` | An auto-save line, then `Handoff: Lucy Pando -> Pando Alchemist (testing). PI stack: Lucy Pando > Pando Alchemist (current)`; the prompt becomes `Pando Alchemist>>` |
 | `/handoff nosuch` | `Unknown --Superprompt 'nosuch'. Valid options: ...`; nothing changes |
 | `/return back` | An auto-save line, `Return: Pando Alchemist -> Lucy Pando (back)`, stack `(empty)` |
 | `/clear alchemist` | `(new conversation with Pando Alchemist)` |

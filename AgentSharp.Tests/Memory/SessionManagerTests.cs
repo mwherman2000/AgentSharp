@@ -57,7 +57,7 @@ public class SessionManagerTests : IDisposable
         var history = new ConversationHistory();
         history.AddUserMessage("hello");
         history.AddAssistantMessage(AgentSharpLib.Llm.ChatMessage.AssistantText("hi there"));
-        history.AddHandoffRecord("Handoff: Andy Pando -> Ray Pando. Handoff stack: andy > ray (current)");
+        history.AddHandoffRecord("Handoff: Andy Pando -> Ray Pando. PI stack: andy > ray (current)");
 
         await _manager.SaveAsync(history, "recorded");
         var loaded = await _manager.LoadAsync("recorded");
@@ -340,10 +340,10 @@ public class SessionManagerTests : IDisposable
         var history = new ConversationHistory();
         history.AddUserMessage("one");
         history.AddAssistantMessage(AgentSharpLib.Llm.ChatMessage.AssistantText("lentils from Andy"));
-        history.AddHandoffRecord("Handoff: Andy Pando -> Lesley Pando (soil question). Handoff stack: Andy Pando > Lesley Pando (current)");
+        history.AddHandoffRecord("Handoff: Andy Pando -> Lesley Pando (soil question). PI stack: Andy Pando > Lesley Pando (current)");
         history.AddUserMessage("two");
         history.AddAssistantMessage(AgentSharpLib.Llm.ChatMessage.AssistantText("lentils from Lesley"));
-        history.AddHandoffRecord("Return: Lesley Pando -> Andy Pando. Handoff stack: Andy Pando (current)");
+        history.AddHandoffRecord("Return: Lesley Pando -> Andy Pando. PI stack: Andy Pando (current)");
         history.AddAssistantMessage(AgentSharpLib.Llm.ChatMessage.AssistantText("lentils again from Andy"));
         await _manager.SaveAsync(history, "andy-saved-x");
 

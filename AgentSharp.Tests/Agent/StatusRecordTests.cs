@@ -14,7 +14,7 @@ namespace AgentSharp.Tests.Agent;
 /// </summary>
 public class StatusRecordTests : IDisposable
 {
-    private const string Listing = "Provider: Anthropic\nModel: claude-sonnet-5-5\nSuperprompt: Andy Pando\nHandoff stack: (empty)\nTools: 12 (a, b)";
+    private const string Listing = "Provider: Anthropic\nModel: claude-sonnet-5-5\nSuperprompt: Andy Pando\nPI stack: (empty)\nTools: 12 (a, b)";
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "agentsharp_status_" + Guid.NewGuid().ToString("N")[..8]);
 
     public void Dispose() { if (Directory.Exists(_dir)) Directory.Delete(_dir, true); }

@@ -45,7 +45,7 @@ public static class StatusReport
             new("Model", session.Llm.ModelId),
             new("Superprompt", SystemPromptBuilder.ResolveAgentName(session.SuperPrompt)),
             new("Superprompts", PersonaRegistry.Current.DescribeList(), "(/personas for roles)"),
-            new("Handoff stack", session.DescribeHandoffStack()),
+            new("PI stack", session.DescribeHandoffStack()),
             new("Contributors", WithChain(DescribeContributors(session, session.History), whole is null ? null : DescribeContributors(session, whole.History))),
             new("Calls", WithChain(ConversationTranscript.DescribeCalls(session.History), whole is null ? null : ConversationTranscript.DescribeCalls(whole.History)), "(/call and the call tool)"),
             new("Call referrals", DescribeReferralSettings(), "(/call options; --max-referral-calls)"),

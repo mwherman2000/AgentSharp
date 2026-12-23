@@ -330,12 +330,12 @@ public class AgentBuilderTests
         var rows = await StatusReport.BuildAsync(session);
 
         Assert.Equal(
-            ["Provider", "Model", "Superprompt", "Superprompts", "Handoff stack", "Contributors", "Calls", "Call referrals", "Sync mode", "Debug autosave", "Timeout (streaming)",
+            ["Provider", "Model", "Superprompt", "Superprompts", "PI stack", "Contributors", "Calls", "Call referrals", "Sync mode", "Debug autosave", "Timeout (streaming)",
              "Timeout (non-streaming)", "Max tokens", "Max iterations", "Tools", "Turns", "Messages", "Pre-compact session", "Chain length",
              "Context", "Context by source", "Largest in context", "Estimator", "Tokens", "Cache", "Session", "Tool calls", "Model waits",
              "Iterations", "Evidence gaps", "Last saved", "Last request id", "Directory", "Git branch", "Pando Intellectual memory", "Shared memory"],
             rows.Select(r => r.Label));
-        Assert.Equal("Handoff stack: (empty)", rows.Single(r => r.Label == "Handoff stack").ToString());
+        Assert.Equal("PI stack: (empty)", rows.Single(r => r.Label == "PI stack").ToString());
     }
 
     [Fact]
@@ -474,7 +474,7 @@ public class AgentBuilderTests
         session.Handoff("ray", "needs the principles");
         var record = session.History.Messages[^1];
         Assert.Equal(PromptKind.Hnd, record.Kind);
-        Assert.Equal("Handoff: Andy Pando -> Ray Pando (needs the principles). Handoff stack: Andy Pando > Ray Pando (current)", record.GetText());
+        Assert.Equal("Handoff: Andy Pando -> Ray Pando (needs the principles). PI stack: Andy Pando > Ray Pando (current)", record.GetText());
 
         await session.SendAsync("go on");
 
@@ -499,7 +499,7 @@ public class AgentBuilderTests
             Assert.Contains("## Q1", text);
             Assert.Contains("## H1", text);                       // shares the number of the prompt whose turn it ended
             Assert.Contains("Handoff: Andy Pando -> Ray Pando", text);
-            Assert.Contains("Handoff stack: Andy Pando > Ray Pando > Donald J. Pando (current)", text);
+            Assert.Contains("PI stack: Andy Pando > Ray Pando > Donald J. Pando (current)", text);
             Assert.Contains("## Q2", text);                       // handoff records don't use up a prompt number
             Assert.DoesNotContain("## Q3", text);
             Assert.DoesNotContain("## A1\n\n\nHandoff", text);    // no answer part under a handoff entry
@@ -522,7 +522,7 @@ public class AgentBuilderTests
 
         var state = session.HandoffState;
         session.Reset();
-        Assert.DoesNotContain("# Handoff stack", session.SystemPrompt);
+        Assert.DoesNotContain("# PI stack", session.SystemPrompt);
 
         session.Restore(new ConversationHistory(), state); // a /load: the stack comes back, the handoff note does not
         Assert.Contains("andy > ray > donald (you)", session.SystemPrompt);

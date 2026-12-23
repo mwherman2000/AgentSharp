@@ -32,7 +32,7 @@ Ray") and rely on the model to call the `handoff` tool.
   `Return`.
 * The persona is given by nickname (`ray`, `donald`; aliases such as `trump` also resolve),
   like every command. The console confirmation uses the full name, the same
-  `Handoff: Andy Pando -> Ray Pando ... Handoff stack: ...` line the session already prints.
+  `Handoff: Andy Pando -> Ray Pando ... PI stack: ...` line the session already prints.
 * An unknown name prints the valid names and leaves the session unchanged
   (`Handoff` throws `ArgumentException` before changing anything); the `/clear` case in
   `ReplHost` shows the pattern.

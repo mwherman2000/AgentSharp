@@ -17,7 +17,7 @@ public class ReferralGraphTests : IDisposable
     [
         "Call: Andy Pando -> Donald J. Pando, Ray Pando, Jeff-Ray (RJ) Pando, Cody Pando (4 Pando Intellectuals, in parallel). Prompt: how do I beep?",
         "Referral: Donald J. Pando -> Cody Pando (redirect): technical",
-        "Handoff: Donald J. Pando -> Cody Pando (called to answer one prompt, delegated by Donald J. Pando; control returns to donald by itself afterwards, so do not hand off or return). Handoff stack: Andy Pando > Donald J. Pando > Cody Pando (current)",
+        "Handoff: Donald J. Pando -> Cody Pando (called to answer one prompt, delegated by Donald J. Pando; control returns to donald by itself afterwards, so do not hand off or return). PI stack: Andy Pando > Donald J. Pando > Cody Pando (current)",
         "Referral: Ray Pando -> Cody Pando (redirect): technical",
         "Referral: Jeff-Ray (RJ) Pando -> no one (pass): nothing here",
         "Referral: Jeff-Ray (RJ) Pando -> no one (pass): still nothing",
@@ -53,7 +53,7 @@ public class ReferralGraphTests : IDisposable
     [Fact]
     public void Build_IsNullWithoutACall_AndAReferralNeverReachedIsNotMarkedMade()
     {
-        Assert.Null(ReferralGraph.Build(["Handoff: Andy Pando -> Ray Pando. Handoff stack: Andy > Ray (current)"]));
+        Assert.Null(ReferralGraph.Build(["Handoff: Andy Pando -> Ray Pando. PI stack: Andy > Ray (current)"]));
         var graph = ReferralGraph.Build([Records[0], Records[1]])!;
         Assert.False(graph.Edges.Single(e => e.Kind == "redirect").Made);
     }

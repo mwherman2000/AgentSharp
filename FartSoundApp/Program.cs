@@ -1,155 +1,75 @@
 using System;
 using System.IO;
-using System.Runtime.InteropServices;
+using System.Media;
 
-namespace FartSoundApp;
+// A tiny console app that synthesizes and plays a farting sound.
+// No external assets or libraries needed: it builds a WAV file in memory
+// (low-frequency rumble + noise + amplitude wobble) and plays it with
+// System.Media.SoundPlayer (Windows).
 
-/// <summary>
-/// A tiny console app that synthesizes and plays a (crude, comedic) fart sound.
-/// No external audio files or NuGet packages required -- the waveform is generated
-/// in memory as raw 16-bit PCM, wrapped in a WAV header, and played via the
-/// Windows winmm.dll PlaySound API (SND_MEMORY), so there's no temp file either.
-/// </summary>
-internal static class Program
+class Program
 {
-    private const int SampleRate = 44100;
-
-    [DllImport("winmm.dll", SetLastError = true)]
-    private static extern bool PlaySound(byte[] pszSound, IntPtr hmod, uint fdwSound);
-
-    private const uint SND_SYNC = 0x0000;
-    private const uint SND_MEMORY = 0x0004;
-    private const uint SND_NODEFAULT = 0x0002;
-
-    private static void Main()
+    static void Main()
     {
-        Console.WriteLine("=== FartSoundApp ===");
-        Console.WriteLine("Press ENTER to let one rip, or type 'q' then ENTER to quit.");
+        Console.WriteLine("Brace yourself...");
 
-        var rng = new Random();
+        byte[] wav = MakeFartWav(durationSeconds: 1.4, sampleRate: 44100);
 
-        while (true)
-        {
-            Console.WriteLine("Brace yourself...");
-            byte[] wav = GenerateFartWav(rng);
-            bool played = PlaySound(wav, IntPtr.Zero, SND_SYNC | SND_MEMORY | SND_NODEFAULT);
-            if (!played)
-            {
-                Console.WriteLine("...playback failed (PlaySound returned false). " +
-                    "Is an audio device available?");
-            }
-            else
-            {
-                Console.WriteLine("...done. :)");
-            }
+        using var stream = new MemoryStream(wav);
+        using var player = new SoundPlayer(stream);
+        player.PlaySync(); // blocks until the... moment passes
 
-            Console.Write("> ");
-            string? input = Console.ReadLine();
-            if (input is null || string.Equals(input.Trim(), "q", StringComparison.OrdinalIgnoreCase))
-            {
-                // input is null when stdin is closed/redirected (e.g. piped or
-                // running non-interactively) -- treat that as "quit" too, rather
-                // than spinning forever re-reading EOF.
-                break;
-            }
-        }
-
-        Console.WriteLine("Goodbye.");
+        Console.WriteLine("...and it's gone. (pbbbbbt)");
     }
 
-    /// <summary>
-    /// Synthesizes a short, randomized "fart" sound and returns it as an in-memory
-    /// 16-bit mono PCM WAV file, ready to be handed to PlaySound(SND_MEMORY).
-    /// Combines a buzzy low-frequency tone (sawtooth + square), filtered noise for
-    /// a "wet" texture, pitch vibrato, and a tremolo/envelope so the volume
-    /// sputters and rattles like the real thing.
-    /// </summary>
-    private static byte[] GenerateFartWav(Random rng)
+    static byte[] MakeFartWav(double durationSeconds, int sampleRate)
     {
-        double duration = 0.8 + rng.NextDouble() * 1.6; // 0.8s - 2.4s
-        int totalSamples = (int)(SampleRate * duration);
+        int sampleCount = (int)(durationSeconds * sampleRate);
+        var samples = new short[sampleCount];
+        var rng = new Random(12345);
 
-        double baseFreq = 55 + rng.NextDouble() * 70; // low buzzy fundamental, 55-125 Hz
-        double vibratoRate = 3 + rng.NextDouble() * 4; // slow pitch wobble
-        double vibratoDepth = 8 + rng.NextDouble() * 12;
-
-        // A couple of irregular tremolo oscillators layered together give the
-        // "sputtering" quality instead of a smooth, boring buzz.
-        double tremRate1 = 10 + rng.NextDouble() * 20;
-        double tremRate2 = 25 + rng.NextDouble() * 35;
-        double tremPhase1 = rng.NextDouble() * Math.PI * 2;
-        double tremPhase2 = rng.NextDouble() * Math.PI * 2;
-
-        double attack = 0.01 + rng.NextDouble() * 0.02;       // quick attack
-        double release = duration * (0.2 + rng.NextDouble() * 0.2); // tail-off
+        // Base rumble frequency slides down a bit over time, like a real fart tailing off.
+        double baseFreqStart = 130.0;
+        double baseFreqEnd = 70.0;
 
         double phase = 0.0;
-        double noiseFilterState = 0.0;
 
-        short[] samples = new short[totalSamples];
-
-        for (int i = 0; i < totalSamples; i++)
+        for (int i = 0; i < sampleCount; i++)
         {
-            double t = (double)i / SampleRate;
+            double t = i / (double)sampleRate;
+            double progress = t / durationSeconds;
 
-            // --- pitch (with vibrato) ---
-            double freq = baseFreq + vibratoDepth * Math.Sin(2 * Math.PI * vibratoRate * t);
-            phase += freq / SampleRate;
-            if (phase >= 1.0) phase -= 1.0;
+            double freq = baseFreqStart + (baseFreqEnd - baseFreqStart) * progress;
+            phase += 2 * Math.PI * freq / sampleRate;
 
-            // Naive sawtooth in [-1, 1] -- a little aliasing actually adds grit,
-            // which is exactly the texture a fart benefits from.
-            double saw = 2.0 * (phase - Math.Floor(phase + 0.5));
+            // Core tone: a slightly buzzy waveform (sine + its 2nd/3rd harmonics)
+            double tone = Math.Sin(phase)
+                        + 0.5 * Math.Sin(2 * phase)
+                        + 0.3 * Math.Sin(3 * phase);
 
-            // A touch of square wave mixed in thickens the buzz.
-            double square = phase < 0.5 ? 1.0 : -1.0;
-            double tone = saw * 0.7 + square * 0.3;
+            // Noise layer gives it that "wet raspberry" texture.
+            double noise = (rng.NextDouble() * 2 - 1);
 
-            // Filtered white noise for the airy/wet texture.
-            double whiteNoise = rng.NextDouble() * 2.0 - 1.0;
-            noiseFilterState += (whiteNoise - noiseFilterState) * 0.15;
-            double noise = noiseFilterState;
+            // Amplitude wobble: a few irregular "pulses" rather than one smooth tone.
+            double wobble = 0.6 + 0.4 * Math.Sin(2 * Math.PI * 7 * t) * Math.Sin(2 * Math.PI * 2.3 * t);
 
-            double wave = tone * 0.75 + noise * 0.4;
+            // Overall envelope: quick attack, sustain, gentle fade out.
+            double envelope = Math.Min(1.0, t / 0.05) * Math.Max(0.0, 1.0 - progress * progress);
 
-            // --- amplitude envelope ---
-            double env;
-            if (t < attack)
-            {
-                env = t / attack;
-            }
-            else if (t > duration - release)
-            {
-                env = Math.Max(0.0, (duration - t) / release);
-            }
-            else
-            {
-                env = 1.0;
-            }
+            double sample = (tone * 0.75 + noise * 0.35) * wobble * envelope;
 
-            double tremolo = 0.65
-                + 0.25 * Math.Sin(2 * Math.PI * tremRate1 * t + tremPhase1)
-                + 0.10 * Math.Sin(2 * Math.PI * tremRate2 * t + tremPhase2);
-            tremolo = Math.Clamp(tremolo, 0.0, 1.3);
-
-            double sample = wave * env * tremolo * 0.8;
-
-            // Soft clip to keep things from sounding too harsh.
-            sample = Math.Tanh(sample * 1.3);
-
-            samples[i] = (short)Math.Clamp(sample * short.MaxValue * 0.9, short.MinValue, short.MaxValue);
+            // Clamp and convert to 16-bit PCM.
+            sample = Math.Max(-1.0, Math.Min(1.0, sample));
+            samples[i] = (short)(sample * short.MaxValue * 0.9);
         }
 
-        return BuildWavFile(samples, SampleRate);
+        return BuildWavFile(samples, sampleRate);
     }
 
-    private static byte[] BuildWavFile(short[] samples, int sampleRate)
+    static byte[] BuildWavFile(short[] samples, int sampleRate)
     {
-        const int bitsPerSample = 16;
-        const int channels = 1;
-        int byteRate = sampleRate * channels * bitsPerSample / 8;
-        int blockAlign = channels * bitsPerSample / 8;
-        int dataSize = samples.Length * blockAlign;
+        int byteRate = sampleRate * 2; // 16-bit mono
+        int dataSize = samples.Length * 2;
 
         using var ms = new MemoryStream();
         using var w = new BinaryWriter(ms);
@@ -161,21 +81,19 @@ internal static class Program
 
         // fmt chunk
         w.Write(System.Text.Encoding.ASCII.GetBytes("fmt "));
-        w.Write(16); // chunk size
-        w.Write((short)1); // PCM
-        w.Write((short)channels);
+        w.Write(16);              // chunk size
+        w.Write((short)1);        // PCM
+        w.Write((short)1);        // mono
         w.Write(sampleRate);
         w.Write(byteRate);
-        w.Write((short)blockAlign);
-        w.Write((short)bitsPerSample);
+        w.Write((short)2);        // block align
+        w.Write((short)16);       // bits per sample
 
         // data chunk
         w.Write(System.Text.Encoding.ASCII.GetBytes("data"));
         w.Write(dataSize);
         foreach (short s in samples)
-        {
             w.Write(s);
-        }
 
         w.Flush();
         return ms.ToArray();
