@@ -67,6 +67,21 @@ public class SessionManagerTests : IDisposable
     }
 
     [Fact]
+    public async Task CommandHistory_SavesLastTen_AndLoadsThem()
+    {
+        var history = new ConversationHistory();
+        history.AddUserMessage("hi");
+        _manager.CommandHistoryProvider = () => Enumerable.Range(1, 15).Select(i => $"cmd {i}").ToList();
+        await _manager.SaveAsync(history, "typed");
+
+        var loaded = _manager.LoadCommandHistory("typed");
+        Assert.Equal(10, loaded.Count);
+        Assert.Equal("cmd 6", loaded[0]);
+        Assert.Equal("cmd 15", loaded[^1]);
+        Assert.Empty(_manager.LoadCommandHistory("nonexistent"));
+    }
+
+    [Fact]
     public async Task HandoffState_IsNull_WhenNotSaved_OrSessionMissing()
     {
         var history = new ConversationHistory();

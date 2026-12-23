@@ -36,10 +36,19 @@ public class CommandParserTests
     [InlineData("/debug --autosave", CommandType.Debug)]
     [InlineData("/debug --autosave 5", CommandType.Debug)]
     [InlineData("/transcribe", CommandType.Transcript)]
+    [InlineData("!Get-Date", CommandType.Shell)]
+    [InlineData("!", CommandType.Shell)]
     public void Parse_RecognizesCommands(string input, CommandType expected)
     {
         var result = CommandParser.Parse(input);
         Assert.Equal(expected, result.Type);
+    }
+
+    [Fact]
+    public void Parse_Bang_TakesTheRestAsTheScript()
+    {
+        Assert.Equal("Get-ChildItem | Select -First 3", CommandParser.Parse("!  Get-ChildItem | Select -First 3 ").Argument);
+        Assert.Null(CommandParser.Parse("!").Argument);
     }
 
     [Theory]
@@ -115,7 +124,7 @@ public class CommandParserTests
 
         foreach (var type in Enum.GetValues<CommandType>().Where(t => t is not (CommandType.None or CommandType.Unknown)))
         {
-            var name = type == CommandType.Transcript ? "/transcribe" : "/" + type.ToString().ToLowerInvariant();
+            var name = type == CommandType.Transcript ? "/transcribe" : type == CommandType.Shell ? "!<command>" : "/" + type.ToString().ToLowerInvariant();
             Assert.Contains(name, listed);
         }
     }

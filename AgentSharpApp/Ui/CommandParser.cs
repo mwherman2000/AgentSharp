@@ -33,6 +33,7 @@ public enum CommandType
     Debug,
     Transcript,
     Jaeger,
+    Shell,      // !command: run the command in a new pwsh session
     Unknown
 }
 
@@ -62,6 +63,12 @@ public static class CommandParser
 
     public static ParsedCommand Parse(string input)
     {
+        if (!string.IsNullOrWhiteSpace(input) && input.TrimStart().StartsWith('!'))
+        {
+            var script = input.TrimStart()[1..].Trim();
+            return new ParsedCommand(CommandType.Shell, script.Length == 0 ? null : script);
+        }
+
         if (string.IsNullOrWhiteSpace(input) || !input.StartsWith('/'))
             return new ParsedCommand(CommandType.None);
 

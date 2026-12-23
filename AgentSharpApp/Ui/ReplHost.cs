@@ -30,6 +30,7 @@ public class ReplHost
     {
         _session = session;
         _sessions = sessions;
+        _sessions.CommandHistoryProvider = () => _inputHistory.ToArray();
         WireEvents();
     }
 
@@ -170,6 +171,39 @@ public class ReplHost
             var completedCts = _turnCts;
             _turnCts = null;
             completedCts.Dispose();
+        }
+    }
+
+    /// <summary>!command: run the command in a new pwsh session on the user's own console. Nothing is sent to the model or recorded in the history.</summary>
+    private async Task RunUserShellAsync(string? script, CancellationToken ct)
+    {
+        if (script is null)
+        {
+            AnsiConsole.MarkupLine("[yellow]Usage:[/] !<command>   runs the command in a new pwsh session");
+            return;
+        }
+        Process? process = null;
+        try
+        {
+            var (shell, args) = AgentSharpLib.Tools.Implementations.RunShellTool.GetUserPowerShellCommand(script);
+            process = Process.Start(new ProcessStartInfo { FileName = shell, Arguments = args, UseShellExecute = false })
+                      ?? throw new InvalidOperationException("pwsh did not start.");
+            using var registration = ct.Register(() => { try { process.Kill(true); } catch { } });
+            await process.WaitForExitAsync(ct);
+            if (process.ExitCode != 0)
+                AnsiConsole.MarkupLine($"[dim]Exit code: {process.ExitCode}[/]");
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            AnsiConsole.MarkupLine($"[red]Error:[/] {Markup.Escape(ex.Message)}");
+        }
+        finally
+        {
+            process?.Dispose();
         }
     }
 
@@ -553,6 +587,10 @@ public class ReplHost
                     : "[bold]SyncMode:[/] off (using StreamAsync, default)");
                 break;
 
+            case CommandType.Shell:
+                await RunUserShellAsync(command.Argument, ct);
+                break;
+
             case CommandType.Jaeger:
                 var jaegerEndpoint = string.IsNullOrWhiteSpace(command.Argument)
                     ? AgentTelemetry.DefaultJaegerEndpoint
@@ -764,6 +802,16 @@ public class ReplHost
                 // Like /clear <persona>: the persona in effect when the session was saved takes over (and the
                 // handoff stack, if it was handed over). Sessions saved before the persona was recorded keep the current one.
                 _session.Restore(history, await _sessions.LoadHandoffAsync(loadId));
+                // The console's Up/Down recall: the loaded session's saved commands first, then what was typed this run (including this /load).
+                var savedCommands = _sessions.LoadCommandHistory(loadId);
+                if (savedCommands.Count > 0)
+                {
+                    var typedThisRun = _inputHistory.ToList();
+                    _inputHistory.Clear();
+                    _inputHistory.AddRange(savedCommands);
+                    foreach (var typed in typedThisRun)
+                        if (_inputHistory[^1] != typed) _inputHistory.Add(typed);
+                }
                 AnsiConsole.MarkupLine($"[green]Superprompt switched to:[/] {Markup.Escape(SystemPromptBuilder.ResolveAgentName(_session.SuperPrompt))}");
                 // The REPL switches (sync, heartbeat, traces, debug autosave) go back as they were when it was saved; the
                 // fixed settings can only be reported.
@@ -1233,6 +1281,7 @@ public class ReplHost
             .AddRow("/request", "Toggle dumping each request sent to the model")
             .AddRow("/history", "Toggle dumping the conversation history with each request")
             .AddRow("/tools", "Toggle dumping the tool definitions with each request")
+            .AddRow("!<command>", "Run the command in a new pwsh session (not sent to the model)")
             .AddRow("/jaeger [[endpoint]]", $"Send OpenTelemetry traces to Jaeger (default {AgentTelemetry.DefaultJaegerEndpoint})");
 
         console.Write(commands);

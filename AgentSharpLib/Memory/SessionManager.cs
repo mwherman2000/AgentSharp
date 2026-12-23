@@ -19,6 +19,29 @@ public class SessionManager
     /// <summary>What a save records of the run's usage (tokens, time, tool and wait stats); see <see cref="UsageSnapshot"/>.</summary>
     public Func<UsageSnapshot?>? UsageProvider { get; set; }
 
+    /// <summary>How many of the most recent console commands/prompts a save keeps (in the session file only, never in a transcript).</summary>
+    public const int CommandHistoryLimit = 10;
+
+    /// <summary>Supplies the console's command history (oldest first); a save keeps the last <see cref="CommandHistoryLimit"/>.</summary>
+    public Func<IReadOnlyList<string>?>? CommandHistoryProvider { get; set; }
+
+    /// <summary>The console command history saved with <paramref name="sessionId"/>, oldest first; empty if none was saved or the file cannot be read.</summary>
+    public IReadOnlyList<string> LoadCommandHistory(string sessionId)
+    {
+        var safeId = Path.GetFileName(sessionId);
+        if (string.IsNullOrEmpty(safeId) || !File.Exists(GetSessionPath(safeId))) return [];
+        try
+        {
+            using var document = JsonDocument.Parse(File.ReadAllText(GetSessionPath(safeId)));
+            if (!document.RootElement.TryGetProperty("command_history", out var list) || list.ValueKind != JsonValueKind.Array) return [];
+            return list.EnumerateArray().Where(e => e.ValueKind == JsonValueKind.String).Select(e => e.GetString()!).ToList();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return [];
+        }
+    }
+
     /// <summary>Whether the saved session <paramref name="sessionId"/> can be read, and the session it continues (null if none). Does not read its messages.</summary>
     public (bool Found, string? Previous) PreviousOf(string sessionId)
     {
@@ -195,6 +218,7 @@ public class SessionManager
             HandoffPersona = handoff?.Persona,
             Environment = EnvironmentProvider?.Invoke(),
             Usage = UsageProvider?.Invoke(),
+            CommandHistory = CommandHistoryProvider?.Invoke() is { Count: > 0 } typed ? typed.TakeLast(CommandHistoryLimit).ToList() : null,
             // The provider's exact count when there is one; else the last exact count scaled for what was added since
             // (an autosave or shutdown save cannot ask the provider); else nothing, and an estimate is made when listed.
             ProviderTokens = history.ContextTokens() is (var tokens, TokenCountKind.Actual) ? tokens : null,
@@ -708,6 +732,8 @@ public record SessionData
     public SessionEnvironment? Environment { get; init; }
     /// <summary>The run's usage totals when saved, for /status --chain; absent in sessions saved before it was recorded.</summary>
     public UsageSnapshot? Usage { get; init; }
+    /// <summary>The last console commands/prompts typed (up to 10, oldest first), restored into Up/Down recall on /load; absent in older sessions.</summary>
+    public List<string>? CommandHistory { get; init; }
     /// <summary>The provider's own token count for the last request, when it was exact at save time; absent otherwise and in older sessions.</summary>
     public long? ProviderTokens { get; init; }
     /// <summary>When there was no exact count: the last exact count plus the growth since, scaled (an estimate anchored to a real figure). Absent otherwise.</summary>

@@ -271,6 +271,17 @@ public partial class RunShellTool : ToolBase
         return (powershell, $"-NoLogo -NoProfile -NonInteractive -EncodedCommand {encoded}");
     }
 
+    /// <summary>
+    /// The pwsh (or Windows PowerShell) command line that runs the script as written in a new session of the user's own, for a person typing !command:
+    /// the profile is loaded and the session is interactive. The script is passed encoded, so no quoting can change it.
+    /// </summary>
+    public static (string shell, string args) GetUserPowerShellCommand(string script)
+    {
+        var powershell = FindPowerShell() ?? throw new InvalidOperationException("PowerShell is not installed: pwsh (or powershell.exe) was not found on the PATH.");
+        var encoded = Convert.ToBase64String(System.Text.Encoding.Unicode.GetBytes(script));
+        return (powershell, $"-NoLogo -EncodedCommand {encoded}");
+    }
+
     internal static (string shell, string args) GetShellCommand(string command)
     {
         var shell = FindShell() ?? throw new InvalidOperationException(NoShellMessage);

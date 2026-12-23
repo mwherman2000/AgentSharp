@@ -106,6 +106,8 @@ if (commandLine.Prompt is { } oneShotPrompt)
 }
 
 var running = true;
+var typedHistory = new List<string>(); // what was typed at the prompt; the last 10 are saved with a session and come back on /load
+sessions.CommandHistoryProvider = () => typedHistory.ToArray();
 object? lastSavedHistory = null; // history object and message count at the last successful /save; /exit skips its save if unchanged
 var lastSavedCount = -1;
 (string Id, TranscriptOptions Options, ConversationHistory History, int Count, TranscriptSummary? Summary)? lastSave = null;
@@ -129,6 +131,8 @@ while (running)
     var input = ReadInput();
     if (input is null)
         break; // end of input
+    if (input.Trim().Length > 0 && (typedHistory.Count == 0 || typedHistory[^1] != input.Trim()))
+        typedHistory.Add(input.Trim());
     input = CommandLineParser.ExpandAlias(input.Trim());
     // ReadLine cannot pre-type a line, so a queued suggestion is taken by pressing Enter on an empty line.
     var queued = suggestedInput;
@@ -632,6 +636,15 @@ async Task LoadAsync(string? id)
         return;
     }
     lucy.Restore(history, await sessions.LoadHandoffAsync(id)); // the handoff stack, if it was handed over
+    var savedCommands = sessions.LoadCommandHistory(id); // the loaded session's last typed commands, then this run's
+    if (savedCommands.Count > 0)
+    {
+        var typedThisRun = typedHistory.ToList();
+        typedHistory.Clear();
+        typedHistory.AddRange(savedCommands);
+        foreach (var typed in typedThisRun)
+            if (typedHistory[^1] != typed) typedHistory.Add(typed);
+    }
     await lucy.Loop.RefreshTokenCountAsync(); // the provider's own count, when it will say
     Console.WriteLine($"Session loaded: {id} ({history.Count} messages, {history.QuestionCount} questions, {lucy.Loop.DescribeTokenCount()})");
     // A normal turn, so the marker and the reply become part of the conversation.
