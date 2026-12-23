@@ -55,6 +55,20 @@ public class RunShellToolTests
     }
 
     [Fact]
+    public async Task ExecuteAsync_PowerShell_ReportsErrorsAsText_NotClixml()
+    {
+        if (RunShellTool.FindPowerShell() is null) return;
+
+        var input = JsonDocument.Parse(JsonSerializer.Serialize(new { command = "Get-ChildItem -la", shell = "powershell" })).RootElement;
+
+        var result = await new RunShellTool().ExecuteAsync(input);
+
+        Assert.True(result.IsError, result.Output);
+        Assert.Contains("parameter name 'la'", result.Output);
+        Assert.DoesNotContain("CLIXML", result.Output);
+    }
+
+    [Fact]
     public void TheSchemaOffersTheShellChoice_AndTheDescriptionSaysWhy()
     {
         var tool = new RunShellTool();
@@ -64,6 +78,7 @@ public class RunShellToolTests
         Assert.Contains("pwsh, not powershell", tool.Description);
         Assert.Contains("do not wrap it in another powershell or pwsh -Command", tool.Description);
         Assert.Contains("$PSScriptRoot", tool.Description);
+        Assert.Contains("not ls -la", tool.Description);
         Assert.Equal("PowerShell (", RunShellTool.LabelForSummary("Run (PowerShell): $x")[..12]);
         Assert.StartsWith("Git Bash", RunShellTool.LabelForSummary("Run: echo hi"));
     }

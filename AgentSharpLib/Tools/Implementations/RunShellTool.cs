@@ -19,6 +19,7 @@ public partial class RunShellTool : ToolBase
         "(in bash, \"$x\" is expanded before pwsh sees it). " +
         "With shell set to powershell, write the PowerShell itself: do not wrap it in another powershell or pwsh -Command \"...\", because the outer PowerShell expands $ inside double quotes and \\\" is not an escape in PowerShell " +
         "(run a script with pwsh -File ./x.ps1 or & ./x.ps1). " +
+        "Bash flags do not work there: ls is Get-ChildItem, so use Get-ChildItem -Force, not ls -la. " +
         "Start PowerShell scripts with pwsh, not powershell: powershell is Windows PowerShell 5.1, where $PSScriptRoot is empty in a param() default if the script has [CmdletBinding()] " +
         "(set such a default after the param block instead), and where a [bool] parameter cannot be given through -File (use a [switch]). " +
         "Commands run in the current working directory. " +
@@ -267,8 +268,9 @@ public partial class RunShellTool : ToolBase
         if (!WantsPowerShell(shellName)) return GetShellCommand(command);
         var powershell = FindPowerShell() ?? throw new InvalidOperationException("PowerShell is not installed: pwsh (or powershell.exe) was not found on the PATH.");
         // -EncodedCommand takes the script as Base64 of UTF-16LE: nothing in it is touched by any quoting, here or in a shell.
+        // -OutputFormat Text: with an encoded command, redirected errors would otherwise come back as CLIXML.
         var encoded = Convert.ToBase64String(System.Text.Encoding.Unicode.GetBytes(command));
-        return (powershell, $"-NoLogo -NoProfile -NonInteractive -EncodedCommand {encoded}");
+        return (powershell, $"-NoLogo -NoProfile -NonInteractive -OutputFormat Text -EncodedCommand {encoded}");
     }
 
     /// <summary>
