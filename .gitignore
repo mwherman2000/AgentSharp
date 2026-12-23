@@ -44,3 +44,12 @@ nul
 
 # Generated GTM report run output (docx/pdf/build scripts)
 gtm_report/
+
+# Native build outputs (rebuild from source)
+*.exe
+*.pdb
+*.obj
+*.o
+
+# Rust build output
+**/target/
