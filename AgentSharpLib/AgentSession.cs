@@ -131,7 +131,7 @@ public sealed class AgentSession
         {
             // A prompt the model queued is shown above its turn header, like a typed one.
             if (kind == PromptKind.Ini)
-                Output.SystemPrompt(kind, History.QuestionCount + 1, message);
+                Output.SystemPrompt(kind, History.QuestionCount + 1, message, SystemPromptBuilder.ResolveAgentName(_superPrompt));
             Output.TurnStart(History.TurnCount + 1);
             // Prompts the app itself sends (checkpoints, retries) are not uses of the persona.
             if (kind is PromptKind.Std or PromptKind.Ini && !_useCustomSystemPrompt)
@@ -368,11 +368,11 @@ public sealed class AgentSession
                     var recording = index == 0 || !parallel ? null : new RecordingAgentOutput();
                     IAgentOutput output = recording ?? Output;
 
-                    var reason = $"called to answer one prompt; control returns to {issuer} afterwards";
+                    var reason = $"called to answer one prompt; control returns to {issuer} by itself afterwards, so do not hand off or return";
                     var handoffRecord = $"Handoff: {issuerName} -> {name} ({reason}). Handoff stack: " +
                                         $"{string.Join(" > ", stack.Select(SystemPromptBuilder.ResolveAgentName))} > {name} (current)";
                     var systemPrompt = new SystemPromptBuilder(Project, Memory, key, offerHandoff: _handoff is not null,
-                        handoffContext: HandoffContextText(issuer, issuerName, key, reason, returning: false), returnTo: issuer, handoffStack: stack).Build();
+                        handoffContext: HandoffContextText(issuer, issuerName, key, reason, returning: false), returnTo: null, handoffStack: stack).Build();   // no "return" to offer: the call hands control back itself
                     var loop = new AgentLoop(Llm, Tools, Approval, systemPrompt, own, MaxTokens, MaxIterations, output, Usage,
                         toolScope: new ToolScope { Persona = key }, identityReminder: IdentityReminderFor(key));
                     loop.OnToolStart += (toolName, summary) => OnToolStart?.Invoke(toolName, summary);
@@ -380,7 +380,7 @@ public sealed class AgentSession
 
                     own.AddHandoffRecord(handoffRecord);
                     output.Handoff(handoffRecord);
-                    output.SystemPrompt(PromptKind.Ini, own.QuestionCount + 1, prompt);
+                    output.SystemPrompt(PromptKind.Ini, own.QuestionCount + 1, prompt, name);
                     output.TurnStart(own.TurnCount + 1);
                     PersonaUsage?.Record(key);
                     var reply = await (AgentFlags.SyncMode

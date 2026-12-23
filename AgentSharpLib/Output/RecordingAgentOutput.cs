@@ -31,7 +31,7 @@ public sealed class RecordingAgentOutput : IAgentOutput
     public void Warning(string message) => Record(o => o.Warning(message));
     public void Error(string message) => Record(o => o.Error(message));
     public void TransientError(Exception exception) => Record(o => o.TransientError(exception));
-    public void SystemPrompt(PromptKind kind, int number, string text) => Record(o => o.SystemPrompt(kind, number, text));
+    public void SystemPrompt(PromptKind kind, int number, string text, string? speaker = null) => Record(o => o.SystemPrompt(kind, number, text, speaker));
     public void TurnStart(int turn) => Record(o => o.TurnStart(turn));
     public void Handoff(string message) => Record(o => o.Handoff(message));
     public void ModelWaitStarted() => Record(o => o.ModelWaitStarted());

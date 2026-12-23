@@ -313,6 +313,20 @@ while (running)
             case "/status":
                 await PrintStatusAsync(argument);
                 break;
+            case "/summarize" or "/summarise":
+                if (lucy.History.QuestionCount == 0)
+                {
+                    Console.WriteLine("Nothing to summarize yet.");
+                    break;
+                }
+                Console.WriteLine("Composing the summary...");
+                if (await SummarizeAsync(announce: false) is { } summarized)
+                {
+                    Console.WriteLine("Summary");
+                    Console.WriteLine(summarized.Summary);
+                    Console.WriteLine($"Composed by Pando Intellectuals");
+                }
+                break;
             case "/abstract":
                 if (lucy.History.QuestionCount == 0)
                 {
@@ -331,7 +345,7 @@ while (running)
                     Console.WriteLine("Key points");
                     foreach (var point in shown.KeyPoints)
                         Console.WriteLine($"  - {point}");
-                    Console.WriteLine($"Composed by {shown.Source} from the conversation as it is now.");
+                    Console.WriteLine($"Composed by Pando Intellectuals");
                 }
                 break;
             case "/model":
@@ -734,6 +748,7 @@ static void PrintHelp(string agentName)
           /sessions, /ls [n] [query]        List saved conversations, or those whose id contains the query; n shows only the n most recent
           /find [n] <text>                  Search what was said in the saved conversations (quote a word for whole words only)
           /status [--chain]                 Model, superprompts, handoff stack, tools, token usage, directory; --chain adds the whole chain's figures on the same line
+          /summarize                        Show a summary of the conversation as it is now: the Summary section alone (one model call)
           /abstract                         Show an abstract, summary and key points of the conversation as it is now (one model call)
           /model                            Show the current provider and model
           /memory, /mem [clear [shared]]    Show memory; clear {agentName}'s, or the shared one

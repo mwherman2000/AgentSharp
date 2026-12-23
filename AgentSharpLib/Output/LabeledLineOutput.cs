@@ -64,7 +64,7 @@ internal sealed class LabeledLineOutput(IAgentOutput inner, string name, OutputH
         inner.TransientError(exception);
     });
 
-    public void SystemPrompt(PromptKind kind, int number, string text) => After(() => inner.SystemPrompt(kind, number, Label(text)));
+    public void SystemPrompt(PromptKind kind, int number, string text, string? speaker = null) => After(() => inner.SystemPrompt(kind, number, Label(text), speaker));
     public void ToolAutoApproved(string toolName) => After(() => inner.ToolAutoApproved(toolName));
     public void ToolSkipped(string toolTypeName, string reason) => After(() => inner.ToolSkipped(toolTypeName, reason));
     public void SubAgentStarted(string agent, string task, bool inBatch) => After(() => inner.SubAgentStarted(agent, task, inBatch));

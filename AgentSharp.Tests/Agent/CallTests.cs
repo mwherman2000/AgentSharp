@@ -136,6 +136,20 @@ public class CallTests
     }
 
     [Fact]
+    public async Task ACallsPrompt_IsShownAndTranscribedUnderTheNameOfThePersonaItWasPutTo_NotAsIni()
+    {
+        var llm = new ByPersonaLlm(Answers);
+        var session = await Isolated(llm).WithSuperPrompt("andy").BuildAsync();
+
+        await session.CallAsync(["ray", "donald"], "What is 2+2?");
+
+        var questions = AgentSharpLib.Transcripts.ConversationTranscript.BuildQaPairs(session.History, currentPersona: "andy").Select(p => p.Question).ToList();
+        Assert.Contains("ray> What is 2+2?", questions);
+        Assert.Contains("donald> What is 2+2?", questions);
+        Assert.DoesNotContain(questions, q => q.StartsWith("ini>"));
+    }
+
+    [Fact]
     public async Task CallAsync_StartsEachFromTheConversationAsItIs_AndNoneSeesAnothersAnswer()
     {
         var llm = new ByPersonaLlm(Answers);
@@ -190,6 +204,19 @@ public class CallTests
         Assert.Equal(14, results.Count);
         Assert.Equal(many, results.Select(r => r.Persona));   // answers come back in the order asked, however they finished
         Assert.Equal(AgentSession.MaxParallelCalls, llm.MostInFlight);
+    }
+
+    [Fact]
+    public async Task ACalledPersona_IsNotOfferedTheReturnTarget_BecauseTheCallHandsControlBackItself()
+    {
+        var llm = new ByPersonaLlm(Answers);
+        var session = await Isolated(llm).WithSuperPrompt("andy").BuildAsync();
+
+        await session.CallWithToolAsync(["ray"], "go");
+
+        var system = llm.From("Ray").Single().SystemPrompt ?? "";
+        Assert.DoesNotContain("hand the conversation back to", system);   // no "return" entry: using it would only fail
+        Assert.Contains("do not hand off or return", system);
     }
 
     [Fact]

@@ -13,6 +13,8 @@ public class CommandParserTests
     [InlineData("/quit", CommandType.Exit)]
     [InlineData("/q", CommandType.Exit)]
     [InlineData("/abort", CommandType.Abort)]
+    [InlineData("/summarize", CommandType.Summarize)]
+    [InlineData("/summarise", CommandType.Summarize)]
     [InlineData("/clear", CommandType.Clear)]
     [InlineData("/cls", CommandType.Clear)]
     [InlineData("/return", CommandType.Return)]

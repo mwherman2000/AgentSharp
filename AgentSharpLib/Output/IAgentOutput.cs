@@ -45,7 +45,7 @@ public interface IAgentOutput
     /// kind sys, or a /save or /load checkpoint, kind chk). <paramref name="number"/> is its
     /// number in the conversation, as in the prompt "21 Ray Pando>". Echo it like a typed
     /// prompt, in a different color; the default does nothing.</summary>
-    void SystemPrompt(PromptKind kind, int number, string text) { }
+    void SystemPrompt(PromptKind kind, int number, string text, string? speaker = null) { }
 
     /// <summary>A turn is about to start: <paramref name="turn"/> is its number. Called by the session, so a turn
     /// the model queued with the handoff tool's prompt gets its header too, after the handoff line.</summary>

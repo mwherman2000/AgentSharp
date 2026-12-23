@@ -19,8 +19,8 @@ internal sealed class ConsoleAgentOutput : IAgentOutput
     public void Info(string message) => WriteLine(message, ConsoleColor.DarkGray);
     public void Warning(string message) => WriteLine(message, ConsoleColor.Yellow);
     // Echoed like a typed prompt ("21 sys> ..."), but yellow (loop nudge) or cyan (checkpoint).
-    public void SystemPrompt(PromptKind kind, int number, string text) =>
-        WriteLine($"{Environment.NewLine}{number} {kind.ToCode()}> {text}", kind == PromptKind.Chk ? ConsoleColor.Cyan : ConsoleColor.Yellow);
+    public void SystemPrompt(PromptKind kind, int number, string text, string? speaker = null) =>
+        WriteLine($"{Environment.NewLine}{number} {speaker ?? kind.ToCode()}> {text}", kind == PromptKind.Chk ? ConsoleColor.Cyan : ConsoleColor.Yellow);
 
     // A dim rule with the turn number, as the main app draws it ("──── Turn 3 ────").
     public void TurnStart(int turn)
