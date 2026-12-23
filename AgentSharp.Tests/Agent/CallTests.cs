@@ -828,13 +828,27 @@ public class CallTests
 
         await session.CallWithToolAsync(["donald", "connie"], "What is 2+2?");   // Donald delegates to Ray
 
-        Assert.Equal("1 call, 3 conversations (1 delegated), 1 referral (redirect 1)", AgentSharpLib.Transcripts.ConversationTranscript.DescribeCalls(session.History));
+        Assert.Equal("1 call, 3 conversations (1 delegated), 1 referral (redirect 1), delegated calls 1 of 16 allowed", AgentSharpLib.Transcripts.ConversationTranscript.DescribeCalls(session.History));
 
         var followed = await Isolated(new ByPersonaLlm(Referrers("ray", "Donald"))).WithSuperPrompt("andy").BuildAsync();
         await followed.CallWithToolAsync(["donald"], "x", referral: CallReferral.Follow());
-        Assert.Equal("1 call, 2 conversations (1 followed), 1 referral (redirect 1)", AgentSharpLib.Transcripts.ConversationTranscript.DescribeCalls(followed.History));
+        Assert.Equal("1 call, 2 conversations (1 followed), 1 referral (redirect 1), follow-ups 1 of 16 used", AgentSharpLib.Transcripts.ConversationTranscript.DescribeCalls(followed.History));
         var row = (await StatusReport.BuildAsync(followed)).Single(r => r.Label == "Calls");
         Assert.Contains("1 call", row.Value);
+    }
+
+    [Fact]
+    public async Task Status_Calls_SaysHowManyFollowUpsWereUsed_AndHowManyWereLeftOut()
+    {
+        // Donald and Connie both refer to Ray, and Maxine to Cody: two distinct follow-ups wanted, one allowed.
+        var llm = new ByPersonaLlm(r => r.SystemPrompt.Contains("You are Maxine") && !ToolAnswered(r) ? Refer("redirect", "cody")
+            : r.SystemPrompt.Contains("You are Donald") && !ToolAnswered(r) ? Refer("redirect", "ray") : Reply("answer"));
+        var session = await Isolated(llm).WithSuperPrompt("andy").BuildAsync();
+
+        await session.CallWithToolAsync(["donald", "maxine"], "x", referral: CallReferral.Follow(1));
+
+        Assert.EndsWith("follow-ups 1 of 1 used, 1 not followed", AgentSharpLib.Transcripts.ConversationTranscript.DescribeCalls(session.History));
+        Assert.Contains(session.History.Messages, m => m.Kind == PromptKind.Hnd && m.GetText().StartsWith("Not followed: 1 referral (the limit of 1 follow-up calls was reached)"));
     }
 
     [Fact]

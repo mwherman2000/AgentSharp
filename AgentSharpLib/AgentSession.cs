@@ -395,6 +395,7 @@ public sealed class AgentSession
                 if (plan.Mode == ReferralMode.Follow)
                 {
                     var remaining = plan.Total;
+                    var notFollowed = 0;
                     var pending = answers.SelectMany(a => a.Referrals).ToList();
                     while (remaining > 0)
                     {
@@ -403,7 +404,10 @@ public sealed class AgentSession
                         var take = wanted.Take(remaining).ToList();
                         remaining -= take.Count;
                         if (wanted.Count > take.Count)
+                        {
+                            notFollowed += wanted.Count - take.Count;
                             Output.Warning($"{wanted.Count - take.Count} referral(s) were not followed: the limit of {plan.Total} follow-up calls is reached.");
+                        }
                         var round = new List<Task<CallAnswer>>();
                         foreach (var group in take)
                         {
@@ -424,7 +428,13 @@ public sealed class AgentSession
                         pending = next;
                     }
                     if (remaining == 0 && pending.Any(r => r.Names))
+                    {
+                        notFollowed += pending.Where(r => r.Names).Select(r => r.To!).Distinct().Count();
                         Output.Warning($"Further referrals were not followed: the limit of {plan.Total} follow-up calls is reached.");
+                    }
+                    // For /status and the transcript: how many of the allowed follow-up calls were made, and how many were left out.
+                    if (notFollowed > 0)
+                        History.AddHandoffRecord($"Not followed: {notFollowed} referral{(notFollowed == 1 ? "" : "s")} (the limit of {plan.Total} follow-up calls was reached)");
                 }
             }
             catch

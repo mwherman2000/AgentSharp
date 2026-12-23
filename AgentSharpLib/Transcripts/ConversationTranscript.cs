@@ -183,6 +183,23 @@ public static class ConversationTranscript
         var called = records.Where(r => r.StartsWith("Handoff:", StringComparison.Ordinal) && r.Contains("called to answer one prompt", StringComparison.Ordinal)).ToList();
         var delegated = called.Count(r => r.Contains(", delegated by ", StringComparison.Ordinal));
         var followed = called.Count(r => r.Contains(", referred by ", StringComparison.Ordinal));
+        var (followUsed, followAllowed, delegateUsed, delegateAllowed) = (0, 0, 0, 0);
+        var mode = "";
+        foreach (var r in records)
+        {
+            if (r.StartsWith("Call:", StringComparison.Ordinal))
+            {
+                var follow = System.Text.RegularExpressions.Regex.Match(r, @"follow referrals \(up to (\d+)\)");
+                var deleg = System.Text.RegularExpressions.Regex.Match(r, @"delegate \(up to (\d+),");
+                mode = follow.Success ? "follow" : deleg.Success ? "delegate" : r.Contains(", no referrals", StringComparison.Ordinal) ? "" : "delegate";
+                if (follow.Success) followAllowed += int.Parse(follow.Groups[1].Value);
+                else if (mode == "delegate") delegateAllowed += deleg.Success ? int.Parse(deleg.Groups[1].Value) : CallReferral.DefaultDelegateTotal;
+            }
+            else if (mode == "follow" && r.Contains(", referred by ", StringComparison.Ordinal) && r.StartsWith("Handoff:", StringComparison.Ordinal)) followUsed++;
+            else if (mode == "delegate" && r.Contains(", delegated by ", StringComparison.Ordinal) && r.StartsWith("Handoff:", StringComparison.Ordinal)) delegateUsed++;
+        }
+        var notFollowed = records.Where(r => r.StartsWith("Not followed:", StringComparison.Ordinal))
+            .Sum(r => int.TryParse(System.Text.RegularExpressions.Regex.Match(r, @"\d+").Value, out var n) ? n : 0);
         var kinds = records.Where(r => r.StartsWith("Referral:", StringComparison.Ordinal))
             .Select(r => System.Text.RegularExpressions.Regex.Match(r, @"\((deferral|redirect|pass|recusal)\)"))
             .Where(m => m.Success).GroupBy(m => m.Groups[1].Value).OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal).ToList();
@@ -194,6 +211,10 @@ public static class ConversationTranscript
             var total = kinds.Sum(g => g.Count());
             parts.Add($"{total} referral{(total == 1 ? "" : "s")} ({string.Join(", ", kinds.Select(g => $"{g.Key} {g.Count()}"))})");
         }
+        if (followAllowed > 0 && followUsed + notFollowed > 0)
+            parts.Add($"follow-ups {followUsed} of {followAllowed} used{(notFollowed > 0 ? $", {notFollowed} not followed" : "")}");
+        if (delegateUsed > 0)
+            parts.Add($"delegated calls {delegateUsed} of {delegateAllowed} allowed");
         return string.Join(", ", parts);
     }
 
