@@ -80,7 +80,7 @@ public static class ConversationTranscript
         systemPromptIntro = LocalPaths.Shorten(systemPromptIntro);
         if (recalledMemory is not null) recalledMemory = LocalPaths.Shorten(recalledMemory);
         if (summary is not null)
-            summary = summary with { Abstract = LocalPaths.Shorten(summary.Abstract), KeyPoints = summary.KeyPoints.Select(LocalPaths.Shorten).ToList() };
+            summary = summary with { Abstract = LocalPaths.Shorten(summary.Abstract), Summary = LocalPaths.Shorten(summary.Summary), KeyPoints = summary.KeyPoints.Select(LocalPaths.Shorten).ToList() };
         var generatedAt = DateTime.Now;
         var sessionStats = usage is null ? "" : FormatSessionStats(usage);
 

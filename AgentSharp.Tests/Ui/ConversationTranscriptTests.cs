@@ -192,6 +192,22 @@ public class ConversationTranscriptTests : IDisposable
     }
 
     [Fact]
+    public void Write_Docx_HasACenteredPageXOfYFooter()
+    {
+        var path = ConversationTranscript.Write(SampleHistory(), "prompt", _dir, "footer.docx");
+        using var archive = System.IO.Compression.ZipFile.OpenRead(path);
+        string Read(string name) { using var r = new StreamReader(archive.GetEntry(name)!.Open()); return r.ReadToEnd(); }
+
+        var footer = Read("word/footer1.xml");
+        Assert.Contains("<w:jc w:val=\"center\"/>", footer);
+        Assert.Contains("PAGE", footer);
+        Assert.Contains("NUMPAGES", footer);
+        Assert.Contains("footerReference", Read("word/document.xml"));
+        Assert.Contains("footer1.xml", Read("word/_rels/document.xml.rels"));
+        Assert.Contains("/word/footer1.xml", Read("[Content_Types].xml"));
+    }
+
+    [Fact]
     public void Write_IncludeToolCalls_AppearsInMarkdownAndDocxFiles()
     {
         var options = new TranscriptOptions(IncludeToolCalls: true);
@@ -273,24 +289,25 @@ public class ConversationTranscriptTests : IDisposable
     [Fact]
     public void Write_PutsTheAbstractAndKeyPointsBeforeTheKeyQuestions()
     {
-        var summary = new TranscriptSummary("We worked out what 2+2 is.", ["The answer is 4.", "No files were changed."], "Anthropic / test-model");
+        var summary = new TranscriptSummary("We worked out what 2+2 is.", "First we asked. Then we answered.", ["The answer is 4.", "No files were changed."], "Anthropic / test-model");
 
         var text = File.ReadAllText(ConversationTranscript.Write(SampleHistory(), "prompt", _dir, "abstract", summary: summary)).Replace("\r\n", "\n");
 
-        Assert.Contains("## Abstract\n\nWe worked out what 2+2 is.\n\n## Key points\n\n- The answer is 4.\n- No files were changed.\n\n"
-            + "_Abstract and key points written by Anthropic / test-model from the session loaded when this was written._\n\n## Question List\n", text);
+        Assert.Contains("## Abstract\n\nWe worked out what 2+2 is.\n\n## Summary\n\nFirst we asked. Then we answered.\n\n## Key points\n\n- The answer is 4.\n- No files were changed.\n\n"
+            + "_Abstract, summary and key points composed by Anthropic / test-model from the session loaded when this was composed._\n\n## Question List\n", text);
         Assert.DoesNotContain("## Abstract", File.ReadAllText(ConversationTranscript.Write(SampleHistory(), "prompt", _dir, "plain2")));
     }
 
     [Fact]
     public void Summarizer_ParsesTheReply_AndSaysWhyWhenItCannot()
     {
-        var (summary, _) = TranscriptSummarizer.Parse("ABSTRACT:\nA short talk.\n\nKEY POINTS:\n- First.\n* Second.\nnot a point", "p / m");
+        var (summary, _) = TranscriptSummarizer.Parse("ABSTRACT:\nA short talk.\n\nSUMMARY:\nLonger.\n\nKEY POINTS:\n- First.\n* Second.\nnot a point", "p / m");
 
         Assert.Equal("A short talk.", summary!.Abstract);
+        Assert.Equal("Longer.", summary.Summary);
         Assert.Equal(["First.", "Second."], summary.KeyPoints);
         Assert.NotNull(TranscriptSummarizer.Parse("just chatter", "p / m").Error);
-        Assert.NotNull(TranscriptSummarizer.Parse("ABSTRACT:\nx\nKEY POINTS:\n", "p / m").Error);
+        Assert.NotNull(TranscriptSummarizer.Parse("ABSTRACT:\nx\nSUMMARY:\ny\nKEY POINTS:\n", "p / m").Error);
     }
 
     [Fact]

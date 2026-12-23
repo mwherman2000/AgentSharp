@@ -83,12 +83,16 @@ internal static class TranscriptWriter
             sb.AppendLine();
             sb.AppendLine(summary.Abstract);
             sb.AppendLine();
+            sb.AppendLine("## Summary");
+            sb.AppendLine();
+            sb.AppendLine(summary.Summary);
+            sb.AppendLine();
             sb.AppendLine("## Key points");
             sb.AppendLine();
             foreach (var point in summary.KeyPoints)
                 sb.AppendLine($"- {point}");
             sb.AppendLine();
-            sb.AppendLine($"_Abstract and key points written by {summary.Source} from the session loaded when this was written._");
+            sb.AppendLine($"_Abstract, summary and key points composed by {summary.Source} from the session loaded when this was composed._");
             sb.AppendLine();
         }
         if (KeyQuestions(qaPairs, kinds, firstNumber, start) is { Length: > 0 } keyQuestions)
@@ -242,9 +246,11 @@ internal static class TranscriptWriter
         {
             body.Append(HeadingParagraph("Abstract", sizeHalfPoints: 28));
             AppendMarkdown(body, summary.Abstract, hyperlinks, quoteDepth: 0);
+            body.Append(HeadingParagraph("Summary", sizeHalfPoints: 28));
+            AppendMarkdown(body, summary.Summary, hyperlinks, quoteDepth: 0);
             body.Append(HeadingParagraph("Key points", sizeHalfPoints: 28));
             AppendMarkdown(body, string.Join("\n", summary.KeyPoints.Select(p => $"- {p}")), hyperlinks, quoteDepth: 0);
-            body.Append(SimpleParagraph($"Abstract and key points written by {summary.Source} from the session loaded when this was written.", default(RunState) with { Italic = true }));
+            body.Append(SimpleParagraph($"Abstract, summary and key points composed by {summary.Source} from the session loaded when this was composed.", default(RunState) with { Italic = true }));
         }
         if (KeyQuestions(qaPairs, kinds, firstNumber, start) is { Length: > 0 } keyQuestions)
         {
@@ -293,13 +299,15 @@ internal static class TranscriptWriter
         var documentRelsXml =
             "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>" +
             "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">" +
-            relationshipsXml + "</Relationships>";
+            relationshipsXml +
+            "<Relationship Id=\"rIdFooter1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer\" Target=\"footer1.xml\"/>" +
+            "</Relationships>";
 
         var documentXml =
             "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>" +
             "<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" " +
             "xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">" +
-            "<w:body>" + body + "<w:sectPr/></w:body></w:document>";
+            "<w:body>" + body + "<w:sectPr><w:footerReference w:type=\"default\" r:id=\"rIdFooter1\"/></w:sectPr></w:body></w:document>";
 
         using var stream = new MemoryStream();
         using (var archive = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
@@ -308,6 +316,7 @@ internal static class TranscriptWriter
             WriteEntry(archive, "_rels/.rels", PackageRelsXml);
             WriteEntry(archive, "word/document.xml", documentXml);
             WriteEntry(archive, "word/_rels/document.xml.rels", documentRelsXml);
+            WriteEntry(archive, "word/footer1.xml", FooterXml);
         }
         return stream.ToArray();
     }
@@ -657,12 +666,26 @@ internal static class TranscriptWriter
     private static string EscapeAttribute(string text) =>
         Escape(text).Replace("\"", "&quot;");
 
+    /// <summary>The footer on every page: "Page 1 of 20", centered, the numbers being live PAGE and NUMPAGES fields.</summary>
+    private const string FooterXml =
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>" +
+        "<w:ftr xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">" +
+        "<w:p><w:pPr><w:jc w:val=\"center\"/></w:pPr>" +
+        "<w:r><w:t xml:space=\"preserve\">Page </w:t></w:r>" +
+        "<w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText xml:space=\"preserve\"> PAGE </w:instrText></w:r>" +
+        "<w:r><w:fldChar w:fldCharType=\"separate\"/></w:r><w:r><w:t>1</w:t></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r>" +
+        "<w:r><w:t xml:space=\"preserve\"> of </w:t></w:r>" +
+        "<w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText xml:space=\"preserve\"> NUMPAGES </w:instrText></w:r>" +
+        "<w:r><w:fldChar w:fldCharType=\"separate\"/></w:r><w:r><w:t>1</w:t></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r>" +
+        "</w:p></w:ftr>";
+
     private const string ContentTypesXml =
         "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>" +
         "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">" +
         "<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>" +
         "<Default Extension=\"xml\" ContentType=\"application/xml\"/>" +
         "<Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/>" +
+        "<Override PartName=\"/word/footer1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml\"/>" +
         "</Types>";
 
     private const string PackageRelsXml =

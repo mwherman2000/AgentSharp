@@ -353,20 +353,20 @@ public class ReplHost
         return false;
     }
 
-    /// <summary>The abstract and key points for a transcript: one model call. If it fails or is cancelled the transcript is written without them.</summary>
+    /// <summary>The abstract, summary and key points for a transcript: one model call. If it fails or is cancelled the transcript is written without them.</summary>
     private async Task<TranscriptSummary?> SummarizeAsync(CancellationToken ct)
     {
-        AnsiConsole.MarkupLine("[grey]Writing the abstract and key points for the transcript...[/]");
+        AnsiConsole.MarkupLine("[grey]Composing the abstract, summary and key points for the transcript...[/]");
         try
         {
             var (summary, error) = await _session.SummarizeForTranscriptAsync(ct);
             if (summary is null)
-                AnsiConsole.MarkupLine($"[yellow]No abstract or key points in the transcript: {Markup.Escape(error ?? "unknown reason")}.[/]");
+                AnsiConsole.MarkupLine($"[yellow]No abstract, summary or key points in the transcript: {Markup.Escape(error ?? "unknown reason")}.[/]");
             return summary;
         }
         catch (OperationCanceledException)
         {
-            AnsiConsole.MarkupLine("[yellow]Abstract and key points skipped (Ctrl+C); the transcript is written without them.[/]");
+            AnsiConsole.MarkupLine("[yellow]Abstract, summary and key points skipped (Ctrl+C); the transcript is written without them.[/]");
             return null;
         }
     }
@@ -738,17 +738,20 @@ public class ReplHost
                     AnsiConsole.MarkupLine("[yellow]Nothing to summarize yet.[/]");
                     break;
                 }
-                AnsiConsole.MarkupLine("[grey]Composing the abstract and key points...[/]");
+                AnsiConsole.MarkupLine("[grey]Composing the abstract, summary and key points...[/]");
                 try
                 {
                     var (abstractSummary, abstractError) = await _session.SummarizeForTranscriptAsync(ct);
                     if (abstractSummary is null)
                     {
-                        AnsiConsole.MarkupLine($"[yellow]No abstract or key points: {Markup.Escape(abstractError ?? "unknown reason")}.[/]");
+                        AnsiConsole.MarkupLine($"[yellow]No abstract, summary or key points: {Markup.Escape(abstractError ?? "unknown reason")}.[/]");
                         break;
                     }
                     AnsiConsole.MarkupLine("[bold]Abstract[/]");
                     AnsiConsole.MarkupLine(Markup.Escape(abstractSummary.Abstract));
+                    AnsiConsole.WriteLine();
+                    AnsiConsole.MarkupLine("[bold]Summary[/]");
+                    AnsiConsole.MarkupLine(Markup.Escape(abstractSummary.Summary));
                     AnsiConsole.WriteLine();
                     AnsiConsole.MarkupLine("[bold]Key points[/]");
                     foreach (var point in abstractSummary.KeyPoints)
@@ -1110,7 +1113,7 @@ public class ReplHost
             .AddRow("/sessions, /ls [[n]] [[query]] [[-chains]]", "List saved conversations, or those whose id contains the query; n shows only the n most recent; -chains shows a nested hierarchy: each top-level session with the earlier sessions it continues (from /compact) nested under it, n counting top-level sessions")
             .AddRow("/find [[n]] <text>", "Search the saved conversations for the text, most recent chain first (each chain from its latest session back through the sessions /compact saved), newest message first; shows the first n hits (default 10) with their session and message number. In double quotes (/find 20 \"fart\") it matches whole words only: the characters either side must not be letters or digits, and a word may contain ' _ - or & between letters or digits (fart's, fart-knocker, snake_fart are not \"fart\"); a search containing a . (\"fart.com\", \"3.14\") is bounded at the start only, so it also finds fart.com.au and 3.14159")
             .AddRow("/status [[--chain]]", "Model, superprompts, handoff stack, tools, token usage, directory. The figures are for this session; --chain adds, on the same line, the figures for the whole chain (this conversation and the earlier sessions /compact saved)")
-            .AddRow("/abstract", "Show an abstract and key points of the conversation as it is now (one model call; the same text a transcript opens with)")
+            .AddRow("/abstract", "Show an abstract, summary and key points of the conversation as it is now (one model call; the same text a transcript opens with)")
             .AddRow("/model", "Show the current provider and model")
             .AddRow("/memory, /mem [[clear [[shared]]]]", "Show memory; clear this Pando Intellectual's, or the shared one")
             .AddRow("/transcribe [[name]] [[Qn]] [[--tools]] [[--thinking|--no-thinking]] [[--chain]] [[--memory]]", "Write a Q&A transcript (<name>.md, or <name>.docx; without a name it is <persona>-transcript-<time>.docx); --tools adds tool calls and results, --thinking (the default) includes thoughts and --no-thinking omits them, --chain adds the turns /compact dropped, --memory includes memories; Qn (or Cn, Sn...) begins at that prompt")

@@ -4,12 +4,12 @@ using AgentSharpLib.Llm;
 
 namespace AgentSharpLib.Transcripts;
 
-/// <summary>The abstract and key points the model wrote for the top of a transcript.</summary>
+/// <summary>The abstract, summary and key points the model wrote for the top of a transcript.</summary>
 /// <param name="Source">Who wrote them, "provider / model", so the transcript can say so.</param>
-public sealed record TranscriptSummary(string Abstract, IReadOnlyList<string> KeyPoints, string Source);
+public sealed record TranscriptSummary(string Abstract, string Summary, IReadOnlyList<string> KeyPoints, string Source);
 
 /// <summary>
-/// Asks the session's own provider, in a fresh context, for an abstract and key points of a conversation. Costs one model
+/// Asks the session's own provider, in a fresh context, for an abstract, summary and key points of a conversation. Costs one model
 /// call over the whole conversation text, so it is only made where one is expected (/save, /exit, /transcribe), never by an
 /// automatic save.
 /// </summary>
@@ -18,16 +18,17 @@ public static class TranscriptSummarizer
     private const int MaxSummaryTokens = 2048;
 
     private static string SystemPrompt(string? assistantName) =>
-        "You write the abstract and key points for the top of a transcript of a conversation between a user and an AI assistant. " +
+        "You write the abstract, summary and key points for the top of a transcript of a conversation between a user and an AI assistant. " +
         (assistantName is null
             ? ""
             : $"The assistant is a persona named {assistantName}: call it {assistantName}, never \"the assistant\". " +
               "Lines in square brackets record a handoff to another persona; after one, call the assistant by the new persona's name. ") +
         "Use only what the transcript says; do not add facts. Reply in exactly this format and nothing else:\n\n" +
         "ABSTRACT:\n<one paragraph of at most 150 words: what the conversation was about, what was done and where it ended>\n\n" +
+        "SUMMARY:\n<two to four paragraphs, 200 to 400 words, telling the conversation in order: the requests, what was done for each and how it ended>\n\n" +
         "KEY POINTS:\n- <a decision, finding, result or open item, one sentence>\n(5 to 10 such lines)";
 
-    /// <summary>The abstract and key points, or null with the reason in <paramref name="error"/>. Never throws, except for the user's own cancellation.</summary>
+    /// <summary>The abstract, summary and key points, or null with the reason in <paramref name="error"/>. Never throws, except for the user's own cancellation.</summary>
     public static async Task<(TranscriptSummary? Summary, string? Error)> SummarizeAsync(
         ILlmClient llm, ConversationHistory history, SessionUsage? usage, string? assistantName = null, CancellationToken ct = default)
     {
@@ -78,16 +79,18 @@ public static class TranscriptSummarizer
     internal static (TranscriptSummary? Summary, string? Error) Parse(string reply, string source)
     {
         var keyAt = reply.IndexOf("KEY POINTS:", StringComparison.OrdinalIgnoreCase);
+        var summaryAt = reply.IndexOf("SUMMARY:", StringComparison.OrdinalIgnoreCase);
         var abstractAt = reply.IndexOf("ABSTRACT:", StringComparison.OrdinalIgnoreCase);
-        if (keyAt < 0 || abstractAt < 0 || abstractAt > keyAt)
-            return (null, "the model's reply was not in the abstract and key points format");
+        if (keyAt < 0 || summaryAt < 0 || abstractAt < 0 || abstractAt > summaryAt || summaryAt > keyAt)
+            return (null, "the model's reply was not in the abstract, summary and key points format");
 
-        var abstractText = reply[(abstractAt + "ABSTRACT:".Length)..keyAt].Trim();
+        var abstractText = reply[(abstractAt + "ABSTRACT:".Length)..summaryAt].Trim();
+        var summaryText = reply[(summaryAt + "SUMMARY:".Length)..keyAt].Trim();
         var points = reply[(keyAt + "KEY POINTS:".Length)..].Split('\n')
             .Select(l => l.Trim()).Where(l => l.StartsWith("- ") || l.StartsWith("* ") || l.StartsWith("• "))
             .Select(l => l[2..].Trim()).Where(l => l.Length > 0).ToList();
-        return abstractText.Length == 0 || points.Count == 0
-            ? (null, "the model's reply had no abstract or no key points")
-            : (new TranscriptSummary(abstractText, points, source), null);
+        return abstractText.Length == 0 || summaryText.Length == 0 || points.Count == 0
+            ? (null, "the model's reply had no abstract, no summary or no key points")
+            : (new TranscriptSummary(abstractText, summaryText, points, source), null);
     }
 }

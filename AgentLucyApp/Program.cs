@@ -296,11 +296,14 @@ while (running)
                     Console.WriteLine("Nothing to summarize yet.");
                     break;
                 }
-                Console.WriteLine("Composing the abstract and key points...");
+                Console.WriteLine("Composing the abstract, summary and key points...");
                 if (await SummarizeAsync(announce: false) is { } shown)
                 {
                     Console.WriteLine("Abstract");
                     Console.WriteLine(shown.Abstract);
+                    Console.WriteLine();
+                    Console.WriteLine("Summary");
+                    Console.WriteLine(shown.Summary);
                     Console.WriteLine();
                     Console.WriteLine("Key points");
                     foreach (var point in shown.KeyPoints)
@@ -662,13 +665,13 @@ void HandleMemory(string? argument)
     Console.WriteLine(target.Clear() ? $"Cleared {name}." : $"{name} has nothing to clear.");
 }
 
-// The abstract and key points for a transcript: one model call. If it fails the transcript is written without them.
+// The abstract, summary and key points for a transcript: one model call. If it fails the transcript is written without them.
 async Task<TranscriptSummary?> SummarizeAsync(bool announce = true)
 {
-    if (announce) Console.WriteLine("Writing the abstract and key points for the transcript...");
+    if (announce) Console.WriteLine("Composing the abstract, summary and key points for the transcript...");
     var (summary, error) = await lucy.SummarizeForTranscriptAsync();
     if (summary is null)
-        Console.WriteLine($"No abstract or key points{(announce ? " in the transcript" : "")}: {error ?? "unknown reason"}.");
+        Console.WriteLine($"No abstract, summary or key points{(announce ? " in the transcript" : "")}: {error ?? "unknown reason"}.");
     return summary;
 }
 
@@ -705,7 +708,7 @@ static void PrintHelp(string agentName)
           /sessions, /ls [n] [query]        List saved conversations, or those whose id contains the query; n shows only the n most recent
           /find [n] <text>                  Search what was said in the saved conversations (quote a word for whole words only)
           /status [--chain]                 Model, superprompts, handoff stack, tools, token usage, directory; --chain adds the whole chain's figures on the same line
-          /abstract                         Show an abstract and key points of the conversation as it is now (one model call)
+          /abstract                         Show an abstract, summary and key points of the conversation as it is now (one model call)
           /model                            Show the current provider and model
           /memory, /mem [clear [shared]]    Show memory; clear {agentName}'s, or the shared one
           /transcribe [name] [Qn] [--tools] [--thinking|--no-thinking] [--chain] [--memory]
