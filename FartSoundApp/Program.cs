@@ -32,13 +32,24 @@ internal static class Program
         {
             Console.WriteLine("Brace yourself...");
             byte[] wav = GenerateFartWav(rng);
-            PlaySound(wav, IntPtr.Zero, SND_SYNC | SND_MEMORY | SND_NODEFAULT);
-            Console.WriteLine("...done. :)");
+            bool played = PlaySound(wav, IntPtr.Zero, SND_SYNC | SND_MEMORY | SND_NODEFAULT);
+            if (!played)
+            {
+                Console.WriteLine("...playback failed (PlaySound returned false). " +
+                    "Is an audio device available?");
+            }
+            else
+            {
+                Console.WriteLine("...done. :)");
+            }
 
             Console.Write("> ");
             string? input = Console.ReadLine();
-            if (string.Equals(input?.Trim(), "q", StringComparison.OrdinalIgnoreCase))
+            if (input is null || string.Equals(input.Trim(), "q", StringComparison.OrdinalIgnoreCase))
             {
+                // input is null when stdin is closed/redirected (e.g. piped or
+                // running non-interactively) -- treat that as "quit" too, rather
+                // than spinning forever re-reading EOF.
                 break;
             }
         }
