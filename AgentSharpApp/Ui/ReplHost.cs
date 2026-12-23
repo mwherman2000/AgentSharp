@@ -302,6 +302,7 @@ public class ReplHost
                         _debugSaveIds[persona] = debugSaveId = _session.SaveName("debugging");
                     if (await _sessions.SaveAsync(history, debugSaveId, handoffState) is not null)
                     {
+                        _session.CreateSaveFolder(debugSaveId);
                         _debugSavedHistory = history;
                         _debugSavedCount = count;
                     }
@@ -347,7 +348,7 @@ public class ReplHost
                 {
                     Console.WriteLine($"\nSystem is shutting down. Session saved: {id}");
                     // No model call (so no abstract or summary): just the .docx, written after the session file so a slow disk cannot lose the session.
-                    try { if (_session.WriteTranscript($"{id}.docx", null, out _, null) is { } transcript) Console.WriteLine($"Transcript written: {transcript}"); }
+                    try { if (_session.WriteSavedTranscript(id, null, out _) is { } transcript) Console.WriteLine($"Transcript written: {transcript}"); }
                     catch { }
                 }
             }
@@ -409,7 +410,7 @@ public class ReplHost
             // Both files are written before anything optional: the provider's token count is a nicety
             // (bounded to a few seconds, and it cannot throw), so it can't hold up or break the save.
             var saveSummary = await SummarizeAsync(ct);
-            var savedTranscriptPath = WriteTranscript($"{sessionId}.docx", saveOptions, saveSummary);
+            var savedTranscriptPath = WriteTranscript(sessionId, saveOptions, saveSummary, saved: true);
             await _session.Loop.RefreshTokenCountAsync(ct);
             WarnIfCountNotExact();
             // The save is already on disk without a count; add the provider's, so /load lists the real figure, not a guess.
@@ -1008,11 +1009,14 @@ public class ReplHost
     /// <see cref="AgentSession.WriteTranscript"/>) and returns its path, or reports
     /// the problem and returns null.
     /// </summary>
-    private string? WriteTranscript(string name, TranscriptOptions? options = null, TranscriptSummary? summary = null)
+    private string? WriteTranscript(string name, TranscriptOptions? options = null, TranscriptSummary? summary = null, bool saved = false)
     {
         try
         {
-            var written = _session.WriteTranscript(name, options, out var chainNote, summary);
+            string? chainNote;
+            var written = saved
+                ? _session.WriteSavedTranscript(name, options, out chainNote, summary)
+                : _session.WriteTranscript(name, options, out chainNote, summary);
             if (chainNote is not null)
                 AnsiConsole.MarkupLine($"[grey]{Markup.Escape(chainNote)}[/]");
             return written;
@@ -1235,7 +1239,7 @@ public class ReplHost
 
     /// <summary>Whether /save under this id would replace a saved session or its transcript.</summary>
     private bool SaveTargetsExist(string id) =>
-        _sessions.Exists(id) || (ConversationTranscript.PathFor(_session.Project.WorkingDirectory, id + ".docx") is { } docx && File.Exists(docx));
+        _sessions.Exists(id) || File.Exists(_session.SavedTranscriptPath(id));
 
     /// <summary>Shared by both /help tables so their columns line up.</summary>
     private const int CommandColumnWidth = 24;

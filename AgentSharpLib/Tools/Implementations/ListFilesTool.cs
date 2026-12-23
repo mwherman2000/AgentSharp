@@ -46,7 +46,7 @@ public class ListFilesTool : ToolBase
             recursive = true;
         }
 
-        path = Path.GetFullPath(path);
+        path = ToolWorkingDirectory.ResolveExisting(path);
 
         if (File.Exists(path))
             return Task.FromResult(ToolResult.Error(

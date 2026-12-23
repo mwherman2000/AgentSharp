@@ -532,7 +532,7 @@ async Task<bool> SaveAsync(string? id, bool recordStatus = false)
     // Saving under a name that is already taken replaces that session and its transcript for good, so ask first --
     // before the checkpoint turn, which would otherwise be spent on a save that is declined.
     if (id is not null
-        && (sessions.Exists(id) || (ConversationTranscript.PathFor(lucy.Project.WorkingDirectory, id + ".docx") is { } docx && File.Exists(docx))))
+        && (sessions.Exists(id) || File.Exists(lucy.SavedTranscriptPath(id))))
     {
         if (!ConfirmOverwrite($"'{id}' (the saved session and/or its .docx transcript)"))
         {
@@ -567,7 +567,7 @@ async Task<bool> SaveAsync(string? id, bool recordStatus = false)
     // Both files are written before anything optional: the provider's token count is a nicety (bounded to a few
     // seconds, and it cannot throw), so it can't hold up or break the save.
     var saveSummary = await SummarizeAsync();
-    var savedPath = TryWriteTranscript($"{savedId}.docx", saveOptions, saveSummary);
+    var savedPath = TryWriteTranscript(savedId, saveOptions, saveSummary, saved: true);
     await lucy.Loop.RefreshTokenCountAsync();
     Console.WriteLine($"Session saved: {savedId} ({lucy.History.Count} messages, {lucy.History.QuestionCount} questions, {lucy.Loop.DescribeTokenCount()})");
     if (savedPath is { } path)
@@ -592,7 +592,7 @@ async Task<bool> AddStatusToLastSaveAsync()
         Console.WriteLine($"Could not add the status to session '{last.Id}'.");
         return false;
     }
-    var written = TryWriteTranscript($"{last.Id}.docx", last.Options, last.Summary) is not null;
+    var written = TryWriteTranscript(last.Id, last.Options, last.Summary, saved: true) is not null;
     if (rows is not null) PrintExitReport(last.Summary, rows);
     return written;
 }
@@ -760,11 +760,14 @@ async Task<TranscriptSummary?> SummarizeAsync(bool announce = true, string? guid
     return summary;
 }
 
-string? TryWriteTranscript(string name, TranscriptOptions? options = null, TranscriptSummary? summary = null)
+string? TryWriteTranscript(string name, TranscriptOptions? options = null, TranscriptSummary? summary = null, bool saved = false)
 {
     try
     {
-        var written = lucy.WriteTranscript(name, options, out var chainNote, summary);
+        string? chainNote;
+        var written = saved
+            ? lucy.WriteSavedTranscript(name, options, out chainNote, summary)
+            : lucy.WriteTranscript(name, options, out chainNote, summary);
         if (chainNote is not null)
             Console.WriteLine(chainNote);
         return written;

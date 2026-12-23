@@ -1176,7 +1176,7 @@ public class AgentLoop
                 continue;
 
             string abs;
-            try { abs = Path.GetFullPath(pathProp.GetString()!); }
+            try { abs = ToolWorkingDirectory.ResolveForWrite(pathProp.GetString()!); }
             catch { continue; }
 
             var n = (_fileWriteCounts.TryGetValue(abs, out var c) ? c : 0) + 1;
@@ -1210,7 +1210,7 @@ public class AgentLoop
             _output.Warning($"The model has written the same file {count} times this turn -- nudging it to stop and verify.");
             AddUserPrompt(
                 $"You have called write_file for \"{tripped}\" {count} times this turn. {diskState} " +
-                $"The file tools resolve a relative path against the working directory {Directory.GetCurrentDirectory()}; " +
+                $"The file tools resolve a relative path against the working directory {ToolWorkingDirectory.Current}; " +
                 "a `cd` inside a run_shell command does not move them, so a cd'd script can look somewhere other than " +
                 "where the file actually is. Stop rewriting this file. Confirm it with read_file or list_files on the " +
                 "absolute path above; if a script cannot see it, fix the path the script uses.",

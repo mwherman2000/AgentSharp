@@ -17,7 +17,8 @@ public class AutoSaveTests : IDisposable
     public void Dispose()
     {
         if (Directory.Exists(_dir)) Directory.Delete(_dir, true);
-        foreach (var t in Directory.GetFiles(Directory.GetCurrentDirectory(), "*-20??-??-??_??-??-??-*.docx")) File.Delete(t);
+        // Each save has a folder of its own in the project directory, holding its transcript.
+        foreach (var folder in Directory.GetDirectories(Directory.GetCurrentDirectory(), "*-20??-??-??_??-??-??-*")) Directory.Delete(folder, true);
     }
 
     private static StreamEvent[] Reply(string text) => [new TextDelta(text), new StreamDone("end_turn")];
@@ -34,7 +35,7 @@ public class AutoSaveTests : IDisposable
         : [];
 
     private static string[] Transcripts(string pattern) =>
-        Directory.GetFiles(Directory.GetCurrentDirectory(), pattern).Select(f => Path.GetFileName(f)).Order().ToArray();
+        Directory.GetFiles(Directory.GetCurrentDirectory(), pattern, SearchOption.AllDirectories).Select(f => Path.GetFileName(f)).Order().ToArray();
 
     [Fact]
     public void FileStamp_Is24HourWithTheZone_AndHasNoCharactersAWindowsFileNameCannotHold()

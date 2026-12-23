@@ -54,7 +54,7 @@ public class ReadFileTool : ToolBase
         var limit = GetOptionalInt(input, "limit", 2000);
         var raw = GetOptionalBool(input, "raw", false);
 
-        var path = Path.GetFullPath(requestedPath);
+        var path = ToolWorkingDirectory.ResolveExisting(requestedPath);
 
         if (!File.Exists(path))
             return ToolResult.Error($"File not found: {path}" + FileNotFoundNote(requestedPath, path));

@@ -103,7 +103,7 @@ public abstract class ToolBase : ITool
         if (Path.IsPathRooted(requestedPath))
             return string.Empty;
         return $"\n(\"{requestedPath}\" was resolved against the working directory " +
-               $"{Directory.GetCurrentDirectory()}; a shell command that cd's into a " +
+               $"{ToolWorkingDirectory.Current}; a shell command that cd's into a " +
                "subdirectory resolves the same relative path to a different location)";
     }
 
@@ -131,7 +131,7 @@ public abstract class ToolBase : ITool
         if (Path.IsPathRooted(requestedPath))
             return string.Empty;
 
-        var cwd = Directory.GetCurrentDirectory();
+        var cwd = ToolWorkingDirectory.Current;
         var parent = Path.GetDirectoryName(resolvedPath);
 
         if (parent is not null && Directory.Exists(parent))

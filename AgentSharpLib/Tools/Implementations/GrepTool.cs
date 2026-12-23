@@ -85,7 +85,7 @@ public class GrepTool : ToolBase
         if (binaryMode is not ("binary" or "text" or "skip"))
             return ToolResult.Error($"binary_files must be 'binary', 'text' or 'skip', not '{binaryMode}'.");
 
-        searchPath = Path.GetFullPath(searchPath);
+        searchPath = ToolWorkingDirectory.ResolveExisting(searchPath);
 
         var isFile = File.Exists(searchPath);
         if (!isFile && !Directory.Exists(searchPath))

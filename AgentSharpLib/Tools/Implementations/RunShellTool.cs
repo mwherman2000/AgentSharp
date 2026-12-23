@@ -14,6 +14,7 @@ public partial class RunShellTool : ToolBase
     public override string Name => "run_shell";
     public override string Description =>
         "Execute a shell command and return its stdout and stderr. " +
+        "Once the conversation has been saved it has a temp folder for scratch files: TEMP, TMP, TMPDIR and AGENTSHARP_TEMP point at it in the command. " +
         ShellGuidance(FindShell()) + " " +
         "Set shell to \"powershell\" to run the command in PowerShell (pwsh) instead of bash: the command text is passed to it as it is, with no bash quoting in the way " +
         "(in bash, \"$x\" is expanded before pwsh sees it). " +
@@ -43,7 +44,9 @@ public partial class RunShellTool : ToolBase
     public override async Task<ToolResult> ExecuteAsync(JsonElement input, CancellationToken ct = default)
     {
         var command = GetRequiredString(input, "command");
-        var workingDir = GetOptionalString(input, "working_directory") ?? Directory.GetCurrentDirectory();
+        var workingDir = GetOptionalString(input, "working_directory") is { } asked
+            ? ToolWorkingDirectory.ResolveExisting(asked)
+            : ToolWorkingDirectory.Current;
         // Reported back in every result so a model can see the shell's actual
         // starting directory. The file tools resolve relative paths against this
         // same directory -- but a `cd` *inside* the command string moves the shell
@@ -81,6 +84,10 @@ public partial class RunShellTool : ToolBase
                     CreateNoWindow = true
                 }
             };
+
+            if (ToolWorkingDirectory.Temp is { } temp && Directory.Exists(temp))
+                foreach (var variable in new[] { "TEMP", "TMP", "TMPDIR", "AGENTSHARP_TEMP" })
+                    process.StartInfo.Environment[variable] = temp;
 
             process.Start();
 

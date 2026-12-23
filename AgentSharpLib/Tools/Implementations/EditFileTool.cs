@@ -34,7 +34,7 @@ public class EditFileTool : ToolBase
         var oldString = GetRequiredString(input, "old_string");
         var newString = GetRequiredString(input, "new_string");
 
-        var path = Path.GetFullPath(requestedPath);
+        var path = ToolWorkingDirectory.ResolveExisting(requestedPath);
 
         if (!File.Exists(path))
             return ToolResult.Error($"File not found: {path}" + FileNotFoundNote(requestedPath, path));
