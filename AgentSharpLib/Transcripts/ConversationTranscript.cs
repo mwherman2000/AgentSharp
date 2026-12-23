@@ -186,7 +186,7 @@ public static class ConversationTranscript
                 currentAskedAt = message.Timestamp;
                 currentKind = message.Kind;
                 currentQuestion = CapitalizeFirstLetter(text);
-                if (persona is not null && message.Kind is PromptKind.Std or PromptKind.Ini)
+                if (persona is not null && message.Kind is PromptKind.Std or PromptKind.Ini or PromptKind.Chk)
                     currentQuestion = $"{persona}> {currentQuestion}";
                 segments = new List<AnswerSegment>();
             }

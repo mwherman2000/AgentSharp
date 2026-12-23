@@ -370,16 +370,38 @@ public class AgentLoopSendAsyncTests
     public class EchoRecorder : System.Reflection.DispatchProxy
     {
         public List<(PromptKind Kind, int Number, string Text)> Echoes { get; } = new();
+        public List<string?> Speakers { get; } = new();
         public List<string> Warnings { get; } = new();
 
         protected override object? Invoke(System.Reflection.MethodInfo? targetMethod, object?[]? args)
         {
             if (targetMethod?.Name == nameof(AgentSharpLib.Output.IAgentOutput.SystemPrompt))
+            {
                 Echoes.Add(((PromptKind)args![0]!, (int)args[1]!, (string)args[2]!));
+                Speakers.Add(args.Length > 3 ? (string?)args[3] : null);
+            }
             if (targetMethod?.Name == nameof(AgentSharpLib.Output.IAgentOutput.Warning))
                 Warnings.Add((string)args![0]!);
             return null;
         }
+    }
+
+    [Fact]
+    public async Task ACheckpoint_IsEchoedUnderThePersonasName_ButALoopNudgeIsNot()
+    {
+        var output = System.Reflection.DispatchProxy.Create<AgentSharpLib.Output.IAgentOutput, EchoRecorder>();
+        var recorder = (EchoRecorder)(object)output;
+        var llm = new FakeLlmClient()
+            .Enqueue(TextResponse("partial", stopReason: "max_tokens"))
+            .Enqueue(TextResponse(" done"))
+            .Enqueue(TextResponse("resumed ok"));
+        var loop = new AgentLoop(llm, new ToolRegistry(), new ApprovalGate(), "system prompt", output: output, toolScope: new ToolScope { Persona = "andy" });
+
+        await loop.RunTurnNonStreamingAsync("go");                                            // 1 typed, 2 sys nudge
+        await loop.RunTurnNonStreamingAsync("Resumed (/load) now", kind: PromptKind.Chk);     // 3 chk
+
+        Assert.Null(recorder.Speakers[0]);                    // sys stays "sys>"
+        Assert.Equal("Andy Pando", recorder.Speakers[1]);     // chk shows who it was made with
     }
 
     [Fact]

@@ -1,3 +1,4 @@
+using AgentSharpLib.Context;
 using AgentSharpLib.Llm;
 using AgentSharpLib.Network;
 using AgentSharpLib.Output;
@@ -416,7 +417,11 @@ public class AgentLoop
         _history.AddUserMessage(text, kind);
         // An Ini prompt is echoed by the session before the turn header, where a typed prompt appears.
         if (kind is not (PromptKind.Std or PromptKind.Ini))
-            _output.SystemPrompt(kind, _history.QuestionCount, text);
+        {
+            // A checkpoint is shown under the name of the persona it was made with, as a typed prompt is ("19 Andy Pando> ...").
+            var speaker = kind == PromptKind.Chk && _toolScope?.Persona is { Length: > 0 } persona ? SystemPromptBuilder.ResolveAgentName(persona) : null;
+            _output.SystemPrompt(kind, _history.QuestionCount, text, speaker);
+        }
     }
 
     public async Task<string> RunTurnStreamingAsync(string userMessage, CancellationToken ct = default, PromptKind kind = PromptKind.Std)
