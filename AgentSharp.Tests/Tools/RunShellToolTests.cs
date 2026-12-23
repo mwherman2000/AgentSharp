@@ -75,6 +75,7 @@ public class RunShellToolTests
 
         Assert.Contains("unquoted backslash is eaten by bash", guidance);
         Assert.Contains("./x.ps1", guidance);
+        Assert.Contains("python, not python3", guidance);
     }
 
     [Fact]

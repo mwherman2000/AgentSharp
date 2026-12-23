@@ -205,7 +205,8 @@ public partial class RunShellTool : ToolBase
         if (shell.EndsWith("bash.exe", StringComparison.OrdinalIgnoreCase))
             return "The shell is Git Bash on Windows, not cmd.exe or PowerShell: use Unix commands and syntax, " +
                    "with forward slashes in paths (C:/dir/file); an unquoted backslash is eaten by bash, so .\\x.ps1 reaches the program as .x.ps1 (write ./x.ps1). Do not use cmd.exe commands such as " +
-                   "dir /b, findstr or find /c (here find is Unix find, and /c is the whole C: drive).";
+                   "dir /b, findstr or find /c (here find is Unix find, and /c is the whole C: drive). " +
+                   "Run Python as python, not python3: on Windows python3 is usually the Microsoft Store stub, which fails with exit code 49 (\"Python was not found\").";
 
         return "The shell is bash: use Unix commands and syntax.";
     }

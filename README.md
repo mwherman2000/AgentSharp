@@ -296,7 +296,7 @@ Every tool declares a `ToolRiskLevel`:
 | `timeout_ms` | Optional; default 30000. |
 
 By default the command runs in **bash** (Git Bash on Windows, so use Unix syntax and forward slashes in paths; `cmd.exe` is never used). An unquoted backslash is eaten by bash:
-`pwsh -File .\x.ps1` reaches `pwsh` as `.x.ps1` and fails with "not recognized as the name of a script file", so write `./x.ps1`.
+`pwsh -File .\x.ps1` reaches `pwsh` as `.x.ps1` and fails with "not recognized as the name of a script file", so write `./x.ps1`. Likewise run Python as `python`, not `python3`: on Windows `python3` is usually the Microsoft Store stub, which exits with code 49 ("Python was not found").
 Bash looks at the command before anything it starts does, and it expands `$` inside double quotes. So this fails, because bash replaces `$b` with
 nothing and PowerShell receives `[0..3]`:
 
