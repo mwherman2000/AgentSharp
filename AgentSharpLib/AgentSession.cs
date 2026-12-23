@@ -328,6 +328,9 @@ public sealed class AgentSession
 
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             using var slots = new SemaphoreSlim(MaxParallelCalls);
+            // One writer at a time on the console: the first target's live output, each replay and the other targets' tool lines all take it.
+            var consoleLock = new object();
+            var liveOutput = new LockedAgentOutput(Output, consoleLock);
             // Task.Run, so that no target's synchronous start (building its prompt, the first request) holds up the others starting.
             var tasks = new List<Task<(string Persona, string Reply, ConversationHistory History, RecordingAgentOutput? Recording)>>();
             if (parallel)
@@ -339,7 +342,7 @@ public sealed class AgentSession
                 {
                     if (!parallel) { var (key, index) = (keys[i], i); tasks.Add(Task.Run(() => AskAsync(key, index))); }
                     var done = await tasks[i];
-                    done.Recording?.Replay(Output);
+                    if (done.Recording is { } recorded) { lock (consoleLock) recorded.Replay(Output); }
                     foreach (var message in done.History.Messages.Skip(startCount))
                         main.AddRestored(message);
                     results.Add(new CallResult(done.Persona, done.Reply));
@@ -366,7 +369,7 @@ public sealed class AgentSession
                     var own = main.Copy(startCount, extraPrompts: index);
                     var name = SystemPromptBuilder.ResolveAgentName(key);
                     var recording = index == 0 || !parallel ? null : new RecordingAgentOutput();
-                    IAgentOutput output = recording ?? Output;
+                    IAgentOutput output = recording is not null ? recording : liveOutput;
 
                     var reason = $"called to answer one prompt; control returns to {issuer} by itself afterwards, so do not hand off or return";
                     var handoffRecord = $"Handoff: {issuerName} -> {name} ({reason}). Handoff stack: " +
@@ -375,8 +378,8 @@ public sealed class AgentSession
                         handoffContext: HandoffContextText(issuer, issuerName, key, reason, returning: false), returnTo: null, handoffStack: stack).Build();   // no "return" to offer: the call hands control back itself
                     var loop = new AgentLoop(Llm, Tools, Approval, systemPrompt, own, MaxTokens, MaxIterations, output, Usage,
                         toolScope: new ToolScope { Persona = key }, identityReminder: IdentityReminderFor(key));
-                    loop.OnToolStart += (toolName, summary) => OnToolStart?.Invoke(toolName, summary);
-                    loop.OnToolEnd += (toolName, result) => OnToolEnd?.Invoke(toolName, result);
+                    loop.OnToolStart += (toolName, summary) => { lock (consoleLock) OnToolStart?.Invoke(toolName, summary); };
+                    loop.OnToolEnd += (toolName, result) => { lock (consoleLock) OnToolEnd?.Invoke(toolName, result); };
 
                     own.AddHandoffRecord(handoffRecord);
                     output.Handoff(handoffRecord);

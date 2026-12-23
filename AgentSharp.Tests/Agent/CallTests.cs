@@ -206,6 +206,70 @@ public class CallTests
         Assert.Equal(AgentSession.MaxParallelCalls, llm.MostInFlight);
     }
 
+    /// <summary>Notes if two threads are ever inside it at once, which on a console would be interleaved lines.</summary>
+    private sealed class OverlapDetectingOutput : AgentSharpLib.Output.IAgentOutput
+    {
+        private int _inside;
+        public int Overlaps;
+        public int Writes;
+        private void Enter()
+        {
+            if (Interlocked.Increment(ref _inside) > 1) Interlocked.Increment(ref Overlaps);
+            Interlocked.Increment(ref Writes);
+            Thread.Sleep(1);   // long enough for another writer to arrive if nothing stops it
+            Interlocked.Decrement(ref _inside);
+        }
+        public void Text(string text) => Enter();
+        public void LineBreak() => Enter();
+        public void Trace(string text) => Enter();
+        public void Info(string message) => Enter();
+        public void Warning(string message) => Enter();
+        public void Error(string message) => Enter();
+        public void TransientError(Exception exception) => Enter();
+        public void Handoff(string message) => Enter();
+        public void ToolAutoApproved(string toolName) => Enter();
+        public void ToolSkipped(string toolTypeName, string reason) => Enter();
+        public void SubAgentStarted(string name, string task, bool inBatch) => Enter();
+        public void SubAgentFinished(string name, AgentSharpLib.Agent.MultiAgent.SubAgentStatus status, bool inBatch) => Enter();
+        public void SubAgentBatchStarted(int count, int maxConcurrent) => Enter();
+        public void SubAgentBatchFinished(int count) => Enter();
+    }
+
+    [Fact]
+    public void LockedAgentOutput_LetsOneWriterInAtATime()
+    {
+        var inner = new OverlapDetectingOutput();
+        var gate = new object();
+        var locked = new AgentSharpLib.Output.LockedAgentOutput(inner, gate);
+
+        Parallel.For(0, 8, i => { for (var n = 0; n < 5; n++) locked.Text("x"); });
+
+        Assert.Equal(40, inner.Writes);
+        Assert.Equal(0, inner.Overlaps);
+    }
+
+    [Fact]
+    public async Task AParallelCall_NeverWritesToTheConsoleFromTwoTargetsAtOnce_EvenWhenLaterTargetsReportToolUse()
+    {
+        var output = new OverlapDetectingOutput();
+        // Ray (first, live) streams many chunks; the others call a tool first, which the UI reports through OnToolStart as it happens.
+        var llm = new ByPersonaLlm(r =>
+        {
+            if (r.SystemPrompt.Contains("You are Ray")) return [.. Enumerable.Range(0, 30).Select(i => (StreamEvent)new TextDelta($"chunk {i} ")), new StreamDone("end_turn")];
+            var toolAnswered = r.Messages.Any(m => m.Role == AgentSharpLib.Llm.MessageRole.User && m.Content.OfType<AgentSharpLib.Llm.ToolResultBlock>().Any());
+            return toolAnswered
+                ? Reply("done")
+                : [new ToolUseStart("t1", "think"), new ToolInputDelta("{\"thought\":\"hmm\"}"), new ToolUseEnd(), new StreamDone("tool_use")];
+        });
+        var session = await Isolated(llm).WithSuperPrompt("andy").WithOutput(output).BuildAsync();
+        session.OnToolStart += (_, _) => output.Info("tool");   // what the REPL does: print a line
+
+        await session.CallAsync(["ray", "donald", "fed", "airia"], "What is 2+2?");
+
+        Assert.True(output.Writes > 30);
+        Assert.Equal(0, output.Overlaps);
+    }
+
     [Fact]
     public async Task ACalledPersona_IsNotOfferedTheReturnTarget_BecauseTheCallHandsControlBackItself()
     {
