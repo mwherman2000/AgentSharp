@@ -147,6 +147,9 @@ while (running)
         var argument = parts.Length > 1 ? parts[1] : null;
         switch (parts[0].ToLowerInvariant())
         {
+            case "/exit" or "/quit" or "/q" when string.Equals(argument, "--abort", StringComparison.OrdinalIgnoreCase):
+                running = false;   // /exit --abort is /abort: no save, no transcript
+                break;
             case "/exit" or "/quit" or "/q":
                 // Quitting saves first, exactly as /save does (checkpoint turn, session, .docx transcript).
                 // If the save did not happen (Ctrl+C during the checkpoint, a write error) stay, so nothing is lost:
@@ -159,6 +162,10 @@ while (running)
                     Console.WriteLine("Not exiting: the session was not saved. Type /exit to try again, or press Ctrl+C at the prompt to quit without saving.");
                     break;
                 }
+                running = false;
+                break;
+            case "/abort":
+                // Quit at once: no checkpoint, no session file, no transcript, no status. Whatever was saved earlier stays.
                 running = false;
                 break;
             case "/help" or "/h" or "/?":
@@ -735,6 +742,7 @@ static void PrintHelp(string agentName)
                                             --tools adds tool calls and results, --thinking (default) keeps thoughts, --no-thinking omits,
                                             --chain adds the turns /compact dropped, --memory includes memories,
                                             Qn (or Cn, Sn...) begins at that prompt
+          /abort, /exit --abort              Quit at once without the save /exit does: no checkpoint, session or transcript
           /exit, /quit, /q                  Do a /save (checkpoint, session and .docx transcript), then quit; if the save fails it stays (retry, or Ctrl+C at the prompt to quit without saving)
           Ctrl+C                            Interrupt {agentName} mid-reply (at the prompt: quit)
 

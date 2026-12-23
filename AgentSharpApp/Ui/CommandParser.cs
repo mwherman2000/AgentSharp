@@ -9,6 +9,7 @@ public enum CommandType
     None,       // Regular message, not a command
     Help,
     Exit,
+    Abort,
     Clear,
     Handoff,
     Call,
@@ -78,6 +79,7 @@ public static class CommandParser
         {
             "help" or "h" or "?" => new ParsedCommand(CommandType.Help),
             "exit" or "quit" or "q" => new ParsedCommand(CommandType.Exit),
+            "abort" => new ParsedCommand(CommandType.Abort),
             "clear" or "cls" => new ParsedCommand(CommandType.Clear, argument),
             "handoff" => new ParsedCommand(CommandType.Handoff, argument),
             "call" => new ParsedCommand(CommandType.Call, argument),

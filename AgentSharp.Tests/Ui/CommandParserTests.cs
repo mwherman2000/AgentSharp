@@ -12,6 +12,7 @@ public class CommandParserTests
     [InlineData("/exit", CommandType.Exit)]
     [InlineData("/quit", CommandType.Exit)]
     [InlineData("/q", CommandType.Exit)]
+    [InlineData("/abort", CommandType.Abort)]
     [InlineData("/clear", CommandType.Clear)]
     [InlineData("/cls", CommandType.Clear)]
     [InlineData("/return", CommandType.Return)]

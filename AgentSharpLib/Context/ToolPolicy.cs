@@ -5,12 +5,12 @@ namespace AgentSharpLib.Context;
 /// narrows what a persona gets: with neither line the persona has every tool the session has.
 /// <para><see cref="Allow"/> is the allow-list (null: every tool); <see cref="Deny"/> is removed from whatever
 /// that leaves, and wins when a tool is in both. The <c>handoff</c> tool is never restricted, so a persona that is
-/// given a narrow set can still hand the conversation on or back.</para>
+/// given a narrow set can still hand the conversation on or back; neither is <c>current_time</c>, which only reads the clock.</para>
 /// </summary>
 public sealed record ToolPolicy(IReadOnlyList<string>? Allow, IReadOnlyList<string> Deny)
 {
     /// <summary>Tools no policy can remove, so a restricted persona can always give the conversation back.</summary>
-    public static readonly IReadOnlyList<string> AlwaysAvailable = ["handoff"];
+    public static readonly IReadOnlyList<string> AlwaysAvailable = ["handoff", "current_time"];
 
     /// <summary>No restriction.</summary>
     public static readonly ToolPolicy Unrestricted = new(null, []);

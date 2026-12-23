@@ -453,6 +453,8 @@ public class ReplHost
                 break;
 
             case CommandType.Exit:
+                if (string.Equals(command.Argument?.Trim(), "--abort", StringComparison.OrdinalIgnoreCase))
+                    return false;   // /exit --abort is /abort: no save, no transcript
                 // Quitting saves first, exactly as /save does (checkpoint turn, session, .docx transcript), under the
                 // default name. An empty conversation has nothing worth saving.
                 // If the save did not happen (Ctrl+C during the checkpoint, a write error) stay, so nothing is lost:
@@ -466,6 +468,10 @@ public class ReplHost
                     AnsiConsole.MarkupLine("[yellow]Not exiting: the session was not saved. Type /exit to try again, or press Ctrl+C at the prompt to quit without saving.[/]");
                     break;
                 }
+                return false;
+
+            case CommandType.Abort:
+                // Quit at once: no checkpoint, no session file, no transcript, no status. Whatever was saved earlier stays.
                 return false;
 
             case CommandType.History:
@@ -1151,6 +1157,7 @@ public class ReplHost
             .AddRow("/clear, /cls [[persona]] [[prompt]]", $"Start a new conversation; optionally switch Pando Intellectual ({string.Join(", ", SystemPromptBuilder.AvailableSuperPrompts)}); /clear <saved-session-id> is /load <saved-session-id>")
             .AddRow("/personas [[n]] [[filter]]", "List the Pando Intellectuals, including ones created with create_digital (the alchemist's tool), or those whose name, nickname, alias, superprompt or role contains the filter; most used first, and n shows only the first n")
             .AddRow("/handoff <persona> [[prompt]]", "Hand the conversation, with its history, to another Pando Intellectual, then submit the optional prompt to it; shows the handoff stack")
+            .AddRow("/abort", "(also /exit --abort) Quit at once without the save /exit does: no checkpoint, session or .docx transcript (anything saved earlier stays)")
             .AddRow("/call [[--noparallel]] <personas> <prompt>", $"Put the prompt to each listed Pando Intellectual (nicknames, aliases or groups) at the same time, each starting from the conversation as it is now and independent of the others; at most {AgentSession.MaxParallelCalls} answer at a time. Each prompt and answer is recorded in the history and control returns to the caller. --noparallel runs them one after another (for testing). The model's call tool is limited to Connie")
             .AddRow("  /call groups", Markup.Escape(PersonaGroups.Summary) + ". The location groups follow the time zone each superprompt states; a group leaves out the caller")
             .AddRow("/return [[reason]]", "Hand the conversation back to the Pando Intellectual that handed it over (the same history continues); shows the handoff stack. The stack is saved with /save and restored by /load")

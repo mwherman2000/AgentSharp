@@ -58,6 +58,7 @@ public static class CommandLineParser
         ("/help", "Show commands"),
         ("/? <query>", "Ask the answer engine: sends the prompt \"ask_answer_engine <query>\""),
         ("/exit", "Exit the agent"),
+        ("/abort (or /exit --abort)", "Exit the agent at once, with no autosave and no transcript"),
         ("/clear [persona] [prompt]", "Start a new conversation, optionally as another Pando Intellectual and with a first prompt"),
         ("/personas [n] [filter]", "List the Pando Intellectuals, or those whose name, nickname, alias or superprompt contains the filter; n for the first n"),
         ("/handoff <persona> [prompt]", "Hand the conversation, with its history, to another Pando Intellectual"),

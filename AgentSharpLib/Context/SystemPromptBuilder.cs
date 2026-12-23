@@ -155,7 +155,7 @@ public class SystemPromptBuilder
         sb.AppendLine($"- Is git repo: {_project.IsGitRepo}");
         if (_project.GitBranch is not null)
             sb.AppendLine($"- Git branch: {_project.GitBranch}");
-        // The date only, never the time: the system prompt comes first in the provider's prompt cache, so a clock time that
+        // The date only, never the time (the current_time tool gives it): the system prompt comes first in the provider's prompt cache, so a clock time that
         // changes every minute would make a restarted or reloaded session re-write its whole cached conversation.
         sb.AppendLine($"- Current date: {LocalTime.Format(DateTime.Now, LocalTime.Date)}");
 
