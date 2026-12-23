@@ -2,6 +2,8 @@ using System.Globalization;
 using System.Text.Json;
 using AgentSharpLib.Llm;
 
+using AgentSharpLib.Context;
+
 namespace AgentSharpLib;
 
 /// <summary>What the CLI was asked to do.</summary>
@@ -59,6 +61,7 @@ public static class CommandLineParser
         ("/clear [persona] [prompt]", "Start a new conversation, optionally as another Pando Intellectual and with a first prompt"),
         ("/personas [n] [filter]", "List the Pando Intellectuals, or those whose name, nickname, alias or superprompt contains the filter; n for the first n"),
         ("/handoff <persona> [prompt]", "Hand the conversation, with its history, to another Pando Intellectual"),
+        ("/call [--noparallel] <personas> <prompt>", $"Put the prompt to each listed Pando Intellectual (nicknames, aliases or groups: {PersonaGroups.Summary}) at the same time, each starting from the conversation as it is now and independent of the others; control returns to the caller. --noparallel runs them one after another"),
         ("/return [reason]", "Hand it back to the Pando Intellectual that handed it over"),
         ("/compact -N | +N | N", "Drop the oldest turns (-N drops N%, +N keeps N%)"),
         ("/save [id]", "Save the session"),

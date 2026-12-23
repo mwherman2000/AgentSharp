@@ -210,6 +210,22 @@ while (running)
                 if (handoffParts.Length > 1)
                     await RunTurnAsync(handoffParts[1]);
                 break;
+            case "/call":
+                // /call <persona list> <prompt>: each listed persona (or group) answers the prompt, independently and at the same time; control stays with this one.
+                if (!CallRequest.TryParse(argument, PersonaRegistry.Current, out var callRequest))
+                {
+                    Console.WriteLine($"Usage: /call [--noparallel] <persona> [<persona> ...] <prompt> (personas are nicknames or aliases; the prompt is everything after the last one). Groups: {string.Join(", ", PersonaGroups.Names)}");
+                    break;
+                }
+                try
+                {
+                    await lucy.CallWithToolAsync(callRequest!.Personas, callRequest.Prompt, parallel: callRequest.Parallel);
+                }
+                catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or HttpRequestException)
+                {
+                    Console.WriteLine(ex.Message);
+                }
+                break;
             case "/return":
                 // Hand the conversation back to the persona that handed it over: /return [reason].
                 if (lucy.HandoffStack.Count == 0)
@@ -699,6 +715,9 @@ static void PrintHelp(string agentName)
           /? <query>                        Ask the answer engine: sends the prompt "ask_answer_engine <query>"
           /clear, /cls [persona] [prompt]   Start a new conversation with {agentName}, or with another persona (for example alchemist)
           /personas [n] [filter]            List the Pando Intellectuals, including ones created with create_digital; a filter matches names, aliases and superprompt text; most used first, n shows the first n
+          /call [--noparallel] <personas> <prompt>  Put the prompt to each listed persona (nicknames, aliases or groups) at the same time, each independent of the others;
+                                            at most {AgentSession.MaxParallelCalls} at a time; control returns to this one. --noparallel runs them one after another.
+                                            Groups: {PersonaGroups.Summary}
           /handoff <persona> [prompt]       Hand this conversation, with its history, to another persona, then submit the optional prompt to it
           /return [reason]                  Hand it back to the persona that handed it over (the stack is saved with /save)
           /compact -N | +N | N              Drop the oldest turns making up at least N% of the estimated tokens (-N), or keep the most recent turns making up at least N% (+N or N)

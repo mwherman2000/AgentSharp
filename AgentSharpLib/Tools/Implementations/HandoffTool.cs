@@ -21,6 +21,25 @@ public sealed class HandoffQueue
     /// <summary>The persona, and the prompt to run as its first turn (null for none), waiting to be applied, or null.</summary>
     public (string Persona, string? Prompt)? Pending { get; private set; }
 
+    /// <summary>The Pando Intellectuals to call and the prompt to put to each, waiting for the turn to end, or null.</summary>
+    public (IReadOnlyList<string> Personas, string Prompt, bool Parallel)? PendingCall { get; private set; }
+
+    internal void RequestCall(IReadOnlyList<string> personas, string prompt, bool parallel = true) => PendingCall = (personas, prompt, parallel);
+
+    internal (IReadOnlyList<string> Personas, string Prompt, bool Parallel)? TakeCall()
+    {
+        var pending = PendingCall;
+        PendingCall = null;
+        return pending;
+    }
+
+    /// <summary>Forget everything queued: a new or loaded conversation does not inherit it.</summary>
+    internal void Discard()
+    {
+        Pending = null;
+        PendingCall = null;
+    }
+
     internal void Request(string persona, string? prompt) => Pending = (persona, string.IsNullOrWhiteSpace(prompt) ? null : prompt.Trim());
 
     internal (string Persona, string? Prompt)? Take()
@@ -110,6 +129,8 @@ public sealed class HandoffTool : ToolBase
         var persona = GetRequiredString(input, "persona");
         var prompt = GetOptionalString(input, "prompt");
 
+        if (_queue.PendingCall is not null)
+            return Task.FromResult(ToolResult.Error("A call is already queued for the end of this turn; do not hand off as well."));
         if (_queue.Pending is { } queued)
             return Task.FromResult(ToolResult.Error($"A handoff to {queued.Persona} is already queued for the next prompt."));
 

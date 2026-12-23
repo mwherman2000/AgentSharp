@@ -139,6 +139,40 @@ public class ReplHost
     /// Sends one message through the agent loop and waits until the reply is complete and
     /// recorded in the history. Returns false if the turn was interrupted or failed.
     /// </summary>
+    /// <summary>Run a /call, interruptible like a turn. Control is back with the caller afterwards whatever happens; an interrupted call leaves no half-written turn behind.</summary>
+    private async Task RunCallAsync(CallRequest request, CancellationToken ct)
+    {
+        _turnCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var historyCountBeforeCall = _session.History.Count;
+        try
+        {
+            await _session.CallWithToolAsync(request.Personas, request.Prompt, _turnCts.Token, request.Parallel);
+        }
+        catch (OperationCanceledException)
+        {
+            _session.History.TruncateTo(historyCountBeforeCall);
+            AnsiConsole.MarkupLine("\n[yellow]Call interrupted (Ctrl+C). Control is back with the caller.[/]");
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+        {
+            AnsiConsole.MarkupLine($"[red]Error:[/] {Markup.Escape(ex.Message)}");
+        }
+        catch (HttpRequestException ex)
+        {
+            AnsiConsole.MarkupLine($"\n[red]API Error:[/] {Markup.Escape(ex.Message)}");
+        }
+        catch (Exception ex)
+        {
+            AnsiConsole.MarkupLine($"\n[red]Error:[/] {Markup.Escape(ex.Message)}");
+        }
+        finally
+        {
+            var completedCts = _turnCts;
+            _turnCts = null;
+            completedCts.Dispose();
+        }
+    }
+
     private async Task<bool> RunTurnAsync(string input, CancellationToken ct, PromptKind kind = PromptKind.Std)
     {
         _turnCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -556,6 +590,16 @@ public class ReplHost
                 // Text after the persona is submitted as the next prompt, so the new persona answers it now.
                 if (handoffParts.Length > 1)
                     await RunTurnAsync(handoffParts[1], ct);
+                break;
+
+            case CommandType.Call:
+                // /call <persona list> <prompt>: each listed persona (or group) answers the prompt, independently and at the same time; control stays with this one.
+                if (!CallRequest.TryParse(command.Argument, PersonaRegistry.Current, out var callRequest))
+                {
+                    AnsiConsole.MarkupLine("[yellow]Usage:[/] /call [[--noparallel]] <persona> [[<persona> ...]] <prompt> (personas are nicknames or aliases; the prompt is everything after the last one). Groups: " + Markup.Escape(string.Join(", ", PersonaGroups.Names)));
+                    break;
+                }
+                await RunCallAsync(callRequest!, ct);
                 break;
 
             case CommandType.Personas:
@@ -1107,6 +1151,8 @@ public class ReplHost
             .AddRow("/clear, /cls [[persona]] [[prompt]]", $"Start a new conversation; optionally switch Pando Intellectual ({string.Join(", ", SystemPromptBuilder.AvailableSuperPrompts)}); /clear <saved-session-id> is /load <saved-session-id>")
             .AddRow("/personas [[n]] [[filter]]", "List the Pando Intellectuals, including ones created with create_digital (the alchemist's tool), or those whose name, nickname, alias, superprompt or role contains the filter; most used first, and n shows only the first n")
             .AddRow("/handoff <persona> [[prompt]]", "Hand the conversation, with its history, to another Pando Intellectual, then submit the optional prompt to it; shows the handoff stack")
+            .AddRow("/call [[--noparallel]] <personas> <prompt>", $"Put the prompt to each listed Pando Intellectual (nicknames, aliases or groups) at the same time, each starting from the conversation as it is now and independent of the others; at most {AgentSession.MaxParallelCalls} answer at a time. Each prompt and answer is recorded in the history and control returns to the caller. --noparallel runs them one after another (for testing). The model's call tool is limited to Connie")
+            .AddRow("  /call groups", Markup.Escape(PersonaGroups.Summary) + ". The location groups follow the time zone each superprompt states; a group leaves out the caller")
             .AddRow("/return [[reason]]", "Hand the conversation back to the Pando Intellectual that handed it over (the same history continues); shows the handoff stack. The stack is saved with /save and restored by /load")
             .AddRow("/save [[id]] [[--tools]] [[--thinking|--no-thinking]] [[--chain]] [[--memory]]", "Send a \"Checkpoint (/save)\" prompt, wait for the reply, then save the conversation (and a .docx transcript; without an id it is named <persona>-saved-<time>; the flags shape the transcript only)")
             .AddRow("/load, /resume <id|n>", "Continue a saved conversation, by id or by its number in the last /sessions list (sends a \"Resumed (/load)\" prompt and shows the reply)")

@@ -156,6 +156,20 @@ public class ConversationHistory
     public void AddRestored(ChatMessage message)
         => _messages.Add(message);
 
+    /// <summary>
+    /// A separate history holding the first <paramref name="count"/> messages of this one (all of them by default), with the same
+    /// prompt and turn numbering plus <paramref name="extraPrompts"/>, so a conversation that runs on the copy numbers its prompts
+    /// as if the messages added to this one since were there. Changes to the copy never reach this history.
+    /// </summary>
+    public ConversationHistory Copy(int? count = null, int extraPrompts = 0)
+    {
+        var copy = new ConversationHistory { PreviousSessionId = PreviousSessionId };
+        foreach (var message in _messages.Take(count ?? _messages.Count))
+            copy.AddRestored(message);
+        copy.RestoreOffsets(PromptOffset + extraPrompts, TurnOffset + extraPrompts);
+        return copy;
+    }
+
     public void Clear()
     {
         _messages.Clear();

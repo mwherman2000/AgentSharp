@@ -1,4 +1,6 @@
+using System.Text.Json;
 using AgentSharpLib.Agent;
+using AgentSharpLib.Agent.MultiAgent;
 using AgentSharpLib.Context;
 using AgentSharpLib.Llm;
 using AgentSharpLib.Memory;
@@ -123,6 +125,7 @@ public sealed class AgentSession
     private async Task<string> SendAsync(string message, CancellationToken ct, PromptKind kind, bool allowInitialPrompt)
     {
         string? initialPrompt = null;
+        (IReadOnlyList<string> Personas, string Prompt, bool Parallel)? call = null;
         string reply;
         try
         {
@@ -140,15 +143,20 @@ public sealed class AgentSession
         finally
         {
             // A handoff the model asked for during the turn takes effect now, for the next prompt.
-            if (_handoff?.Take() is { } request)
+            var request = _handoff?.Take();
+            call = _handoff?.TakeCall();
+            if (request is { } queued)
             {
-                if (request.Persona == SystemPromptBuilder.ReturnTarget)
+                if (queued.Persona == SystemPromptBuilder.ReturnTarget)
                     Return();
                 else
-                    Handoff(request.Persona);
-                initialPrompt = request.Prompt;
+                    Handoff(queued.Persona);
+                initialPrompt = queued.Prompt;
             }
         }
+
+        if (call is { } queuedCall)
+            await CallAsync(queuedCall.Personas, queuedCall.Prompt, ct, queuedCall.Parallel);
 
         if (initialPrompt is null)
             return reply;
@@ -180,7 +188,7 @@ public sealed class AgentSession
         }
         _handoffContext = null;
         _handoffStack.Clear();
-        _handoff?.Take();
+        _handoff?.Discard();
         Loop = CreateLoop(history: null);
     }
 
@@ -195,7 +203,7 @@ public sealed class AgentSession
     {
         _handoffContext = null;
         _handoffStack.Clear();
-        _handoff?.Take();
+        _handoff?.Discard();
         if (handoff is not null && !_useCustomSystemPrompt)
         {
             try
@@ -248,6 +256,152 @@ public sealed class AgentSession
 
         _handoffStack.RemoveAt(_handoffStack.Count - 1);
         ApplyHandoff(to, reason, returning: true);
+    }
+
+    private int _callRunning;
+
+    /// <summary>How many of the Pando Intellectuals in one call answer at the same time; the rest wait their turn. A group such as
+    /// <c>team</c> can be every persona, and that many requests at once would hit the provider's rate limits. It is the sub-agent
+    /// limit, <see cref="AgentOrchestrator.DefaultMaxConcurrentSubAgents"/>, so the two are always the same number.</summary>
+    public const int MaxParallelCalls = AgentOrchestrator.DefaultMaxConcurrentSubAgents;
+
+    /// <summary>
+    /// What the <c>/call</c> command runs: the same <c>call</c> tool the model uses, so both are checked and queued by one piece of
+    /// code, then run exactly as the model's call is when its turn ends. (The tool's per-persona limit is the model's, not the user's.)
+    /// Throws <see cref="InvalidOperationException"/> with the tool's own message when it refuses, for example a call to oneself.
+    /// </summary>
+    public async Task<IReadOnlyList<CallResult>> CallWithToolAsync(IReadOnlyList<string> personas, string prompt, CancellationToken ct = default, bool parallel = true)
+    {
+        if (Tools.Get("call") is not { } tool || _handoff is null)
+            throw new InvalidOperationException("The call tool is not available in this session (a custom system prompt, or handoff is switched off).");
+        _handoff.CurrentPersona = _useCustomSystemPrompt ? "" : SystemPromptBuilder.ResolveKey(_superPrompt);
+        var input = JsonSerializer.SerializeToElement(new { personas, prompt, parallel });
+        var result = await tool.ExecuteAsync(input, ct);
+        if (result.IsError)
+        {
+            _handoff.Discard();
+            throw new InvalidOperationException(result.Output);
+        }
+        var queued = _handoff.TakeCall() ?? throw new InvalidOperationException("The call tool queued nothing.");
+        return await CallAsync(queued.Personas, queued.Prompt, ct, queued.Parallel);
+    }
+
+    /// <summary>
+    /// Put <paramref name="prompt"/> to each of <paramref name="personas"/> (nicknames or aliases) at the same time. Each is completely
+    /// independent: it starts from its own copy of the conversation as it is when the call begins, with its own system prompt and tool
+    /// permissions, and never sees another's answer. The session itself is not touched while they work, so the persona in charge stays
+    /// in charge throughout and "returns" automatically. The first one's output is shown live; the others' is kept and shown, in the
+    /// order given, as each finishes after the ones before it. When one has answered, its handoff, prompt, answer and return are
+    /// appended to the real history, in the order given. If one fails or is cancelled, the rest are stopped, those before it stay in the
+    /// history and the exception is thrown. The persona in charge is skipped if it is on the list. One auto-save, with a transcript,
+    /// is made first. With <paramref name="parallel"/> false (<c>/call --noparallel</c>, mostly for testing) the same independent
+    /// copies are used but the targets run one after another, each shown live. Throws <see cref="ArgumentException"/> for an unknown name (before anything happens) and
+    /// <see cref="InvalidOperationException"/> with a custom system prompt or while another call is running.
+    /// </summary>
+    public async Task<IReadOnlyList<CallResult>> CallAsync(IReadOnlyList<string> personas, string prompt, CancellationToken ct = default, bool parallel = true)
+    {
+        if (_useCustomSystemPrompt)
+            throw new InvalidOperationException("A custom system prompt is not a persona, so it cannot call others.");
+        if (string.IsNullOrWhiteSpace(prompt))
+            throw new ArgumentException("There is no prompt to put to them.", nameof(prompt));
+
+        var issuer = SystemPromptBuilder.ResolveKey(_superPrompt);
+        var keys = personas.Select(SystemPromptBuilder.ResolveKey).Distinct().ToList(); // validates all before changing anything
+        if (keys.Remove(issuer))
+            Output.Warning($"{SystemPromptBuilder.ResolveAgentName(issuer)} is the one calling, so was not called.");
+        if (keys.Count == 0)
+            return [];
+        if (Interlocked.Exchange(ref _callRunning, 1) == 1)
+            throw new InvalidOperationException("A call is already running.");
+
+        try
+        {
+            AutoSaveAndReport($"call-{(keys.Count > 3 ? $"{keys.Count}-personas" : string.Join('-', keys))}");
+            if (keys.Count >= 3)
+                Output.Info($"Calling {keys.Count} Pando Intellectuals{(parallel ? (keys.Count > MaxParallelCalls ? $", {MaxParallelCalls} at a time" : "") : ", one at a time")}: {string.Join(", ", keys)}");
+
+            var main = History;
+            var startCount = main.Count;
+            var stack = _handoffStack.Append(issuer).ToList();           // who handed over to whom, as each target sees it
+            var issuerName = SystemPromptBuilder.ResolveAgentName(issuer);
+            var returnRecord = $"Return: {{0}} -> {issuerName} (answered the call; control is back with {issuer}). Handoff stack: {DescribeHandoffStack()}";
+
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            using var slots = new SemaphoreSlim(MaxParallelCalls);
+            // Task.Run, so that no target's synchronous start (building its prompt, the first request) holds up the others starting.
+            var tasks = new List<Task<(string Persona, string Reply, ConversationHistory History, RecordingAgentOutput? Recording)>>();
+            if (parallel)
+                for (var i = 0; i < keys.Count; i++) { var (key, index) = (keys[i], i); tasks.Add(Task.Run(() => AskAsync(key, index))); }
+            var results = new List<CallResult>();
+            try
+            {
+                for (var i = 0; i < keys.Count; i++)
+                {
+                    if (!parallel) { var (key, index) = (keys[i], i); tasks.Add(Task.Run(() => AskAsync(key, index))); }
+                    var done = await tasks[i];
+                    done.Recording?.Replay(Output);
+                    foreach (var message in done.History.Messages.Skip(startCount))
+                        main.AddRestored(message);
+                    results.Add(new CallResult(done.Persona, done.Reply));
+                }
+            }
+            catch
+            {
+                cts.Cancel();
+                try { await Task.WhenAll(tasks); } catch { /* already failing; the first error is the one thrown */ }
+                throw;
+            }
+            // A handoff or call a called persona queued is not passed on: control stays with the caller.
+            if (_handoff is { Pending: not null } or { PendingCall: not null })
+                Output.Warning("A handoff or call made while answering a call was ignored.");
+            _handoff?.Discard();
+            return results;
+
+            async Task<(string Persona, string Reply, ConversationHistory History, RecordingAgentOutput? Recording)> AskAsync(string key, int index)
+            {
+                if (parallel) await slots.WaitAsync(cts.Token);   // at most MaxParallelCalls at once; the rest wait here
+                try
+                {
+                    // Its own copy of the conversation as it is now, numbered as if the targets before it had answered.
+                    var own = main.Copy(startCount, extraPrompts: index);
+                    var name = SystemPromptBuilder.ResolveAgentName(key);
+                    var recording = index == 0 || !parallel ? null : new RecordingAgentOutput();
+                    IAgentOutput output = recording ?? Output;
+
+                    var reason = $"called to answer one prompt; control returns to {issuer} afterwards";
+                    var handoffRecord = $"Handoff: {issuerName} -> {name} ({reason}). Handoff stack: " +
+                                        $"{string.Join(" > ", stack.Select(SystemPromptBuilder.ResolveAgentName))} > {name} (current)";
+                    var systemPrompt = new SystemPromptBuilder(Project, Memory, key, offerHandoff: _handoff is not null,
+                        handoffContext: HandoffContextText(issuer, issuerName, key, reason, returning: false), returnTo: issuer, handoffStack: stack).Build();
+                    var loop = new AgentLoop(Llm, Tools, Approval, systemPrompt, own, MaxTokens, MaxIterations, output, Usage,
+                        toolScope: new ToolScope { Persona = key }, identityReminder: IdentityReminderFor(key));
+                    loop.OnToolStart += (toolName, summary) => OnToolStart?.Invoke(toolName, summary);
+                    loop.OnToolEnd += (toolName, result) => OnToolEnd?.Invoke(toolName, result);
+
+                    own.AddHandoffRecord(handoffRecord);
+                    output.Handoff(handoffRecord);
+                    output.SystemPrompt(PromptKind.Ini, own.QuestionCount + 1, prompt);
+                    output.TurnStart(own.TurnCount + 1);
+                    PersonaUsage?.Record(key);
+                    var reply = await (AgentFlags.SyncMode
+                        ? loop.RunTurnNonStreamingAsync(prompt, cts.Token, PromptKind.Ini)
+                        : loop.RunTurnStreamingAsync(prompt, cts.Token, PromptKind.Ini));
+
+                    var back = string.Format(returnRecord, name);
+                    own.AddHandoffRecord(back);
+                    output.Handoff(back);
+                    return (key, reply, own, recording);
+                }
+                finally
+                {
+                    if (parallel) slots.Release();
+                }
+            }
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _callRunning, 0);
+        }
     }
 
     /// <summary>Auto-save with a transcript and tell the user how it went. A failed save is reported
@@ -369,12 +523,7 @@ public sealed class AgentSession
 
         _superPrompt = to;
         _useCustomSystemPrompt = false;
-        _handoffContext =
-            $"This conversation was {verb} to you by {fromKey}.{because} " +
-            $"Assistant turns earlier in the history were written by {fromKey} or an earlier Pando Intellectual" +
-            (returning ? ", including you before the handoff" : "") + ", " +
-            $"not by you now. You are {toName} ({SystemPromptBuilder.ResolveKey(to)}), not {fromName}: if the user asks who you are, " +
-            $"answer as {toName}, a Pando Intellectual, whatever name the earlier turns used for the assistant. Continue from where it left off, in your own voice.";
+        _handoffContext = HandoffContextText(fromKey, fromName, to, reason, returning);
         Loop = CreateLoop(Loop.History);
 
         // A record in the history, so the saved session and its transcript show where the persona changed
@@ -383,6 +532,19 @@ public sealed class AgentSession
                      $"{(string.IsNullOrWhiteSpace(reason) ? "" : $" ({reason.Trim()})")}. Handoff stack: {DescribeHandoffStack()}";
         Loop.History.AddHandoffRecord(record);
         Output.Handoff(record);
+    }
+
+    /// <summary>What a persona is told when the conversation is handed or returned to it (see <see cref="ApplyHandoff"/>).</summary>
+    private static string HandoffContextText(string fromKey, string fromName, string to, string? reason, bool returning)
+    {
+        var verb = returning ? "returned" : "handed over";
+        var because = string.IsNullOrWhiteSpace(reason) ? "" : $" Reason: {reason.Trim().TrimEnd('.', ' ')}.";
+        var toName = SystemPromptBuilder.ResolveAgentName(to);
+        return $"This conversation was {verb} to you by {fromKey}.{because} " +
+               $"Assistant turns earlier in the history were written by {fromKey} or an earlier Pando Intellectual" +
+               (returning ? ", including you before the handoff" : "") + ", " +
+               $"not by you now. You are {toName} ({SystemPromptBuilder.ResolveKey(to)}), not {fromName}: if the user asks who you are, " +
+               $"answer as {toName}, a Pando Intellectual, whatever name the earlier turns used for the assistant. Continue from where it left off, in your own voice.";
     }
 
     /// <summary>
@@ -426,10 +588,11 @@ public sealed class AgentSession
     /// <summary>Once the conversation has passed between personas, a line saying who is in charge now. Earlier assistant
     /// turns by other personas outweigh the system prompt, so the model needs it next to the prompt it is answering.</summary>
     private string? IdentityReminder() =>
-        _useCustomSystemPrompt || (_handoffStack.Count == 0 && _handoffContext is null)
-            ? null
-            : $"[Note from the application: you are {SystemPromptBuilder.ResolveAgentName(_superPrompt)} ({SystemPromptBuilder.ResolveKey(_superPrompt)}), a Pando Intellectual; say so if asked who you are. " +
-              "Earlier assistant turns may have been written by other Pando Intellectuals; they were not you. Answer as yourself.]";
+        _useCustomSystemPrompt || (_handoffStack.Count == 0 && _handoffContext is null) ? null : IdentityReminderFor(_superPrompt);
+
+    private static string IdentityReminderFor(string persona) =>
+        $"[Note from the application: you are {SystemPromptBuilder.ResolveAgentName(persona)} ({SystemPromptBuilder.ResolveKey(persona)}), a Pando Intellectual; say so if asked who you are. " +
+        "Earlier assistant turns may have been written by other Pando Intellectuals; they were not you. Answer as yourself.]";
 
     private AgentLoop CreateLoop(ConversationHistory? history)
     {

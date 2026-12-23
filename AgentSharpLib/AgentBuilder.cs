@@ -202,6 +202,7 @@ public sealed class AgentBuilder
         {
             handoff = new HandoffQueue();
             tools.Register(new HandoffTool(handoff));
+            tools.Register(new CallTool(handoff));
         }
         foreach (var tool in _tools)
             tools.Register(tool);

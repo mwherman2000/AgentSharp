@@ -1,0 +1,297 @@
+using System.Text.Json;
+using AgentSharpLib;
+using AgentSharpLib.Agent;
+using AgentSharpLib.Context;
+using AgentSharpLib.Llm;
+using AgentSharpLib.Tools;
+using Xunit;
+
+namespace AgentSharp.Tests.Agent;
+
+public class CallTests
+{
+    private static AgentBuilder Isolated(ILlmClient llm) =>
+        new AgentBuilder().WithLlmClient(llm).WithoutProjectScan().WithoutMemory();
+
+    private static StreamEvent[] Reply(string text) => [new TextDelta(text), new StreamDone("end_turn")];
+
+    /// <summary>A model that answers by who is asking (read from the system prompt), safe to call from several turns at once, and keeps every request.</summary>
+    private sealed class ByPersonaLlm(Func<LlmRequest, StreamEvent[]> reply) : ILlmClient
+    {
+        public System.Collections.Concurrent.ConcurrentQueue<LlmRequest> Requests { get; } = new();
+        public string ProviderName => "Fake";
+        public string ModelId => "fake";
+        public TimeSpan StreamingTimeout => TimeSpan.FromSeconds(100);
+        public TimeSpan NonStreamingTimeout => TimeSpan.FromSeconds(1000);
+        public Uri? Endpoint { get; set; }
+        public Task<LlmResponse> SendAsync(LlmRequest request, CancellationToken ct = default) => throw new NotSupportedException();
+
+        /// <summary>How long each request takes (without holding a thread), and the most that were ever in flight at once.</summary>
+        public TimeSpan Delay { get; set; }
+        private int _inFlight;
+        public int MostInFlight { get; private set; }
+
+        public async IAsyncEnumerable<StreamEvent> StreamAsync(LlmRequest request, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct = default)
+        {
+            Requests.Enqueue(request);
+            var now = Interlocked.Increment(ref _inFlight);
+            lock (this) MostInFlight = Math.Max(MostInFlight, now);
+            try
+            {
+                if (Delay > TimeSpan.Zero) await Task.Delay(Delay, ct);
+                foreach (var e in reply(request))
+                {
+                    await Task.Yield();
+                    yield return e;
+                }
+            }
+            finally
+            {
+                Interlocked.Decrement(ref _inFlight);
+            }
+        }
+
+        /// <summary>The requests made by the persona whose system prompt says "You are {name}".</summary>
+        public List<LlmRequest> From(string name) => Requests.Where(r => r.SystemPrompt.Contains($"You are {name}")).ToList();
+    }
+
+    private static string AllText(LlmRequest r) => string.Join("\n", r.Messages.Select(m => m.GetText()));
+
+    private static readonly Func<LlmRequest, StreamEvent[]> Answers = r =>
+        r.SystemPrompt.Contains("You are Ray") ? Reply("Ray says four.")
+        : r.SystemPrompt.Contains("You are Donald") ? Reply("Donald says four too.")
+        : Reply("Earlier answer.");
+
+    [Fact]
+    public void Parse_TakesTheLeadingPersonaWords_AndTheRestIsThePrompt()
+    {
+        var ok = CallRequest.TryParse("ray, donald  What is 2+2, really?", PersonaRegistry.Current, out var request);
+
+        Assert.True(ok);
+        Assert.Equal(["ray", "donald"], request!.Personas);
+        Assert.Equal("What is 2+2, really?", request.Prompt);
+    }
+
+    [Fact]
+    public void Parse_GroupNames_StayNames_AndRunInParallelLikeAnyList()
+    {
+        Assert.True(CallRequest.TryParse("men what is 2+2?", PersonaRegistry.Current, out var request));
+        Assert.Equal(["men"], request!.Personas);
+        Assert.True(request.Parallel);
+        Assert.Equal("what is 2+2?", request.Prompt);
+    }
+
+    [Fact]
+    public async Task CallTool_Women_CallsEveryWomanButTheCaller()
+    {
+        var session = await Isolated(new ByPersonaLlm(Answers)).WithSuperPrompt("connie").BuildAsync();
+        var tool = session.Tools.Get("call")!;
+
+        var result = await tool.ExecuteAsync(JsonDocument.Parse("""{"personas":["women"],"prompt":"x"}""").RootElement);
+
+        Assert.False(result.IsError);
+        var queued = result.Output.Split(" queued")[0];
+        Assert.DoesNotContain("connie", queued);
+        Assert.Contains("connie", PersonaGroups.Expand("women", PersonaRegistry.Current)!); // she is in the group, and still not called
+    }
+
+    [Fact]
+    public void Parse_NoParallelMayStandAmongTheLeadingWords()
+    {
+        Assert.True(CallRequest.TryParse("--noparallel ray donald hello there", PersonaRegistry.Current, out var a));
+        Assert.False(a!.Parallel);
+        Assert.Equal(["ray", "donald"], a.Personas);
+        Assert.Equal("hello there", a.Prompt);
+        Assert.True(CallRequest.TryParse("ray hello", PersonaRegistry.Current, out var b));
+        Assert.True(b!.Parallel);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("ray")]            // no prompt
+    [InlineData("hello ray")]      // no persona first
+    public void Parse_NeedsAPersonaAndAPrompt(string argument)
+    {
+        Assert.False(CallRequest.TryParse(argument, PersonaRegistry.Current, out _));
+    }
+
+    [Fact]
+    public async Task CallAsync_AsksEachAtOnce_RecordsEveryPromptAndAnswerInOrder_AndTheCallerStaysInCharge()
+    {
+        var llm = new ByPersonaLlm(Answers);
+        var session = await Isolated(llm).WithSuperPrompt("andy").BuildAsync();
+
+        var results = await session.CallAsync(["ray", "donald"], "What is 2+2?");
+
+        Assert.Equal(["Ray says four.", "Donald says four too."], results.Select(r => r.Reply));
+        Assert.Equal("andy", session.SuperPrompt);
+        Assert.Empty(session.HandoffStack);
+        var prompts = session.History.Messages.Where(m => m.Kind == PromptKind.Ini).Select(m => m.GetText()).ToList();
+        Assert.Equal(["What is 2+2?", "What is 2+2?"], prompts);
+        Assert.Equal(4, session.History.Messages.Count(m => m.Kind == PromptKind.Hnd)); // out and back, twice
+        var texts = session.History.Messages.Select(m => m.GetText()).ToList();
+        Assert.True(texts.IndexOf("Ray says four.") < texts.IndexOf("Donald says four too."));
+        Assert.Single(llm.From("Ray"));
+        Assert.Single(llm.From("Donald"));
+    }
+
+    [Fact]
+    public async Task CallAsync_StartsEachFromTheConversationAsItIs_AndNoneSeesAnothersAnswer()
+    {
+        var llm = new ByPersonaLlm(Answers);
+        var session = await Isolated(llm).WithSuperPrompt("andy").BuildAsync();
+        await session.SendAsync("an earlier question");
+
+        await session.CallAsync(["ray", "donald"], "What is 2+2?");
+
+        Assert.Contains("Earlier answer.", AllText(llm.From("Ray").Single()));
+        Assert.Contains("Earlier answer.", AllText(llm.From("Donald").Single()));
+        Assert.DoesNotContain("Ray says four.", AllText(llm.From("Donald").Single()));
+        Assert.DoesNotContain("Donald says four too.", AllText(llm.From("Ray").Single()));
+        Assert.Equal(3, session.History.QuestionCount); // the real history numbers the prompts one after the other
+        Assert.Equal("andy", session.SuperPrompt);
+    }
+
+    [Fact]
+    public async Task CallAsync_RunsTheTargetsAtTheSameTime()
+    {
+        var inFlight = 0;
+        var most = 0;
+        var llm = new ByPersonaLlm(r =>
+        {
+            var now = Interlocked.Increment(ref inFlight);
+            InterlockedMax(ref most, now);
+            Thread.Sleep(150);   // long enough that a sequential run could never overlap
+            Interlocked.Decrement(ref inFlight);
+            return Answers(r);
+        });
+        var session = await Isolated(llm).WithSuperPrompt("andy").BuildAsync();
+
+        await session.CallAsync(["ray", "donald"], "go");
+
+        Assert.Equal(2, most);
+
+        static void InterlockedMax(ref int target, int value)
+        {
+            int seen;
+            while (value > (seen = Volatile.Read(ref target)) && Interlocked.CompareExchange(ref target, value, seen) != seen) { }
+        }
+    }
+
+    [Fact]
+    public async Task CallAsync_RunsAtMostTenAtOnce_ButAllOfThem()
+    {
+        var llm = new ByPersonaLlm(Answers) { Delay = TimeSpan.FromMilliseconds(150) };
+        var session = await Isolated(llm).WithSuperPrompt("andy").BuildAsync();
+        var many = PersonaRegistry.Current.Keys.Where(k => k != "andy").Take(14).ToList();
+
+        var results = await session.CallAsync(many, "go");
+
+        Assert.Equal(14, results.Count);
+        Assert.Equal(many, results.Select(r => r.Persona));   // answers come back in the order asked, however they finished
+        Assert.Equal(AgentSession.MaxParallelCalls, llm.MostInFlight);
+    }
+
+    [Fact]
+    public async Task CallAsync_NoParallel_RunsOneAfterAnother_WithTheSameIndependenceAndHistory()
+    {
+        var inFlight = 0;
+        var most = 0;
+        var llm = new ByPersonaLlm(r =>
+        {
+            var now = Interlocked.Increment(ref inFlight);
+            if (now > most) most = now;
+            Thread.Sleep(50);
+            Interlocked.Decrement(ref inFlight);
+            return Answers(r);
+        });
+        var session = await Isolated(llm).WithSuperPrompt("andy").BuildAsync();
+
+        var results = await session.CallWithToolAsync(["ray", "donald"], "go", parallel: false);
+
+        Assert.Equal(1, most);
+        Assert.Equal(["Ray says four.", "Donald says four too."], results.Select(r => r.Reply));
+        Assert.DoesNotContain("Ray says four.", AllText(llm.From("Donald").Single()));
+        Assert.Equal(4, session.History.Messages.Count(m => m.Kind == PromptKind.Hnd));
+        Assert.Equal("andy", session.SuperPrompt);
+    }
+
+    [Fact]
+    public async Task CallAsync_SkipsTheCaller_AndRejectsUnknownNamesBeforeDoingAnything()
+    {
+        var llm = new ByPersonaLlm(Answers);
+        var session = await Isolated(llm).WithSuperPrompt("andy").BuildAsync();
+
+        Assert.Throws<ArgumentException>(() => session.CallAsync(["ray", "nobody-at-all"], "hi").GetAwaiter().GetResult());
+        Assert.Equal(0, session.History.Count);
+
+        var results = await session.CallAsync(["andy", "ray"], "hi");
+        Assert.Equal(["ray"], results.Select(r => r.Persona));
+    }
+
+    [Fact]
+    public async Task CallAsync_WhenCancelled_ThrowsAndAddsNothing_AndTheCallerStaysInCharge()
+    {
+        var session = await Isolated(new ByPersonaLlm(Answers)).WithSuperPrompt("andy").BuildAsync();
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => session.CallAsync(["ray", "donald"], "go", cts.Token));
+
+        Assert.Equal(0, session.History.Count);
+        Assert.Equal("andy", session.SuperPrompt);
+    }
+
+    [Fact]
+    public async Task CallTool_QueuesTheCall_RunsItAfterTheTurn_AndIsForConnieOnly_ButAnyPersonaIsATarget()
+    {
+        var llm = new ByPersonaLlm(r =>
+            r.SystemPrompt.Contains("You are Ray") ? Reply("Ray: fine.")
+            : r.SystemPrompt.Contains("You are Donald") ? Reply("Donald: great.")
+            : r.Messages.Any(m => m.Content.OfType<ToolResultBlock>().Any()) ? Reply("Calling Ray and Donald.")
+            : [new ToolUseStart("c1", "call"), new ToolInputDelta("""{"personas":["ray","donald"],"prompt":"Rate this plan."}"""), new ToolUseEnd(), new StreamDone("tool_use")]);
+        var session = await Isolated(llm).WithSuperPrompt("connie").BuildAsync();
+
+        await session.SendAsync("ask ray and donald to rate this plan");
+
+        Assert.Equal("connie", session.SuperPrompt);
+        Assert.Equal(2, session.History.Messages.Count(m => m.Kind == PromptKind.Ini));
+        var texts = session.History.Messages.Select(m => m.GetText()).ToList();
+        Assert.True(texts.IndexOf("Ray: fine.") < texts.IndexOf("Donald: great."));
+
+        var tool = session.Tools.Get("call")!;
+        Assert.Equal(["connie"], tool.OnlyPersonas);
+        var schema = tool.InputSchema.GetProperty("properties").GetProperty("personas").GetProperty("items").GetProperty("enum");
+        Assert.Equal(PersonaRegistry.Current.Keys.Count + PersonaGroups.Names.Count, schema.GetArrayLength()); // every persona, and the three group names
+    }
+
+    [Fact]
+    public async Task CallTool_RejectsCallingOneself_AndEmptyLists()
+    {
+        var session = await Isolated(new FakeStreamingLlmClient()).WithSuperPrompt("connie").BuildAsync();
+        var tool = session.Tools.Get("call")!;
+
+        var self = await tool.ExecuteAsync(JsonDocument.Parse("""{"personas":["connie"],"prompt":"x"}""").RootElement);
+        var none = await tool.ExecuteAsync(JsonDocument.Parse("""{"personas":[],"prompt":"x"}""").RootElement);
+
+        var single = await tool.ExecuteAsync(JsonDocument.Parse("""{"personas":"ray","prompt":"x"}""").RootElement);
+        Assert.False(single.IsError);
+        Assert.True(self.IsError);
+        Assert.True(none.IsError);
+    }
+
+    [Fact]
+    public async Task CallWithTool_RunsTheCommandThroughTheTool_SoItRefusesWhatTheToolRefuses()
+    {
+        var llm = new ByPersonaLlm(Answers);
+        var session = await Isolated(llm).WithSuperPrompt("andy").BuildAsync();
+
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => session.CallWithToolAsync(["andy"], "hi"));
+        Assert.Contains("already are andy", refused.Message);
+        Assert.Equal(0, session.History.Count);
+
+        var results = await session.CallWithToolAsync(["ray"], "hi");
+        Assert.Equal("Ray says four.", Assert.Single(results).Reply);
+        Assert.Equal("andy", session.SuperPrompt);
+    }
+}

@@ -273,7 +273,7 @@ public class PersonaCatalogTests : IDisposable
     }
 }
 
-// Replaces the process-wide registry, so it runs alone among the classes in this collection.
+// Replaces the process-wide registry, (the whole suite runs one class at a time, see NoParallelism.cs).
 [Collection("PersonaRegistry")]
 public class PersonaRetirementTests : IDisposable
 {
@@ -283,6 +283,7 @@ public class PersonaRetirementTests : IDisposable
 
     public void Dispose()
     {
+        PersonaRegistry.Set(PersonaCatalog.BuiltIn); // the registry is process-wide: leave it as other tests expect it
         if (Directory.Exists(_dir)) Directory.Delete(_dir, true);
     }
 
