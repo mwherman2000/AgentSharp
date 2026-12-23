@@ -24,6 +24,10 @@ public sealed class RecordingAgentOutput : IAgentOutput
         foreach (var e in events) e(target);
     }
 
+    /// <summary>Keep something other than an output event, such as a tool line a host prints on its own, to be done at this point of the
+    /// replay: after the text before it and before the text after it.</summary>
+    public void Defer(Action action) => Record(_ => action());
+
     public void Text(string text) => Record(o => o.Text(text));
     public void LineBreak() => Record(o => o.LineBreak());
     public void Trace(string text) => Record(o => o.Trace(text));

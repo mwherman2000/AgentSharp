@@ -57,6 +57,9 @@ public sealed class AgentSession
     /// null means the default. Ignored while a custom system prompt is in use.</summary>
     public string? SuperPrompt => _superPrompt;
 
+    /// <summary>True when a system prompt of the caller's own is in use, so no persona is in charge.</summary>
+    public bool UsesCustomSystemPrompt => _useCustomSystemPrompt;
+
     /// <summary>The agent loop running the current conversation. Replaced by
     /// <see cref="Reset"/> and <see cref="Restore"/>.</summary>
     public AgentLoop Loop { get; private set; }
@@ -316,6 +319,7 @@ public sealed class AgentSession
 
         try
         {
+            if (_handoff is not null) _handoff.CallInProgress = true;   // the handoff and call tools now refuse the targets
             AutoSaveAndReport($"call-{(keys.Count > 3 ? $"{keys.Count}-personas" : string.Join('-', keys))}");
             if (keys.Count >= 3)
                 Output.Info($"Calling {keys.Count} Pando Intellectuals{(parallel ? (keys.Count > MaxParallelCalls ? $", {MaxParallelCalls} at a time" : "") : ", one at a time")}: {string.Join(", ", keys)}");
@@ -374,12 +378,22 @@ public sealed class AgentSession
                     var reason = $"called to answer one prompt; control returns to {issuer} by itself afterwards, so do not hand off or return";
                     var handoffRecord = $"Handoff: {issuerName} -> {name} ({reason}). Handoff stack: " +
                                         $"{string.Join(" > ", stack.Select(SystemPromptBuilder.ResolveAgentName))} > {name} (current)";
-                    var systemPrompt = new SystemPromptBuilder(Project, Memory, key, offerHandoff: _handoff is not null,
+                    var systemPrompt = new SystemPromptBuilder(Project, Memory, key, offerHandoff: false,   // a called persona only answers: no handoff catalog to tempt it
                         handoffContext: HandoffContextText(issuer, issuerName, key, reason, returning: false), returnTo: null, handoffStack: stack).Build();   // no "return" to offer: the call hands control back itself
                     var loop = new AgentLoop(Llm, Tools, Approval, systemPrompt, own, MaxTokens, MaxIterations, output, Usage,
                         toolScope: new ToolScope { Persona = key }, identityReminder: IdentityReminderFor(key));
-                    loop.OnToolStart += (toolName, summary) => { lock (consoleLock) OnToolStart?.Invoke(toolName, summary); };
-                    loop.OnToolEnd += (toolName, result) => { lock (consoleLock) OnToolEnd?.Invoke(toolName, result); };
+                    // A recorded target's tool lines are kept with its text and shown when its answer is replayed, so they never land in the
+                    // middle of another target's answer; the live one prints them as they happen, in step with its own text.
+                    loop.OnToolStart += (toolName, summary) =>
+                    {
+                        if (recording is not null) recording.Defer(() => OnToolStart?.Invoke(toolName, summary));
+                        else lock (consoleLock) OnToolStart?.Invoke(toolName, summary);
+                    };
+                    loop.OnToolEnd += (toolName, result) =>
+                    {
+                        if (recording is not null) recording.Defer(() => OnToolEnd?.Invoke(toolName, result));
+                        else lock (consoleLock) OnToolEnd?.Invoke(toolName, result);
+                    };
 
                     own.AddHandoffRecord(handoffRecord);
                     output.Handoff(handoffRecord);
@@ -403,6 +417,7 @@ public sealed class AgentSession
         }
         finally
         {
+            if (_handoff is not null) _handoff.CallInProgress = false;
             Interlocked.Exchange(ref _callRunning, 0);
         }
     }

@@ -114,6 +114,63 @@ public static class ConversationTranscript
         $"({usage.InputTokens:N0} in / {usage.OutputTokens:N0} out / " +
         $"{usage.CacheCreationTokens:N0} cache written / {usage.CacheReadTokens:N0} cache read)";
 
+    /// <summary>
+    /// The personas that took part in <paramref name="history"/>, by display name, in the order they first appear, each with the number of
+    /// responses it gave. The one the conversation started with is the first handoff record's "from" (else <paramref name="currentPersona"/>);
+    /// each handoff, return or call record then names who is answering next; <paramref name="currentPersona"/> (a display name; null under a
+    /// custom system prompt) is listed too, with none if it has not answered. A response is a prompt that got an answer, whoever sent the
+    /// prompt (typed, queued by a handoff or call, checkpoint or loop nudge); an error answers nothing.
+    /// </summary>
+    internal static List<(string Name, int Responses)> Contributors(ConversationHistory history, string? currentPersona)
+    {
+        var counts = new List<(string Name, int Responses)>();
+        void Seen(string? name, int add = 0)
+        {
+            name = name?.Trim();
+            if (string.IsNullOrEmpty(name)) return;
+            var at = counts.FindIndex(c => string.Equals(c.Name, name, StringComparison.OrdinalIgnoreCase));
+            if (at < 0) counts.Add((name, add));
+            else if (add > 0) counts[at] = (counts[at].Name, counts[at].Responses + add);
+        }
+
+        var records = history.Messages
+            .Where(m => m.Role == MessageRole.Assistant && m.Kind == PromptKind.Hnd)
+            .Select(m => HandoffRecordNames(string.Join("", m.Content.OfType<TextBlock>().Select(b => b.Text))))
+            .FirstOrDefault(r => r is not null);
+        var speaker = records?.From ?? currentPersona;
+        Seen(speaker);
+
+        var waiting = false;   // a prompt has been sent and not yet answered
+        foreach (var message in history.Messages)
+        {
+            if (message.Role == MessageRole.Assistant && message.Kind == PromptKind.Hnd)
+            {
+                if (HandoffRecordNames(string.Join("", message.Content.OfType<TextBlock>().Select(b => b.Text))) is { } switched)
+                {
+                    speaker = switched.To;
+                    Seen(speaker);
+                }
+                waiting = false;
+            }
+            else if (ConversationHistory.IsPrompt(message))
+                waiting = true;
+            else if (message.Role == MessageRole.Assistant && !message.Kind.IsLocalRecord() && message.Kind != PromptKind.Err && waiting)
+            {
+                Seen(speaker, 1);
+                waiting = false;
+            }
+        }
+        Seen(currentPersona);
+        return counts;
+    }
+
+    /// <summary>The two display names in a handoff or return record, or null if the text is not one.</summary>
+    private static (string From, string To)? HandoffRecordNames(string text)
+    {
+        var m = System.Text.RegularExpressions.Regex.Match(text, @"^(?:Handoff|Return): (.+?) -> (.+?)(?: \(|\. Handoff stack:)");
+        return m.Success ? (m.Groups[1].Value, m.Groups[2].Value) : null;
+    }
+
     /// <summary>The personas, by key, in a "Handoff: Ray Pando -> Donald J. Pando (reason). ..." or "Return: ..." record.
     /// A side that is not a known persona (a custom system prompt) is null.</summary>
     private static (string? From, string? To)? ParseHandoffRecord(string text)

@@ -46,6 +46,7 @@ public static class StatusReport
             new("Superprompt", SystemPromptBuilder.ResolveAgentName(session.SuperPrompt)),
             new("Superprompts", PersonaRegistry.Current.DescribeList(), "(/personas for roles)"),
             new("Handoff stack", session.DescribeHandoffStack()),
+            new("Contributors", WithChain(DescribeContributors(session, session.History), whole is null ? null : DescribeContributors(session, whole.History))),
             new("Sync mode", AgentFlags.SyncMode ? "on (SendAsync, non-streaming)" : "off (StreamAsync, default)"),
             new("Debug autosave", !AgentFlags.DebugAutosave ? "off" : System.Diagnostics.Debugger.IsAttached ? $"on (debugger attached, saving every {AgentFlags.DebugAutosaveMinutes} min)" : $"on (every {AgentFlags.DebugAutosaveMinutes} min; idle: no debugger attached)", "(/debug --autosave)"),
             new("Timeout (streaming)", FormatTimeout(session.Llm.StreamingTimeout)),
@@ -79,6 +80,15 @@ public static class StatusReport
             MemoryRow("Pando Intellectual memory", session.PersonaMemory == session.Memory ? null : session.PersonaMemory, session.Memory is null),
             MemoryRow("Shared memory", session.Memory, session.Memory is null),
         ];
+    }
+
+    /// <summary>The personas present in the conversation history, in the order they first appear: "Andy Pando (12), Angie Pando (3), Ray Pando (1)", each with the number of responses it gave. With --chain the
+    /// history is the whole chain, so personas in turns /compact dropped are included.</summary>
+    internal static string DescribeContributors(AgentSession session, ConversationHistory history)
+    {
+        var current = session.UsesCustomSystemPrompt ? null : SystemPromptBuilder.ResolveAgentName(session.SuperPrompt);
+        var names = ConversationTranscript.Contributors(history, current);
+        return names.Count == 0 ? "(none: a custom system prompt)" : string.Join(", ", names.Select(n => $"{n.Name} ({n.Responses})"));
     }
 
     /// <summary>How many saved sessions the chain has: this one, then each earlier one /compact saved, found by following the links back.</summary>

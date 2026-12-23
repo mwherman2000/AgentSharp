@@ -78,6 +78,8 @@ public sealed class CallTool : ToolBase
 
     public override Task<ToolResult> ExecuteAsync(JsonElement input, CancellationToken ct = default)
     {
+        if (_queue.CallInProgress)
+            return Task.FromResult(ToolResult.Error(HandoffQueue.CalledMessage));
         var prompt = GetRequiredString(input, "prompt");
         // One name or several: an array is the schema, but a single string (or a "ray, donald" list) is understood too.
         var names = new List<string>();

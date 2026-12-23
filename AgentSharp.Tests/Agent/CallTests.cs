@@ -271,6 +271,97 @@ public class CallTests
     }
 
     [Fact]
+    public async Task Status_ListsTheContributors_InTheOrderTheyFirstAppear()
+    {
+        var llm = new ByPersonaLlm(Answers);
+        var session = await Isolated(llm).WithSuperPrompt("andy").BuildAsync();
+
+        string Contributors() => AgentSharpLib.StatusReport.DescribeContributors(session, session.History);
+        Assert.Equal("Andy Pando (0)", Contributors());           // nobody has answered yet
+
+        await session.CallAsync(["ray", "donald"], "What is 2+2?");
+
+        Assert.Equal("Andy Pando (0), Ray Pando (1), Donald J. Pando (1)", Contributors());
+        var rows = await AgentSharpLib.StatusReport.BuildAsync(session);
+        Assert.Equal("Andy Pando (0), Ray Pando (1), Donald J. Pando (1)", rows.Single(r => r.Label == "Contributors").Value);
+    }
+
+    [Fact]
+    public void Contributors_OfAHistoryWithNoHandoffs_IsJustTheCurrentPersona_AndNothingUnderACustomPrompt()
+    {
+        var history = new AgentSharpLib.Agent.ConversationHistory();
+        history.AddUserMessage("hi");
+
+        Assert.Equal([("Ray Pando", 0)], AgentSharpLib.Transcripts.ConversationTranscript.Contributors(history, "Ray Pando"));   // asked, not answered
+        Assert.Empty(AgentSharpLib.Transcripts.ConversationTranscript.Contributors(history, null));
+    }
+
+    [Fact]
+    public async Task AParallelCalls_ToolLines_AreShownWithTheirOwnAnswer_NotInTheMiddleOfAnotherTargetsText()
+    {
+        var log = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        var llm = new ByPersonaLlm(r =>
+        {
+            if (r.SystemPrompt.Contains("You are Ray")) { Thread.Sleep(300); return [.. Enumerable.Range(0, 40).Select(i => (StreamEvent)new TextDelta($"ray{i} ")), new StreamDone("end_turn")]; }
+            var toolAnswered = r.Messages.Any(m => m.Role == AgentSharpLib.Llm.MessageRole.User && m.Content.OfType<AgentSharpLib.Llm.ToolResultBlock>().Any());
+            return toolAnswered ? Reply("other done") : [new ToolUseStart("t1", "think"), new ToolInputDelta("{\"thought\":\"hmm\"}"), new ToolUseEnd(), new StreamDone("tool_use")];
+        });
+        var output = new LoggingOutput(log);
+        var session = await Isolated(llm).WithSuperPrompt("andy").WithOutput(output).BuildAsync();
+        session.OnToolStart += (name, _) => log.Enqueue($"tool:{name}");
+
+        await session.CallAsync(["ray", "donald", "fed"], "What is 2+2?");
+
+        var events = log.ToList();
+        var lastRayText = events.FindLastIndex(e => e.StartsWith("text:ray"));
+        var firstTool = events.FindIndex(e => e.StartsWith("tool:"));
+        Assert.True(lastRayText >= 0 && firstTool > lastRayText, $"a tool line came before the first target's text ended: {string.Join(" | ", events.Take(firstTool + 1).TakeLast(4))}");
+        Assert.Equal(2, events.Count(e => e == "tool:think"));   // each of the other two targets' one tool call, shown once
+    }
+
+    private sealed class LoggingOutput(System.Collections.Concurrent.ConcurrentQueue<string> log) : AgentSharpLib.Output.IAgentOutput
+    {
+        public void Text(string text) => log.Enqueue($"text:{text}");
+        public void LineBreak() { }
+        public void Trace(string text) { }
+        public void Info(string message) { }
+        public void Warning(string message) { }
+        public void Error(string message) { }
+        public void TransientError(Exception exception) { }
+        public void ToolAutoApproved(string toolName) { }
+        public void ToolSkipped(string toolTypeName, string reason) { }
+        public void SubAgentStarted(string name, string task, bool inBatch) { }
+        public void SubAgentFinished(string name, AgentSharpLib.Agent.MultiAgent.SubAgentStatus status, bool inBatch) { }
+        public void SubAgentBatchStarted(int count, int maxConcurrent) { }
+        public void SubAgentBatchFinished(int count) { }
+    }
+
+    [Fact]
+    public async Task ACalledPersona_WhoTriesToHandOffOrCall_IsToldToJustAnswer_NotThatItAlreadyIsTheCaller()
+    {
+        string? handoffAnswer = null;
+        var llm = new ByPersonaLlm(r =>
+        {
+            var toolAnswered = r.Messages.Any(m => m.Role == AgentSharpLib.Llm.MessageRole.User && m.Content.OfType<AgentSharpLib.Llm.ToolResultBlock>().Any());
+            if (toolAnswered)
+            {
+                var results = r.Messages.SelectMany(m => m.Content.OfType<AgentSharpLib.Llm.ToolResultBlock>()).Select(t => t.Content).ToList();
+                handoffAnswer = results.FirstOrDefault();
+                return Reply("answered");
+            }
+            return [new ToolUseStart("t1", "handoff"), new ToolInputDelta("{\"persona\":\"andy\"}"), new ToolUseEnd(), new StreamDone("tool_use")];
+        });
+        var session = await Isolated(llm).WithSuperPrompt("andy").BuildAsync();
+
+        await session.CallAsync(["ray"], "go");
+
+        Assert.NotNull(handoffAnswer);
+        Assert.Contains("answer the prompt yourself", handoffAnswer);
+        Assert.DoesNotContain("You already are", handoffAnswer);
+        Assert.Equal("andy", session.SuperPrompt);   // nothing was handed over
+    }
+
+    [Fact]
     public async Task ACalledPersona_IsNotOfferedTheReturnTarget_BecauseTheCallHandsControlBackItself()
     {
         var llm = new ByPersonaLlm(Answers);

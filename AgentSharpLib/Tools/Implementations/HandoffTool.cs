@@ -18,6 +18,14 @@ public sealed class HandoffQueue
     /// to; null when nothing has been handed over. Set by the session.</summary>
     public string? ReturnTo { get; set; }
 
+    /// <summary>True while a call is running the Pando Intellectuals it was put to. They answer one prompt and control returns by itself,
+    /// so the handoff and call tools refuse them (their own checks look at the caller, whose state this queue holds). Set by the session.</summary>
+    public volatile bool CallInProgress;
+
+    internal const string CalledMessage =
+        "You were called to answer one prompt, and control goes back to the Pando Intellectual that called you by itself when you finish. " +
+        "Do not hand off, return or call anyone: answer the prompt yourself.";
+
     /// <summary>The persona, and the prompt to run as its first turn (null for none), waiting to be applied, or null.</summary>
     public (string Persona, string? Prompt)? Pending { get; private set; }
 
@@ -129,6 +137,8 @@ public sealed class HandoffTool : ToolBase
         var persona = GetRequiredString(input, "persona");
         var prompt = GetOptionalString(input, "prompt");
 
+        if (_queue.CallInProgress)
+            return Task.FromResult(ToolResult.Error(HandoffQueue.CalledMessage));
         if (_queue.PendingCall is not null)
             return Task.FromResult(ToolResult.Error("A call is already queued for the end of this turn; do not hand off as well."));
         if (_queue.Pending is { } queued)
