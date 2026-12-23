@@ -113,25 +113,31 @@ internal static class TranscriptWriter
             sb.AppendLine();
         }
 
+        // A called conversation is set in as a block quote, one level more for each step of delegation (the .docx indents half an inch a step).
+        var calledMarkdown = CalledEntries(qaPairs, kinds, start);
         for (int i = start; i < qaPairs.Count; i++)
         {
             var (question, segments) = qaPairs[i];
-            sb.AppendLine($"## {PromptLabel(kinds, i, firstNumber)}");
-            sb.AppendLine();
+            var entry = new StringBuilder();
+            entry.AppendLine($"## {PromptLabel(kinds, i, firstNumber)}");
+            entry.AppendLine();
             if (FormatAskedAt(askedAt, i) is { } asked)
             {
-                sb.AppendLine($"_{asked}_");
-                sb.AppendLine();
+                entry.AppendLine($"_{asked}_");
+                entry.AppendLine();
             }
-            sb.AppendLine(question);
-            sb.AppendLine();
-            if (IsError(kinds, i) || IsUnansweredCommand(question, segments)) continue;
-            sb.AppendLine($"## A{PromptNumber(kinds, i, firstNumber)}");
-            sb.AppendLine();
-            sb.AppendLine(segments.Count > 0
-                ? string.Join("\n\n", segments.Select(FormatSegmentMarkdown))
-                : "_(no response)_");
-            sb.AppendLine();
+            entry.AppendLine(question);
+            entry.AppendLine();
+            if (!IsError(kinds, i) && !IsUnansweredCommand(question, segments))
+            {
+                entry.AppendLine($"## A{PromptNumber(kinds, i, firstNumber)}");
+                entry.AppendLine();
+                entry.AppendLine(segments.Count > 0
+                    ? string.Join("\n\n", segments.Select(FormatSegmentMarkdown))
+                    : "_(no response)_");
+                entry.AppendLine();
+            }
+            sb.Append(calledMarkdown[i] > 0 ? QuoteLines(entry.ToString(), calledMarkdown[i]) : entry.ToString());
         }
         return sb.ToString();
     }
@@ -359,6 +365,15 @@ internal static class TranscriptWriter
             if (isRecord && qaPairs[i].Question.Contains("answered the call", StringComparison.Ordinal) && level > 0) level--;
         }
         return called;
+    }
+
+    /// <summary>Every line of <paramref name="text"/> inside <paramref name="levels"/> levels of block quote ("> " each; a blank line keeps the quote going).</summary>
+    internal static string QuoteLines(string text, int levels)
+    {
+        var prefix = string.Concat(Enumerable.Repeat(">", levels));
+        var lines = text.Replace("\r\n", "\n").Split('\n');
+        var last = lines.Length > 0 && lines[^1].Length == 0 ? lines.Length - 1 : lines.Length;   // the text ends with a newline: no quoted line after it
+        return string.Concat(lines.Take(last).Select(l => (l.Length == 0 ? prefix : $"{prefix} {l}") + Environment.NewLine));
     }
 
     private const int HalfInch = 720;   // twips

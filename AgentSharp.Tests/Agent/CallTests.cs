@@ -28,6 +28,9 @@ public class CallTests
 
         /// <summary>How long each request takes (without holding a thread), and the most that were ever in flight at once.</summary>
         public TimeSpan Delay { get; set; }
+
+        /// <summary>A delay for one persona's requests on top of <see cref="Delay"/>, read from the request.</summary>
+        public Func<LlmRequest, TimeSpan>? DelayFor { get; set; }
         private int _inFlight;
         public int MostInFlight { get; private set; }
 
@@ -39,6 +42,7 @@ public class CallTests
             try
             {
                 if (Delay > TimeSpan.Zero) await Task.Delay(Delay, ct);
+                if (DelayFor?.Invoke(request) is { } extra && extra > TimeSpan.Zero) await Task.Delay(extra, ct);
                 foreach (var e in reply(request))
                 {
                     await Task.Yield();
@@ -313,9 +317,13 @@ public class CallTests
         await session.CallAsync(["ray", "donald", "fed"], "What is 2+2?");
 
         var events = log.ToList();
+        // The screen goes to whoever has something to show first, so the quick targets' tool lines come before slow Ray's text; what must never
+        // happen is a tool line (or anyone else's output) in the middle of Ray's text.
+        var firstRayText = events.FindIndex(e => e.StartsWith("text:ray"));
         var lastRayText = events.FindLastIndex(e => e.StartsWith("text:ray"));
-        var firstTool = events.FindIndex(e => e.StartsWith("tool:"));
-        Assert.True(lastRayText >= 0 && firstTool > lastRayText, $"a tool line came before the first target's text ended: {string.Join(" | ", events.Take(firstTool + 1).TakeLast(4))}");
+        Assert.True(firstRayText >= 0);
+        Assert.DoesNotContain(events.Skip(firstRayText).Take(lastRayText - firstRayText + 1), e => !e.StartsWith("text:ray"));
+        Assert.True(events.FindIndex(e => e.StartsWith("tool:")) < firstRayText, "the quick targets were shown first");
         Assert.Equal(2, events.Count(e => e == "tool:think"));   // each of the other two targets' one tool call, shown once
     }
 
@@ -572,11 +580,41 @@ public class CallTests
         Assert.Equal(CallReferral.Default, assess!.Referrals);
 
         foreach (var bad in new[] { "--follow --delegate ray hi", "--follow --depth 2 ray hi", "--noreferral --assess ray hi", "--follow --noreferral ray hi",
-                                    "--assess --handback ray hi", "--delegate 0 ray hi", "--follow 0 ray hi", "--depth 0 ray hi", "--depth 6 ray hi", "--depth ray hi", "--delegate 101 ray hi" })
+                                    "--assess --handback ray hi", "--delegate 0 ray hi", "--follow 0 ray hi", "--depth 0 ray hi", "--depth 6 ray hi", "--depth ray hi", "--delegate 1001 ray hi" })
         {
             Assert.False(CallRequest.TryParse(bad, PersonaRegistry.Current, out _, out var error), bad);
             Assert.False(string.IsNullOrEmpty(error), bad);
         }
+    }
+
+    [Theory]
+    [InlineData("world -blind fart", "-blind", "--blind")]
+    [InlineData("world --blnd fart", "--blnd", "--blind")]
+    [InlineData("--nohistry ray hi", "--nohistry", "--nohistory")]
+    [InlineData("ray -nomemory hi", "-nomemory", "--nomemory")]
+    [InlineData("ray --nothingLikeIt hi", "--nothingLikeIt", "")]
+    public void Parse_RejectsAnUnknownDashWord_InsteadOfSendingItAsPrompt(string argument, string word, string suggestion)
+    {
+        Assert.False(CallRequest.TryParse(argument, PersonaRegistry.Current, out var request, out var error));
+        Assert.Null(request);
+        Assert.Contains($"Unknown option '{word}'", error);
+        Assert.Contains("put -- before it", error);
+        if (suggestion.Length > 0) Assert.Contains($"did you mean {suggestion}?", error);
+        else Assert.DoesNotContain("did you mean", error);
+    }
+
+    [Fact]
+    public void Parse_DashWordsThatAreNotOptions_AreStillPrompt_AndDoubleDashEndsTheOptions()
+    {
+        Assert.True(CallRequest.TryParse("ray -5 degrees is cold", PersonaRegistry.Current, out var a));
+        Assert.Equal("-5 degrees is cold", a!.Prompt);
+        Assert.True(CallRequest.TryParse("ray - a list item", PersonaRegistry.Current, out var b));
+        Assert.Equal("- a list item", b!.Prompt);
+        Assert.True(CallRequest.TryParse("ray -- -blind is what I typed", PersonaRegistry.Current, out var c));
+        Assert.Equal(["ray"], c!.Personas);
+        Assert.Equal("-blind is what I typed", c.Prompt);
+        Assert.True(CallRequest.TryParse("--blind ray hello -there", PersonaRegistry.Current, out var d));   // after the prompt starts, dashes are just text
+        Assert.Equal("hello -there", d!.Prompt);
     }
 
     [Fact]
@@ -779,6 +817,157 @@ public class CallTests
         Assert.Equal(2, levels.Max());                              // Ray's conversation is two steps in
         Assert.Contains(1, levels);                                 // Donald's is one
         Assert.Equal(0, levels[0]);                                 // the command is at the margin
+    }
+
+    [Fact]
+    public async Task Status_Calls_CountsCallsConversationsAndReferrals()
+    {
+        var llm = new ByPersonaLlm(Referrers("ray", "Donald"));
+        var session = await Isolated(llm).WithSuperPrompt("andy").BuildAsync();
+        Assert.Equal("(none)", AgentSharpLib.Transcripts.ConversationTranscript.DescribeCalls(session.History));
+
+        await session.CallWithToolAsync(["donald", "connie"], "What is 2+2?");   // Donald delegates to Ray
+
+        Assert.Equal("1 call, 3 conversations (1 delegated), 1 referral (redirect 1)", AgentSharpLib.Transcripts.ConversationTranscript.DescribeCalls(session.History));
+
+        var followed = await Isolated(new ByPersonaLlm(Referrers("ray", "Donald"))).WithSuperPrompt("andy").BuildAsync();
+        await followed.CallWithToolAsync(["donald"], "x", referral: CallReferral.Follow());
+        Assert.Equal("1 call, 2 conversations (1 followed), 1 referral (redirect 1)", AgentSharpLib.Transcripts.ConversationTranscript.DescribeCalls(followed.History));
+        var row = (await StatusReport.BuildAsync(followed)).Single(r => r.Label == "Calls");
+        Assert.Contains("1 call", row.Value);
+    }
+
+    [Fact]
+    public void TheMarkdownTranscript_SetsACalledConversationInAsBlockQuotes_OneLevelMorePerDelegation()
+    {
+        var history = new ConversationHistory();
+        history.AddUserMessage("/call donald go");
+        history.AddHandoffRecord("Handoff: Andy Pando -> Donald J. Pando (called to answer one prompt; control returns). Handoff stack: Andy > Donald (current)");
+        history.AddUserMessage("go", PromptKind.Ini);
+        history.AddAssistantMessage(AgentSharpLib.Llm.ChatMessage.AssistantText("Let me ask Ray."));
+        history.AddHandoffRecord("Referral: Donald J. Pando -> Ray Pando (redirect)");
+        history.AddHandoffRecord("Handoff: Donald J. Pando -> Ray Pando (called to answer one prompt, delegated by Donald J. Pando; control returns). Handoff stack: Andy > Donald > Ray (current)");
+        history.AddUserMessage("go", PromptKind.Ini);
+        history.AddAssistantMessage(AgentSharpLib.Llm.ChatMessage.AssistantText("Four."));
+        history.AddHandoffRecord("Return: Ray Pando -> Donald J. Pando (answered the call; control is back with donald). Handoff stack: ");
+        history.AddHandoffRecord("Return: Donald J. Pando -> Andy Pando (answered the call; control is back with andy). Handoff stack: ");
+        var dir = Path.Combine(Path.GetTempPath(), "md-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var text = File.ReadAllText(AgentSharpLib.Transcripts.ConversationTranscript.Write(history, "prompt", dir, "nested.md", persona: "andy")).Replace("\r\n", "\n");
+
+            Assert.Contains("\n> Let me ask Ray.", text);        // Donald's answer: one level
+            Assert.Contains("\n>> Four.", text);                 // Ray's, delegated: two
+            Assert.Contains("\nandy> /call donald go\n", text);   // the command stays at the margin
+        }
+        finally { try { Directory.Delete(dir, true); } catch { } }
+    }
+
+    [Fact]
+    public async Task TheTranscriptHeader_SaysWhatCallsDid()
+    {
+        var llm = new ByPersonaLlm(Referrers("ray", "Donald"));
+        var session = await Isolated(llm).WithSuperPrompt("andy").BuildAsync();
+        await session.CallWithToolAsync(["donald"], "What is 2+2?");
+        var dir = Path.Combine(Path.GetTempPath(), "hdr-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var usage = new AgentSharpLib.Agent.SessionUsage();
+            var text = File.ReadAllText(AgentSharpLib.Transcripts.ConversationTranscript.Write(session.History, "prompt", dir, "hdr.md", usage: usage, persona: "andy"));
+            Assert.Contains("; calls: 1 call, 2 conversations (1 delegated), 1 referral (redirect 1)", text);
+        }
+        finally { try { Directory.Delete(dir, true); } catch { } }
+    }
+
+    [Fact]
+    public async Task TheHardMaximumForN_Is1000_UnlessTheAppIsToldOtherwise()
+    {
+        Assert.Equal(1000, CallReferral.DefaultMaxTotal);
+        Assert.Equal(1000, CallReferral.MaxTotal);
+        Assert.True(CallRequest.TryParse("--delegate 1000 ray hi", PersonaRegistry.Current, out _));
+        Assert.False(CallRequest.TryParse("--follow 1001 ray hi", PersonaRegistry.Current, out _, out var error));
+        Assert.Contains("1 to 1000", error);
+        try
+        {
+            // The app's --max-referral-calls goes through the builder.
+            await new AgentBuilder().WithLlmClient(new ByPersonaLlm(Answers)).WithoutProjectScan().WithoutMemory().WithOptions(new AgentOptions { MaxReferralCalls = 20 }).BuildAsync();
+            Assert.Equal(20, CallReferral.MaxTotal);
+            Assert.False(CallRequest.TryParse("--delegate 21 ray hi", PersonaRegistry.Current, out _, out var lowered));
+            Assert.Contains("1 to 20", lowered);
+            Assert.True(CallRequest.TryParse("--delegate 20 ray hi", PersonaRegistry.Current, out _));
+        }
+        finally { CallReferral.MaxTotal = CallReferral.DefaultMaxTotal; }
+    }
+
+    [Fact]
+    public async Task ARestrictedPersona_CalledByTheCall_CanStillRefer()
+    {
+        var llm = new ByPersonaLlm(Answers);
+        var session = await Isolated(llm).WithSuperPrompt("andy").BuildAsync();
+
+        await session.CallAsync(["devman"], "go");   // devman's file allows only read_file, grep and list_files
+
+        var devman = llm.From("DevMan").Single();
+        Assert.Contains(devman.Tools!, t => t.Name == "refer");
+        Assert.DoesNotContain(devman.Tools!, t => t.Name == "run_shell");
+        Assert.True(AgentSharpLib.Context.ToolPolicy.Unrestricted.Permits("refer"));
+        Assert.Contains("refer", AgentSharpLib.Context.ToolPolicy.AlwaysAvailable);
+    }
+
+    [Fact]
+    public async Task ACalledPersona_IsNotOfferedHandoffOrCall_ButTheCallerStillHasThem()
+    {
+        var llm = new ByPersonaLlm(Answers);
+        var session = await Isolated(llm).WithSuperPrompt("connie").BuildAsync();
+
+        await session.CallAsync(["ray"], "What is 2+2?");
+        await session.SendAsync("an ordinary question to the caller");
+
+        var ray = llm.From("Ray").Single();
+        Assert.DoesNotContain(ray.Tools!, t => t.Name is "handoff" or "call");
+        Assert.Contains(ray.Tools!, t => t.Name == "refer");
+        var connie = llm.From("Connie").Last();
+        Assert.Contains(connie.Tools!, t => t.Name is "handoff");
+        Assert.Contains(connie.Tools!, t => t.Name is "call");
+    }
+
+    [Fact]
+    public async Task Status_CallReferrals_ShowsTheDefaultsAndTheHardMaximum()
+    {
+        var session = await Isolated(new ByPersonaLlm(Answers)).WithSuperPrompt("andy").BuildAsync();
+
+        var row = (await StatusReport.BuildAsync(session)).Single(r => r.Label == "Call referrals");
+
+        Assert.Equal("delegate (up to 16 calls, depth 2 of at most 5, assess); --follow up to 16; hard maximum for N 1000", row.Value);
+        try
+        {
+            CallReferral.MaxTotal = 8;
+            Assert.Equal("delegate (up to 8 calls, depth 2 of at most 5, assess); --follow up to 8; hard maximum for N 8 (set with --max-referral-calls)", StatusReport.DescribeReferralSettings());
+        }
+        finally { CallReferral.MaxTotal = CallReferral.DefaultMaxTotal; }
+    }
+
+    [Fact]
+    public async Task TheScreenGoesToWhicheverTargetHasSomethingToShowFirst_NotTheOneAskedFirst()
+    {
+        var log = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        // Ray is asked first but is slow; Connie is quicker; Donald is quickest. Each streams a few chunks.
+        var llm = new ByPersonaLlm(r => [.. Enumerable.Range(0, 4).Select(i => (StreamEvent)new TextDelta(
+                r.SystemPrompt.Contains("You are Ray") ? $"RAY{i} " : r.SystemPrompt.Contains("You are Donald") ? $"DONALD{i} " : $"CONNIE{i} ")), new StreamDone("end_turn")])
+        {
+            DelayFor = r => r.SystemPrompt.Contains("You are Ray") ? TimeSpan.FromMilliseconds(600) : r.SystemPrompt.Contains("You are Connie") ? TimeSpan.FromMilliseconds(300) : TimeSpan.Zero
+        };
+        var session = await Isolated(llm).WithSuperPrompt("andy").WithOutput(new LoggingOutput(log)).BuildAsync();
+
+        var results = await session.CallAsync(["ray", "connie", "donald"], "go");
+
+        var seen = string.Concat(log.Where(l => l.StartsWith("text:")).Select(l => l[5..]));
+        Assert.True(seen.IndexOf("DONALD0") < seen.IndexOf("CONNIE0") && seen.IndexOf("CONNIE0") < seen.IndexOf("RAY0"), seen);   // arrival order on the screen
+        foreach (var who in new[] { "RAY", "CONNIE", "DONALD" })                                                                    // never mixed: each in one piece
+            Assert.Contains(string.Concat(Enumerable.Range(0, 4).Select(i => $"{who}{i} ")), seen);
+        Assert.Equal(["ray", "connie", "donald"], results.Select(r => r.Persona));                                                  // the history keeps the order given
     }
 
     [Fact]

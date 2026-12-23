@@ -83,6 +83,9 @@ public static class ConversationTranscript
             summary = summary with { Abstract = LocalPaths.Shorten(summary.Abstract), Summary = LocalPaths.Shorten(summary.Summary), KeyPoints = summary.KeyPoints.Select(LocalPaths.Shorten).ToList() };
         var generatedAt = DateTime.Now;
         var sessionStats = usage is null ? "" : FormatSessionStats(usage);
+        // What /call and the call tool did, when they were used: one more clause on the same line (the .docx and the Markdown both carry it).
+        if (sessionStats.Length > 0 && DescribeCalls(history) is var calls && calls != "(none)")
+            sessionStats += $"; calls: {calls}";
 
         if (isDocx)
             File.WriteAllBytes(path, TranscriptWriter.BuildDocx(name, systemPromptIntro, generatedAt, qaPairs, sessionStats, askedAt, kinds, firstNumber, recalledMemory, start, summary));
@@ -162,6 +165,36 @@ public static class ConversationTranscript
         }
         Seen(currentPersona);
         return counts;
+    }
+
+    /// <summary>
+    /// What <paramref name="history"/> holds of /call and the call tool, for /status: "2 calls, 31 conversations (4 delegated, 3 followed), 7 referrals
+    /// (redirect 5, pass 2)". A zero part is left out; "(none)" when there was no call. Read from the local records the calls leave: "Call:", the
+    /// "called to answer one prompt" handoffs ("delegated by" or "referred by" when a referral caused them) and "Referral:".
+    /// </summary>
+    internal static string DescribeCalls(ConversationHistory history)
+    {
+        var records = history.Messages
+            .Where(m => m.Role == MessageRole.Assistant && m.Kind == PromptKind.Hnd)
+            .Select(m => string.Join("", m.Content.OfType<TextBlock>().Select(b => b.Text)))
+            .ToList();
+        var calls = records.Count(r => r.StartsWith("Call:", StringComparison.Ordinal));
+        if (calls == 0) return "(none)";
+        var called = records.Where(r => r.StartsWith("Handoff:", StringComparison.Ordinal) && r.Contains("called to answer one prompt", StringComparison.Ordinal)).ToList();
+        var delegated = called.Count(r => r.Contains(", delegated by ", StringComparison.Ordinal));
+        var followed = called.Count(r => r.Contains(", referred by ", StringComparison.Ordinal));
+        var kinds = records.Where(r => r.StartsWith("Referral:", StringComparison.Ordinal))
+            .Select(r => System.Text.RegularExpressions.Regex.Match(r, @"\((deferral|redirect|pass|recusal)\)"))
+            .Where(m => m.Success).GroupBy(m => m.Groups[1].Value).OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal).ToList();
+
+        var parts = new List<string> { $"{calls} call{(calls == 1 ? "" : "s")}", $"{called.Count} conversation{(called.Count == 1 ? "" : "s")}" +
+            (delegated + followed == 0 ? "" : $" ({string.Join(", ", new[] { delegated > 0 ? $"{delegated} delegated" : null, followed > 0 ? $"{followed} followed" : null }.OfType<string>())})") };
+        if (kinds.Count > 0)
+        {
+            var total = kinds.Sum(g => g.Count());
+            parts.Add($"{total} referral{(total == 1 ? "" : "s")} ({string.Join(", ", kinds.Select(g => $"{g.Key} {g.Count()}"))})");
+        }
+        return string.Join(", ", parts);
     }
 
     /// <summary>The two display names in a handoff or return record, or null if the text is not one.</summary>

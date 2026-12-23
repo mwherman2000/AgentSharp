@@ -170,6 +170,7 @@ public sealed class AgentBuilder
         var output = _output ?? NullAgentOutput.Instance;
         var maxTokens = _options.MaxTokens ?? AgentLoop.DefaultMaxTokens;
         var maxIterations = _options.MaxIterations ?? AgentLoop.DefaultMaxIterations;
+        if (_options.MaxReferralCalls is { } maxReferralCalls) CallReferral.MaxTotal = maxReferralCalls;   // the hard maximum for N; only set when asked for
 
         var tools = new ToolRegistry();
         if (_builtInTools)

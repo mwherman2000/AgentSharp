@@ -29,6 +29,17 @@ public class CommandLineParserTests : IDisposable
     }
 
     [Fact]
+    public void MaxReferralCalls_IsOffByDefault_AndTakenFromTheFlagOrTheEnvironment()
+    {
+        Assert.Null(Parse().Options.MaxReferralCalls);
+        Assert.Equal(5000, Parse("--max-referral-calls", "5000").Options.MaxReferralCalls);
+        Assert.Null(Parse("--max-referral-calls", "0").Options.MaxReferralCalls);        // not a usable maximum: left alone
+        _env["AGENT_MAX_REFERRAL_CALLS"] = "250";
+        Assert.Equal(250, Parse().Options.MaxReferralCalls);
+        Assert.Equal(7, Parse("--max-referral-calls", "7").Options.MaxReferralCalls);   // the flag wins
+    }
+
+    [Fact]
     public void ValueFlags_AreApplied()
     {
         var cl = Parse("-p", "openai", "-m", "gpt-x", "-k", "key", "--base-url", "http://b",

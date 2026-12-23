@@ -33,6 +33,10 @@ public class AgentOptions
     /// than the default budgets for.</summary>
     public int? MaxIterations { get; set; }
 
+    /// <summary>The hard maximum for the N of <c>/call --delegate N</c> and <c>--follow N</c>, the most calls referrals may cause in one call.
+    /// Null means "use the default", <see cref="CallReferral.DefaultMaxTotal"/> (1000).</summary>
+    public int? MaxReferralCalls { get; set; }
+
     /// <summary>Directory to treat as the project root: where relative tool paths
     /// (write_file, read_file, run_shell, ...) resolve, and what ProjectContext scans.
     /// Null means "use the process's actual current directory" -- the default, and

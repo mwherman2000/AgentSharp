@@ -42,7 +42,19 @@ public sealed record CallReferral(ReferralMode Mode = ReferralMode.Delegate, int
     public const int DefaultFollowTotal = 16;
     public const int DefaultDepth = 2;
     public const int MaxDepth = 5;
-    public const int MaxTotal = 100;
+    /// <summary>What <see cref="MaxTotal"/> is unless the app is told otherwise.</summary>
+    public const int DefaultMaxTotal = 1000;
+
+    private static int _maxTotal = DefaultMaxTotal;
+
+    /// <summary>The hard maximum for N (<c>--delegate N</c>, <c>--follow N</c>): 1000 unless the app was started with
+    /// <c>--max-referral-calls</c> (or AGENT_MAX_REFERRAL_CALLS, or max_referral_calls in config.json). A call that asks for more is refused;
+    /// a default total above it is lowered to it.</summary>
+    public static int MaxTotal
+    {
+        get => _maxTotal;
+        set => _maxTotal = value >= 1 ? value : throw new ArgumentOutOfRangeException(nameof(value), "The most referral calls must be at least 1.");
+    }
 
     public static readonly CallReferral Default = new();
 
@@ -119,6 +131,40 @@ public sealed record CallRequest(IReadOnlyList<string> Personas, string Prompt, 
     public static bool TryParse(string? argument, PersonaCatalog catalog, out CallRequest? request)
         => TryParse(argument, catalog, out request, out _);
 
+    private static readonly string[] KnownOptions =
+        [NoParallel, NoHistory, NoMemory, Blind, Delegate, Follow, NoReferral, Assess, Handback, Depth];
+
+    /// <summary>A word that is meant as an option: a dash and a letter, or two dashes. "-5", "-" and an ordinary word are not.</summary>
+    private static bool LooksLikeOption(string word) =>
+        word.Length >= 2 && word[0] == '-' && (word[1] == '-' || char.IsLetter(word[1]));
+
+    /// <summary>", did you mean --blind?" for the known option nearest <paramref name="word"/> (same letters without the dashes, or one or two letters off), or "".</summary>
+    private static string Suggest(string word)
+    {
+        var bare = word.TrimStart('-').ToLowerInvariant();
+        var best = KnownOptions
+            .Select(o => (Option: o, Distance: Distance(bare, o.TrimStart('-'))))
+            .OrderBy(x => x.Distance).First();
+        return best.Distance <= 2 ? $", did you mean {best.Option}?" : "";
+    }
+
+    private static int Distance(string a, string b)
+    {
+        var row = Enumerable.Range(0, b.Length + 1).ToArray();
+        for (var i = 1; i <= a.Length; i++)
+        {
+            var previous = row[0];
+            row[0] = i;
+            for (var j = 1; j <= b.Length; j++)
+            {
+                var kept = row[j];
+                row[j] = Math.Min(Math.Min(row[j] + 1, row[j - 1] + 1), previous + (a[i - 1] == b[j - 1] ? 0 : 1));
+                previous = kept;
+            }
+        }
+        return row[b.Length];
+    }
+
     /// <summary>As above; when an option is wrong (a conflict, a number out of range) <paramref name="error"/> says what.</summary>
     public static bool TryParse(string? argument, PersonaCatalog catalog, out CallRequest? request, out string? error)
     {
@@ -166,6 +212,18 @@ public sealed record CallRequest(IReadOnlyList<string> Personas, string Prompt, 
                 if (!keys.Contains(group)) keys.Add(group);
             }
             else if (catalog.Find(word.TrimEnd(',', ';')) is { } persona) { if (!keys.Contains(persona.Key)) keys.Add(persona.Key); }
+            else if (word == "--")
+            {
+                // "--" ends the options: everything after it is the prompt, even if it starts with a dash.
+                text = end < 0 ? "" : text[end..].TrimStart();
+                break;
+            }
+            else if (LooksLikeOption(word))
+            {
+                // An option nobody knows (a single dash, a typo): not the start of the prompt, which would send "-blind fart" to the persona.
+                error = $"Unknown option '{word}'{Suggest(word)}. To start the prompt with a dash, put -- before it.";
+                return false;
+            }
             else break;
             text = end < 0 ? "" : text[end..].TrimStart();
         }

@@ -9,8 +9,9 @@ namespace AgentSharpLib.Context;
 /// </summary>
 public sealed record ToolPolicy(IReadOnlyList<string>? Allow, IReadOnlyList<string> Deny)
 {
-    /// <summary>Tools no policy can remove, so a restricted persona can always give the conversation back.</summary>
-    public static readonly IReadOnlyList<string> AlwaysAvailable = ["handoff", "current_time"];
+    /// <summary>Tools no policy can remove, so a restricted persona can always give the conversation back (handoff), read the clock, and say that a
+    /// prompt it was called to answer is not its own (refer, which only a called persona is offered).</summary>
+    public static readonly IReadOnlyList<string> AlwaysAvailable = ["handoff", "current_time", "refer"];
 
     /// <summary>No restriction.</summary>
     public static readonly ToolPolicy Unrestricted = new(null, []);

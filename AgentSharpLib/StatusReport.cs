@@ -47,6 +47,8 @@ public static class StatusReport
             new("Superprompts", PersonaRegistry.Current.DescribeList(), "(/personas for roles)"),
             new("Handoff stack", session.DescribeHandoffStack()),
             new("Contributors", WithChain(DescribeContributors(session, session.History), whole is null ? null : DescribeContributors(session, whole.History))),
+            new("Calls", WithChain(ConversationTranscript.DescribeCalls(session.History), whole is null ? null : ConversationTranscript.DescribeCalls(whole.History)), "(/call and the call tool)"),
+            new("Call referrals", DescribeReferralSettings(), "(/call options; --max-referral-calls)"),
             new("Sync mode", AgentFlags.SyncMode ? "on (SendAsync, non-streaming)" : "off (StreamAsync, default)"),
             new("Debug autosave", !AgentFlags.DebugAutosave ? "off" : System.Diagnostics.Debugger.IsAttached ? $"on (debugger attached, saving every {AgentFlags.DebugAutosaveMinutes} min)" : $"on (every {AgentFlags.DebugAutosaveMinutes} min; idle: no debugger attached)", "(/debug --autosave)"),
             new("Timeout (streaming)", FormatTimeout(session.Llm.StreamingTimeout)),
@@ -80,6 +82,16 @@ public static class StatusReport
             MemoryRow("Pando Intellectual memory", session.PersonaMemory == session.Memory ? null : session.PersonaMemory, session.Memory is null),
             MemoryRow("Shared memory", session.Memory, session.Memory is null),
         ];
+    }
+
+    /// <summary>What a plain /call does when a called persona says the prompt is not its own, and the limits on it: "delegate (up to 16 calls, depth 2, assess);
+    /// --follow up to 16; hard maximum for N 1000". A total above the hard maximum is shown lowered to it.</summary>
+    internal static string DescribeReferralSettings()
+    {
+        var max = CallReferral.MaxTotal;
+        var standard = CallReferral.Default;
+        return $"delegate (up to {Math.Min(standard.Total, max)} calls, depth {standard.Depth} of at most {CallReferral.MaxDepth}, {(standard.Assess ? "assess" : "handback")}); " +
+               $"--follow up to {Math.Min(CallReferral.DefaultFollowTotal, max)}; hard maximum for N {max}{(max == CallReferral.DefaultMaxTotal ? "" : " (set with --max-referral-calls)")}";
     }
 
     /// <summary>The personas present in the conversation history, in the order they first appear: "Andy Pando (12), Angie Pando (3), Ray Pando (1)", each with the number of responses it gave. With --chain the

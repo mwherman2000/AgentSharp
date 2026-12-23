@@ -270,6 +270,15 @@ public sealed class AgentSession
     /// limit, <see cref="AgentOrchestrator.DefaultMaxConcurrentSubAgents"/>, so the two are always the same number.</summary>
     public const int MaxParallelCalls = AgentOrchestrator.DefaultMaxConcurrentSubAgents;
 
+    /// <summary>What a called persona may not use: handing off and calling (it only answers, or refers), and with no memory, remembering. They are
+    /// not in its tool list; if it asks for one anyway it is told why.</summary>
+    private static IReadOnlyDictionary<string, string> CalledPersonaDenials(CallIsolation isolation)
+    {
+        var denied = new Dictionary<string, string> { ["handoff"] = HandoffQueue.CalledMessage, ["call"] = HandoffQueue.CalledMessage };
+        if (isolation.NoMemory) denied["remember"] = "The remember tool is not available in this call: it has no memory.";
+        return denied;
+    }
+
     private static string? ReferralName(CallReferral? r) => r?.Mode switch { ReferralMode.Follow => "follow", ReferralMode.None => "none", _ => null };
 
     /// <summary>One conversation of a call: who answered, what, its history, what was recorded of it (null if shown live) and what it referred.</summary>
@@ -302,8 +311,9 @@ public sealed class AgentSession
     /// Put <paramref name="prompt"/> to each of <paramref name="personas"/> (nicknames or aliases) at the same time. Each is completely
     /// independent: it starts from its own copy of the conversation as it is when the call begins, with its own system prompt and tool
     /// permissions, and never sees another's answer. The session itself is not touched while they work, so the persona in charge stays
-    /// in charge throughout and "returns" automatically. The first one's output is shown live; the others' is kept and shown, in the
-    /// order given, as each finishes after the ones before it. When one has answered, its handoff, prompt, answer and return are
+    /// in charge throughout and "returns" automatically. The screen goes to whichever answer has something to show first and is written live; the
+    /// others' output is kept and shown, in the order they got going, as each turn comes (see <see cref="OutputBaton"/>); the history takes the
+    /// answers in the order given. When one has answered, its handoff, prompt, answer and return are
     /// appended to the real history, in the order given. If one fails or is cancelled, the rest are stopped, those before it stay in the
     /// history and the exception is thrown. The persona in charge is skipped if it is on the list. One auto-save, with a transcript,
     /// is made first. With <paramref name="parallel"/> false (<c>/call --noparallel</c>, mostly for testing) the same independent
@@ -354,15 +364,19 @@ public sealed class AgentSession
             Action<Action> console = Approval.Hold.Write;
             var liveOutput = new LockedAgentOutput(Output, console);
             var plan = referral ?? CallReferral.Default;
+            if (plan.Total > CallReferral.MaxTotal) plan = plan with { Total = CallReferral.MaxTotal };   // a default above a lowered hard maximum
             var serial = keys.Count;                    // numbering index of the next conversation beyond the targets (a delegated or followed-up one)
             var delegatedCalls = 0;                     // calls started by delegation, against plan.Total
             var shared = new Dictionary<string, Lazy<Task<CallAnswer>>>();   // delegated conversations by persona: one however many refer to it
             var sharedLock = new object();
 
             // Task.Run, so that no target's synchronous start (building its prompt, the first request) holds up the others starting.
+            // In parallel every answer is recorded, and the screen goes to whichever has something to show first, then the next, and so on (the early
+            // bird); the history still takes them in the order given. One at a time (--noparallel) each is shown live as it runs.
+            var baton = parallel ? new OutputBaton(Output, console) : null;
             var tasks = new List<Task<CallAnswer>>();
             if (parallel)
-                for (var i = 0; i < keys.Count; i++) { var (key, index) = (keys[i], i); tasks.Add(Task.Run(() => AskLimitedAsync(key, index, null, record: index != 0))); }
+                for (var i = 0; i < keys.Count; i++) { var (key, index) = (keys[i], i); tasks.Add(Task.Run(() => AskLimitedAsync(key, index, null, record: true))); }
             var results = new List<CallResult>();
             var answers = new List<CallAnswer>();
             try
@@ -437,13 +451,13 @@ public sealed class AgentSession
             async Task<CallAnswer> AskLimitedAsync(string key, int numbering, string? via, bool record)
             {
                 if (parallel) await slots.WaitAsync(cts.Token);   // at most MaxParallelCalls at once; the rest wait here
-                try { return await AskAsync(key, numbering, 1, issuer, stack, via, record); }
+                try { return await AskAsync(key, numbering, 1, issuer, stack, via, record, baton); }
                 finally { if (parallel) slots.Release(); }
             }
 
             // One persona answering the prompt, a target (depth 1), a delegated one (deeper) or a followed-up one. callerKey is who called it
             // and stackKeys the handoff stack as it sees it (ending with the caller).
-            async Task<CallAnswer> AskAsync(string key, int numbering, int depth, string callerKey, IReadOnlyList<string> stackKeys, string? via, bool record)
+            async Task<CallAnswer> AskAsync(string key, int numbering, int depth, string callerKey, IReadOnlyList<string> stackKeys, string? via, bool record, OutputBaton? baton = null)
             {
                 // Its own copy of the conversation as it is now, numbered as if the conversations before it had been held.
                 var own = main.Copy(startCount, extraPrompts: numbering + commandPrompts);
@@ -457,6 +471,7 @@ public sealed class AgentSession
                 var name = SystemPromptBuilder.ResolveAgentName(key);
                 var callerName = SystemPromptBuilder.ResolveAgentName(callerKey);
                 var recording = record ? new RecordingAgentOutput() : null;
+                if (baton is not null && recording is not null) baton.Attach(recording);   // it takes its turn on the screen when it has something to show
                 IAgentOutput output = recording is not null ? recording : liveOutput;
 
                 // Whether it may say the prompt is not its own: in every mode but none, and when delegating only if a chain may still grow.
@@ -479,7 +494,7 @@ public sealed class AgentSession
                     loopTools.Register(new ReferTool(() => PersonaRegistry.Current, key, callerKey, (r, tct) => HandleReferralAsync(r)));
                 }
                 var loop = new AgentLoop(Llm, loopTools, Approval, systemPrompt, own, MaxTokens, MaxIterations, output, Usage,
-                    toolScope: new ToolScope { Persona = key, Denied = isolation.NoMemory ? new HashSet<string> { "remember" } : null }, identityReminder: IdentityReminderFor(key));
+                    toolScope: new ToolScope { Persona = key, Denied = CalledPersonaDenials(isolation) }, identityReminder: IdentityReminderFor(key));
                 // A recorded target's tool lines are kept with its text and shown when its answer is replayed, so they never land in the
                 // middle of another target's answer; the live one prints them as they happen, in step with its own text.
                 loop.OnToolStart += (toolName, summary) =>
@@ -498,9 +513,18 @@ public sealed class AgentSession
                 output.SystemPrompt(PromptKind.Ini, own.QuestionCount + 1, prompt, name);
                 output.TurnStart(own.TurnCount + 1);
                 PersonaUsage?.Record(key);
-                var reply = await (AgentFlags.SyncMode
-                    ? loop.RunTurnNonStreamingAsync(prompt, cts.Token, PromptKind.Ini)
-                    : loop.RunTurnStreamingAsync(prompt, cts.Token, PromptKind.Ini));
+                string reply;
+                try
+                {
+                    reply = await (AgentFlags.SyncMode
+                        ? loop.RunTurnNonStreamingAsync(prompt, cts.Token, PromptKind.Ini)
+                        : loop.RunTurnStreamingAsync(prompt, cts.Token, PromptKind.Ini));
+                }
+                catch
+                {
+                    if (baton is not null && recording is not null) baton.Finished(recording);   // its turn on the screen is over, whatever happened
+                    throw;
+                }
                 reply = handedBack ?? reply;
 
                 // What it referred, then the conversations it started, go into its own history ahead of its return, so a transcript reads in order
@@ -513,7 +537,8 @@ public sealed class AgentSession
                 var back = $"Return: {name} -> {callerName} (answered the call; control is back with {callerKey}). Handoff stack: {DescribeHandoffStack()}";
                 own.AddHandoffRecord(back);
                 output.Handoff(back);
-                return new CallAnswer(key, reply, own, recording, referrals);
+                if (baton is not null && recording is not null) baton.Finished(recording);   // the next one waiting gets the screen
+                return new CallAnswer(key, reply, own, baton is null ? recording : null, referrals);   // null: it was shown as it ran
 
                 // What the persona is told when it uses the refer tool. In every mode the referral is shown and recorded; what is done depends on the mode.
                 async Task<string> HandleReferralAsync(Referral r)

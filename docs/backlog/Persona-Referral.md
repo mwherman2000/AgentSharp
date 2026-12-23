@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **Built (2026-12-23):** the `refer` tool, `--delegate [N]`, `--assess`, `--handback`, `--depth M`, `--follow [N]` and `--noreferral`, as described in 4c, with one change: under `--delegate` one conversation per persona is **shared** by everyone who refers to it and counts once toward N (the first referrer starts it; the others reuse its answer). Not built: hiding `handoff` and `call` from called personas, confirming each follow-up, the reason kinds in the call summary. |
+| Status | **Built (2026-12-23):** the `refer` tool, `--delegate [N]`, `--assess`, `--handback`, `--depth M`, `--follow [N]` and `--noreferral`, as described in 4c, with one change: under `--delegate` one conversation per persona is **shared** by everyone who refers to it and counts once toward N (the first referrer starts it; the others reuse its answer). Also built: `/status` row **Calls** (calls, conversations delegated or followed, referrals by kind), the same as a clause in the transcript header, and block-quote nesting of called conversations in the Markdown transcript. **Hard maximum for N: 1000**, changed with `--max-referral-calls <n>` (or AGENT_MAX_REFERRAL_CALLS, or `max_referral_calls` in config.json). Not built: hiding `handoff` and `call` from called personas, confirming each follow-up. |
 | Name | **Referral**: a called persona says "this one isn't mine, try Ray", and the caller decides what to do. A decline with no name is a referral to nobody. |
 | Date | 2026-12-23 |
 | Raised by | Michael W. Herman |

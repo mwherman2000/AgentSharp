@@ -35,6 +35,7 @@ public static class CommandLineParser
         ("--timeout <minutes>", "Request timeout, e.g. for slow local Ollama models (default: 60)"),
         ("--max-tokens <n>", "Max output tokens per request (default: 128000; lower this for small-context local models)"),
         ("--max-iterations <n>", "Max LLM/tool round-trips per turn (default: 100)"),
+        ("--max-referral-calls <n>", "Hard maximum for N in /call --delegate N and --follow N (default: 1000)"),
         ("--dir <path>", "Project directory to run in (default: current directory)"),
         ("--Superprompt <name>", superPromptHelp),
         ("--prompt <text>", "One-shot mode: run a single prompt and exit (a bare first argument does the same)"),
@@ -97,6 +98,7 @@ public static class CommandLineParser
         ("AGENT_TIMEOUT_MINUTES", "Request timeout in minutes (default: 60, Ollama only)"),
         ("AGENT_MAX_TOKENS", "Max output tokens per request (default: 128000)"),
         ("AGENT_MAX_ITERATIONS", "Max LLM/tool round-trips per turn (default: 100)"),
+        ("AGENT_MAX_REFERRAL_CALLS", "Hard maximum for N in /call --delegate N and --follow N (default: 1000)"),
         ("AGENT_BASE_URL", "Custom API base URL"),
         ("AGENT_ENABLE_OTEL", "Emit OpenTelemetry traces via the console exporter (default: off)"),
     ];
@@ -126,6 +128,7 @@ public static class CommandLineParser
             ["--timeout"] = (o, v) => { if (TryParseDouble(v, out var d)) o.TimeoutMinutes = d; },
             ["--max-tokens"] = (o, v) => { if (TryParseInt(v, out var n)) o.MaxTokens = n; },
             ["--max-iterations"] = (o, v) => { if (TryParseInt(v, out var n)) o.MaxIterations = n; },
+            ["--max-referral-calls"] = (o, v) => { if (TryParseInt(v, out var n) && n >= 1) o.MaxReferralCalls = n; },
             ["--dir"] = (o, v) => o.WorkingDirectory = v,
             ["--superprompt"] = (o, v) => o.SuperPrompt = v,
         };
@@ -148,6 +151,8 @@ public static class CommandLineParser
             options.MaxTokens = envMaxTokens;
         if (TryParseInt(getEnv("AGENT_MAX_ITERATIONS"), out var envMaxIterations))
             options.MaxIterations = envMaxIterations;
+        if (TryParseInt(getEnv("AGENT_MAX_REFERRAL_CALLS"), out var envMaxReferralCalls) && envMaxReferralCalls >= 1)
+            options.MaxReferralCalls = envMaxReferralCalls;
 
         // Command-line flags
         string? prompt = null;
