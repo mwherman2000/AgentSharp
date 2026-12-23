@@ -245,7 +245,8 @@ public class ConversationTranscriptTests : IDisposable
 
         var text = File.ReadAllText(ConversationTranscript.Write(history, "prompt", _dir, "keys", persona: "andy")).Replace("\r\n", "\n");
 
-        Assert.Contains("## Key questions\n\n- **Q1** What is 2+2?\n- **Q5** Why is that? \u2026\n\n## Q1\n", text);
+        Assert.Contains("## Question List\n\n- **Q1** What is 2+2?\n- **Q5** Why is that? \u2026\n\n"
+            + "<div style=\"page-break-before: always\"></div>\n\n## Conversation\n\n## Q1\n", text);
     }
 
     [Theory]
@@ -277,7 +278,7 @@ public class ConversationTranscriptTests : IDisposable
         var text = File.ReadAllText(ConversationTranscript.Write(SampleHistory(), "prompt", _dir, "abstract", summary: summary)).Replace("\r\n", "\n");
 
         Assert.Contains("## Abstract\n\nWe worked out what 2+2 is.\n\n## Key points\n\n- The answer is 4.\n- No files were changed.\n\n"
-            + "_Abstract and key points written by Anthropic / test-model from the session loaded when this was written._\n\n## Key questions\n", text);
+            + "_Abstract and key points written by Anthropic / test-model from the session loaded when this was written._\n\n## Question List\n", text);
         Assert.DoesNotContain("## Abstract", File.ReadAllText(ConversationTranscript.Write(SampleHistory(), "prompt", _dir, "plain2")));
     }
 

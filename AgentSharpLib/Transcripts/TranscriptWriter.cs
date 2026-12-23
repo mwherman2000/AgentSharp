@@ -93,9 +93,17 @@ internal static class TranscriptWriter
         }
         if (KeyQuestions(qaPairs, kinds, firstNumber, start) is { Length: > 0 } keyQuestions)
         {
-            sb.AppendLine("## Key questions");
+            sb.AppendLine("## Question List");
             sb.AppendLine();
             sb.AppendLine(keyQuestions);
+            sb.AppendLine();
+        }
+        if (start < qaPairs.Count)
+        {
+            // The page break is HTML, which Markdown viewers and converters (pandoc) honour; a plain viewer ignores it.
+            sb.AppendLine("<div style=\"page-break-before: always\"></div>");
+            sb.AppendLine();
+            sb.AppendLine("## Conversation");
             sb.AppendLine();
         }
 
@@ -240,9 +248,11 @@ internal static class TranscriptWriter
         }
         if (KeyQuestions(qaPairs, kinds, firstNumber, start) is { Length: > 0 } keyQuestions)
         {
-            body.Append(HeadingParagraph("Key questions", sizeHalfPoints: 28));
+            body.Append(HeadingParagraph("Question List", sizeHalfPoints: 28));
             AppendMarkdown(body, keyQuestions, hyperlinks, quoteDepth: 0);
         }
+        if (start < qaPairs.Count)
+            body.Append(HeadingParagraph("Conversation", sizeHalfPoints: 28, pageBreakBefore: true));
 
         for (int i = start; i < qaPairs.Count; i++)
         {
@@ -596,8 +606,13 @@ internal static class TranscriptWriter
     private static string OpenParagraph(int quoteDepth) =>
         quoteDepth > 0 ? $"<w:p><w:pPr><w:ind w:left=\"{720 * quoteDepth}\"/></w:pPr>" : "<w:p>";
 
-    private static string HeadingParagraph(string text, int sizeHalfPoints) =>
-        SimpleParagraph(text, default(RunState) with { Bold = true, Size = sizeHalfPoints });
+    private static string HeadingParagraph(string text, int sizeHalfPoints, bool pageBreakBefore = false)
+    {
+        if (!pageBreakBefore) return SimpleParagraph(text, default(RunState) with { Bold = true, Size = sizeHalfPoints });
+        var sb = new StringBuilder("<w:p><w:pPr><w:pageBreakBefore/></w:pPr>");
+        AppendRun(sb, text, default(RunState) with { Bold = true, Size = sizeHalfPoints });
+        return sb.Append("</w:p>").ToString();
+    }
 
     private static string SimpleParagraph(string text, RunState state, int quoteDepth = 0)
     {
