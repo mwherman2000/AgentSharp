@@ -30,11 +30,11 @@ public sealed class HandoffQueue
     public (string Persona, string? Prompt)? Pending { get; private set; }
 
     /// <summary>The Pando Intellectuals to call and the prompt to put to each, waiting for the turn to end, or null.</summary>
-    public (IReadOnlyList<string> Personas, string Prompt, bool Parallel)? PendingCall { get; private set; }
+    public (IReadOnlyList<string> Personas, string Prompt, bool Parallel, CallIsolation Isolation)? PendingCall { get; private set; }
 
-    internal void RequestCall(IReadOnlyList<string> personas, string prompt, bool parallel = true) => PendingCall = (personas, prompt, parallel);
+    internal void RequestCall(IReadOnlyList<string> personas, string prompt, bool parallel = true, CallIsolation isolation = default) => PendingCall = (personas, prompt, parallel, isolation);
 
-    internal (IReadOnlyList<string> Personas, string Prompt, bool Parallel)? TakeCall()
+    internal (IReadOnlyList<string> Personas, string Prompt, bool Parallel, CallIsolation Isolation)? TakeCall()
     {
         var pending = PendingCall;
         PendingCall = null;

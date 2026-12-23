@@ -146,7 +146,7 @@ public class ReplHost
         var historyCountBeforeCall = _session.History.Count;
         try
         {
-            await _session.CallWithToolAsync(request.Personas, request.Prompt, _turnCts.Token, request.Parallel);
+            await _session.CallWithToolAsync(request.Personas, request.Prompt, _turnCts.Token, request.Parallel, request.Isolation);
         }
         catch (OperationCanceledException)
         {
@@ -622,7 +622,7 @@ public class ReplHost
                 }
                 try
                 {
-                    _session.Handoff(handoffParts[0]);
+                    _session.Handoff(handoffParts[0], commandText: $"/handoff {command.Argument}");   // the command is recorded as the caller's prompt
                 }
                 catch (ArgumentException ex)
                 {
@@ -681,7 +681,8 @@ public class ReplHost
                 if (_session.HandoffStack.Count == 0)
                     AnsiConsole.MarkupLine($"[yellow]Nothing to return to:[/] this conversation has not been handed over. [bold]Handoff stack:[/] {Markup.Escape(_session.DescribeHandoffStack())}");
                 else
-                    _session.Return(string.IsNullOrWhiteSpace(command.Argument) ? null : command.Argument);
+                    _session.Return(string.IsNullOrWhiteSpace(command.Argument) ? null : command.Argument,
+                        commandText: string.IsNullOrWhiteSpace(command.Argument) ? "/return" : $"/return {command.Argument}");   // recorded as the caller's prompt
                 break;
 
             case CommandType.Compact:
@@ -691,7 +692,7 @@ public class ReplHost
                     break;
                 }
                 // Saved before (with a transcript) and after (without), automatically: no checkpoint prompt, no model call.
-                var outcome = _session.Compact(compactPercent, compactDropOldest);
+                var outcome = _session.Compact(compactPercent, compactDropOldest, commandText: $"/compact {command.Argument}".TrimEnd());   // recorded as the caller's prompt
                 if (outcome.Before is { } savedBefore)
                     AnsiConsole.MarkupLine(savedBefore.Error is null ? $"[green]{Markup.Escape(savedBefore.Describe())}[/]" : $"[yellow]{Markup.Escape(savedBefore.Describe())}[/]");
                 if (outcome.Result is not { } compacted)
@@ -1211,7 +1212,7 @@ public class ReplHost
             .AddRow("/personas [[n]] [[filter]]", "List the Pando Intellectuals, including ones created with create_digital (the alchemist's tool), or those whose name, nickname, alias, superprompt or role contains the filter; most used first, and n shows only the first n")
             .AddRow("/handoff <persona> [[prompt]]", "Hand the conversation, with its history, to another Pando Intellectual, then submit the optional prompt to it; shows the handoff stack")
             .AddRow("/abort", "(also /exit --abort) Quit at once without the save /exit does: no checkpoint, session or .docx transcript (anything saved earlier stays)")
-            .AddRow("/call [[--noparallel]] <personas> <prompt>", $"Put the prompt to each listed Pando Intellectual (nicknames, aliases or groups) at the same time, each starting from the conversation as it is now and independent of the others; at most {AgentSession.MaxParallelCalls} answer at a time. Each prompt and answer is recorded in the history and control returns to the caller. --noparallel runs them one after another (for testing). The model's call tool is limited to Connie")
+            .AddRow("/call [[--noparallel]] [[--nohistory]] [[--nomemory]] [[--blind]] <personas> <prompt>", $"Put the prompt to each listed Pando Intellectual (nicknames, aliases or groups) at the same time, each starting from the conversation as it is now and independent of the others; at most {AgentSession.MaxParallelCalls} answer at a time. Each prompt and answer is recorded in the history and control returns to the caller. --noparallel runs them one after another (for testing). --nohistory starts them with no conversation history (only the prompt), --nomemory with no memory (shared or their own, and no remember tool); the two are independent, --blind is both. The model's call tool is limited to Connie")
             .AddRow("  /call groups", Markup.Escape(PersonaGroups.Summary) + ". The location groups follow the time zone each superprompt states; a group leaves out the caller")
             .AddRow("/return [[reason]]", "Hand the conversation back to the Pando Intellectual that handed it over (the same history continues); shows the handoff stack. The stack is saved with /save and restored by /load")
             .AddRow("/save [[id]] [[--tools]] [[--thinking|--no-thinking]] [[--chain]] [[--memory]]", "Send a \"Checkpoint (/save)\" prompt, wait for the reply, then save the conversation (and a .docx transcript; without an id it is named <persona>-saved-<time>; the flags shape the transcript only)")

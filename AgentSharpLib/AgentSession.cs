@@ -128,7 +128,7 @@ public sealed class AgentSession
     private async Task<string> SendAsync(string message, CancellationToken ct, PromptKind kind, bool allowInitialPrompt)
     {
         string? initialPrompt = null;
-        (IReadOnlyList<string> Personas, string Prompt, bool Parallel)? call = null;
+        (IReadOnlyList<string> Personas, string Prompt, bool Parallel, CallIsolation Isolation)? call = null;
         string reply;
         try
         {
@@ -159,7 +159,7 @@ public sealed class AgentSession
         }
 
         if (call is { } queuedCall)
-            await CallAsync(queuedCall.Personas, queuedCall.Prompt, ct, queuedCall.Parallel);
+            await CallAsync(queuedCall.Personas, queuedCall.Prompt, ct, queuedCall.Parallel, isolation: queuedCall.Isolation);
 
         if (initialPrompt is null)
             return reply;
@@ -246,10 +246,12 @@ public sealed class AgentSession
     /// the conversation was returned to it. Applies to the next prompt. Throws
     /// <see cref="InvalidOperationException"/> if there is nothing to return to.
     /// </summary>
-    public void Return(string? reason = null)
+    public void Return(string? reason = null, string? commandText = null)
     {
         if (_handoffStack.Count == 0)
             throw new InvalidOperationException("Nothing to return to: this conversation has not been handed over.");
+        // The command line a user typed goes on the record as the caller's own prompt, ahead of the return record.
+        if (commandText is not null) History.AddUserMessage(commandText);
 
         var to = _handoffStack[^1];
 
@@ -273,12 +275,14 @@ public sealed class AgentSession
     /// code, then run exactly as the model's call is when its turn ends. (The tool's per-persona limit is the model's, not the user's.)
     /// Throws <see cref="InvalidOperationException"/> with the tool's own message when it refuses, for example a call to oneself.
     /// </summary>
-    public async Task<IReadOnlyList<CallResult>> CallWithToolAsync(IReadOnlyList<string> personas, string prompt, CancellationToken ct = default, bool parallel = true)
+    public async Task<IReadOnlyList<CallResult>> CallWithToolAsync(IReadOnlyList<string> personas, string prompt, CancellationToken ct = default, bool parallel = true, CallIsolation isolation = default)
     {
         if (Tools.Get("call") is not { } tool || _handoff is null)
             throw new InvalidOperationException("The call tool is not available in this session (a custom system prompt, or handoff is switched off).");
         _handoff.CurrentPersona = _useCustomSystemPrompt ? "" : SystemPromptBuilder.ResolveKey(_superPrompt);
-        var input = JsonSerializer.SerializeToElement(new { personas, prompt, parallel });
+        var input = JsonSerializer.SerializeToElement(new { personas, prompt, parallel, nohistory = isolation.NoHistory, nomemory = isolation.NoMemory });
+        // What the user typed, as it goes on the record: the command line itself, so the transcript shows it as the caller's prompt.
+        var commandText = $"/call {(parallel ? "" : CallRequest.NoParallel + " ")}{isolation.Options}{string.Join(' ', personas)} {prompt}";
         var result = await tool.ExecuteAsync(input, ct);
         if (result.IsError)
         {
@@ -286,7 +290,7 @@ public sealed class AgentSession
             throw new InvalidOperationException(result.Output);
         }
         var queued = _handoff.TakeCall() ?? throw new InvalidOperationException("The call tool queued nothing.");
-        return await CallAsync(queued.Personas, queued.Prompt, ct, queued.Parallel);
+        return await CallAsync(queued.Personas, queued.Prompt, ct, queued.Parallel, commandText, queued.Isolation);
     }
 
     /// <summary>
@@ -301,7 +305,7 @@ public sealed class AgentSession
     /// copies are used but the targets run one after another, each shown live. Throws <see cref="ArgumentException"/> for an unknown name (before anything happens) and
     /// <see cref="InvalidOperationException"/> with a custom system prompt or while another call is running.
     /// </summary>
-    public async Task<IReadOnlyList<CallResult>> CallAsync(IReadOnlyList<string> personas, string prompt, CancellationToken ct = default, bool parallel = true)
+    public async Task<IReadOnlyList<CallResult>> CallAsync(IReadOnlyList<string> personas, string prompt, CancellationToken ct = default, bool parallel = true, string? commandText = null, CallIsolation isolation = default)
     {
         if (_useCustomSystemPrompt)
             throw new InvalidOperationException("A custom system prompt is not a persona, so it cannot call others.");
@@ -320,12 +324,20 @@ public sealed class AgentSession
         try
         {
             if (_handoff is not null) _handoff.CallInProgress = true;   // the handoff and call tools now refuse the targets
+            // What was typed (for /call) goes on the record first as the caller's own prompt, so a transcript shows it as the first thing in the
+            // call, numbered like any prompt; then a local record of who was called, with what and how. Both are there for the auto-save below and
+            // any later /save. The targets do not start from them: they copy the history as it was before, so none sees the command line.
+            var copyCount = History.Count;
+            if (commandText is not null) History.AddUserMessage(commandText);
+            History.AddHandoffRecord($"Call: {SystemPromptBuilder.ResolveAgentName(issuer)} -> {string.Join(", ", keys.Select(SystemPromptBuilder.ResolveAgentName))} " +
+                                     $"({keys.Count} Pando Intellectual{(keys.Count == 1 ? "" : "s")}, {(parallel ? "in parallel" : "one at a time")}{isolation.Describe()}). Prompt: {prompt}");
             AutoSaveAndReport($"call-{(keys.Count > 3 ? $"{keys.Count}-personas" : string.Join('-', keys))}");
             if (keys.Count >= 3)
                 Output.Info($"Calling {keys.Count} Pando Intellectuals{(parallel ? (keys.Count > MaxParallelCalls ? $", {MaxParallelCalls} at a time" : "") : ", one at a time")}: {string.Join(", ", keys)}");
 
             var main = History;
-            var startCount = main.Count;
+            var startCount = copyCount;
+            var commandPrompts = commandText is null ? 0 : 1;   // the command takes a prompt number of its own; the targets' come after it
             var stack = _handoffStack.Append(issuer).ToList();           // who handed over to whom, as each target sees it
             var issuerName = SystemPromptBuilder.ResolveAgentName(issuer);
             var returnRecord = $"Return: {{0}} -> {issuerName} (answered the call; control is back with {issuer}). Handoff stack: {DescribeHandoffStack()}";
@@ -349,7 +361,7 @@ public sealed class AgentSession
                     if (!parallel) { var (key, index) = (keys[i], i); tasks.Add(Task.Run(() => AskAsync(key, index))); }
                     var done = await tasks[i];
                     if (done.Recording is { } recorded) console(() => recorded.Replay(Output));
-                    foreach (var message in done.History.Messages.Skip(startCount))
+                    foreach (var message in done.History.Messages.Skip(isolation.NoHistory ? 0 : startCount))
                         main.AddRestored(message);
                     results.Add(new CallResult(done.Persona, done.Reply));
                 }
@@ -357,6 +369,7 @@ public sealed class AgentSession
             catch
             {
                 cts.Cancel();
+                if (results.Count == 0) main.TruncateTo(copyCount);   // nothing was answered: the command and its record are taken back too
                 try { await Task.WhenAll(tasks); } catch { /* already failing; the first error is the one thrown */ }
                 throw;
             }
@@ -372,7 +385,14 @@ public sealed class AgentSession
                 try
                 {
                     // Its own copy of the conversation as it is now, numbered as if the targets before it had answered.
-                    var own = main.Copy(startCount, extraPrompts: index);
+                    var own = main.Copy(startCount, extraPrompts: index + commandPrompts);
+                    if (isolation.NoHistory)
+                    {
+                        // No history: nothing of the conversation, only the prompt. The numbering still goes on from where it is, so the transcript stays consistent.
+                        var (questions, turns) = (own.QuestionCount, own.TurnCount);
+                        own.TruncateTo(0);
+                        own.RestoreOffsets(questions, turns);
+                    }
                     var name = SystemPromptBuilder.ResolveAgentName(key);
                     var recording = index == 0 || !parallel ? null : new RecordingAgentOutput();
                     IAgentOutput output = recording is not null ? recording : liveOutput;
@@ -380,10 +400,10 @@ public sealed class AgentSession
                     var reason = $"called to answer one prompt; control returns to {issuer} by itself afterwards, so do not hand off or return";
                     var handoffRecord = $"Handoff: {issuerName} -> {name} ({reason}). Handoff stack: " +
                                         $"{string.Join(" > ", stack.Select(SystemPromptBuilder.ResolveAgentName))} > {name} (current)";
-                    var systemPrompt = new SystemPromptBuilder(Project, Memory, key, offerHandoff: false,   // a called persona only answers: no handoff catalog to tempt it
+                    var systemPrompt = new SystemPromptBuilder(Project, isolation.NoMemory ? null : Memory, key, offerHandoff: false,   // a called persona only answers: no handoff catalog to tempt it
                         handoffContext: HandoffContextText(issuer, issuerName, key, reason, returning: false), returnTo: null, handoffStack: stack).Build();   // no "return" to offer: the call hands control back itself
                     var loop = new AgentLoop(Llm, Tools, Approval, systemPrompt, own, MaxTokens, MaxIterations, output, Usage,
-                        toolScope: new ToolScope { Persona = key }, identityReminder: IdentityReminderFor(key));
+                        toolScope: new ToolScope { Persona = key, Denied = isolation.NoMemory ? new HashSet<string> { "remember" } : null }, identityReminder: IdentityReminderFor(key));
                     // A recorded target's tool lines are kept with its text and shown when its answer is replayed, so they never land in the
                     // middle of another target's answer; the live one prints them as they happen, in step with its own text.
                     loop.OnToolStart += (toolName, summary) =>
@@ -443,7 +463,26 @@ public sealed class AgentSession
     /// <c>handoff</c> tool, any persona is allowed here, not just
     /// <see cref="SystemPromptBuilder.HandoffPersonas"/>.
     /// </summary>
-    public void Handoff(string superPrompt, string? reason = null)
+    public void Handoff(string superPrompt, string? reason = null, string? commandText = null)
+    {
+        // The command line a user typed goes on the record as the caller's own prompt, ahead of the handoff record. Taken back if the
+        // handoff is refused (an unknown persona) or is not one (that persona is already in charge).
+        var before = History.Count;
+        if (commandText is not null) History.AddUserMessage(commandText);
+        try
+        {
+            HandoffCore(superPrompt, reason);
+        }
+        catch
+        {
+            if (commandText is not null) History.TruncateTo(before);
+            throw;
+        }
+        if (commandText is not null && History.Count == before + 1)
+            History.TruncateTo(before);
+    }
+
+    private void HandoffCore(string superPrompt, string? reason)
     {
         var to = SystemPromptBuilder.ResolveKey(superPrompt); // validate before changing anything
         if (!_useCustomSystemPrompt && to == SystemPromptBuilder.ResolveKey(_superPrompt))
@@ -514,7 +553,18 @@ public sealed class AgentSession
     /// dropped. If there is nothing to drop, that is found out first and nothing is saved. See
     /// <see cref="HistoryCompactor.Compact"/> for the arguments.
     /// </summary>
-    public CompactOutcome Compact(int percent, bool dropOldest)
+    public CompactOutcome Compact(int percent, bool dropOldest, string? commandText = null)
+    {
+        // The command line a user typed goes on the record as the caller's own prompt, ahead of the compaction record; taken back if nothing was dropped.
+        var before = History.Count;
+        if (commandText is not null) History.AddUserMessage(commandText);
+        var outcome = CompactCore(percent, dropOldest);
+        if (commandText is not null && outcome.Result is not { TurnsDropped: > 0 } && History.Count > before)
+            History.TruncateTo(before);
+        return outcome;
+    }
+
+    private CompactOutcome CompactCore(int percent, bool dropOldest)
     {
         var preview = HistoryCompactor.Preview(History, percent, dropOldest);
         if (preview.TurnsDropped == 0)

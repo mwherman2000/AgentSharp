@@ -969,6 +969,25 @@ public class AgentLoop
     }
 
     /// <summary>
+    /// A user prompt that nothing answered (the /call command line, whose answers are the called personas' own turns) can be followed by another
+    /// user prompt once the local records between them are left out. Providers differ on two user turns in a row, so they are sent as one:
+    /// both are plain text, so the texts are joined in a single message. A copy; the history is not changed.
+    /// </summary>
+    internal static List<ChatMessage> MergeConsecutiveUserText(List<ChatMessage> messages)
+    {
+        static bool PlainUserText(ChatMessage m) => m.Role == MessageRole.User && m.Content.Count > 0 && m.Content.All(b => b is TextBlock);
+        var merged = new List<ChatMessage>(messages.Count);
+        foreach (var message in messages)
+        {
+            if (merged.Count > 0 && PlainUserText(message) && PlainUserText(merged[^1]))
+                merged[^1] = merged[^1] with { Content = [.. merged[^1].Content, .. message.Content] };
+            else
+                merged.Add(message);
+        }
+        return merged;
+    }
+
+    /// <summary>
     /// Builds the request sent to the LLM: system prompt, full history, and tool
     /// definitions. Shared by both the streaming and non-streaming turn loops.
     /// </summary>
@@ -976,7 +995,7 @@ public class AgentLoop
     {
         SystemPrompt = _systemPrompt,
         // A /compact, handoff or /status record is local bookkeeping for saves and transcripts, not part of the conversation.
-        Messages = WithIdentityReminder(WithCompactionNote(_history.Messages.Where(m => !m.Kind.IsLocalRecord()).ToList())),
+        Messages = WithIdentityReminder(WithCompactionNote(MergeConsecutiveUserText(_history.Messages.Where(m => !m.Kind.IsLocalRecord()).ToList()))),
         Tools = _toolScope is null ? _tools.GetDefinitions() : _tools.GetDefinitions(_toolScope.Permits),
         MaxTokens = _maxTokens
     };

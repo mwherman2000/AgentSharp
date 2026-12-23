@@ -71,7 +71,10 @@ public sealed class CallTool : ToolBase
                 description = "One Pando Intellectual or several (any of them), in the order they are to answer"
             },
             prompt = new { type = "string", description = "The prompt every one of them is asked, written as if the user had asked it" },
-            parallel = new { type = "boolean", description = "Optional, default true: they answer at the same time. false runs them one after another (each still independent); for testing" }
+            parallel = new { type = "boolean", description = "Optional, default true: they answer at the same time. false runs them one after another (each still independent); for testing" },
+            nohistory = new { type = "boolean", description = "Optional, default false: true gives each of them no conversation history, only the prompt" },
+            nomemory = new { type = "boolean", description = "Optional, default false: true gives each of them no memory (neither the shared memory nor their own, and no remember tool)" },
+            blind = new { type = "boolean", description = "Optional, default false: true is nohistory and nomemory together; use it for a poll where nobody should know what the others or earlier rounds said" }
         },
         required = new[] { "personas", "prompt" }
     });
@@ -113,11 +116,13 @@ public sealed class CallTool : ToolBase
         }
 
         var parallel = parallelOk;
+        bool Flag(string name) => input.TryGetProperty(name, out var f) && f.ValueKind == JsonValueKind.True;
+        var isolation = new CallIsolation(Flag("nohistory") || Flag("blind"), Flag("nomemory") || Flag("blind"));
         if (keys.Count == 0)
             return Task.FromResult(ToolResult.Error("That group has no Pando Intellectual to call."));
-        _queue.RequestCall(keys, prompt, parallel);
+        _queue.RequestCall(keys, prompt, parallel, isolation);
         return Task.FromResult(ToolResult.Success(
-            $"Call to {string.Join(", ", keys)} queued; it runs{(parallel ? "" : " one at a time")} when this turn ends, one at a time, and control then returns to you. " +
+            $"Call to {string.Join(", ", keys)} queued; it runs{(parallel ? "" : " one at a time")}{isolation.Describe()} when this turn ends, one at a time, and control then returns to you. " +
             "Tell the user briefly whom you are calling; do not answer the prompt yourself and do not call again."));
     }
 }

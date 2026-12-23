@@ -128,7 +128,7 @@ public class CallTests
         Assert.Empty(session.HandoffStack);
         var prompts = session.History.Messages.Where(m => m.Kind == PromptKind.Ini).Select(m => m.GetText()).ToList();
         Assert.Equal(["What is 2+2?", "What is 2+2?"], prompts);
-        Assert.Equal(4, session.History.Messages.Count(m => m.Kind == PromptKind.Hnd)); // out and back, twice
+        Assert.Equal(5, session.History.Messages.Count(m => m.Kind == PromptKind.Hnd)); // the command, then out and back, twice
         var texts = session.History.Messages.Select(m => m.GetText()).ToList();
         Assert.True(texts.IndexOf("Ray says four.") < texts.IndexOf("Donald says four too."));
         Assert.Single(llm.From("Ray"));
@@ -349,9 +349,11 @@ public class CallTests
             const string halfInch = "<w:ind w:left=\"720\"";
             Assert.Contains(halfInch, ParagraphOf("Ray says four."));
             Assert.Contains(halfInch, ParagraphOf("Donald says four too."));
+            Assert.DoesNotContain("w:ind", ParagraphOf("Call: Andy Pando -&gt; Ray Pando, Donald J. Pando"));   // the command itself, with its targets and prompt
+            Assert.Contains("Prompt: What is 2+2?", xml);
             Assert.DoesNotContain("w:ind", ParagraphOf("called to answer one prompt"));    // the handoff record that opens it stays at the margin
             Assert.DoesNotContain("w:ind", ParagraphOf("answered the call"));              // and so does the return record that closes it
-            Assert.Contains(halfInch, ParagraphOf("What is 2+2?"));                        // the prompt put to the persona is indented
+            Assert.Contains(halfInch, ParagraphOf("ray&gt; What is 2+2?"));                // the prompt put to the persona is indented
             Assert.DoesNotContain("w:ind", ParagraphOf("My own question"));            // the caller's own turns are not moved
             Assert.DoesNotContain("w:ind", ParagraphOf("My last question"));
         }
@@ -429,6 +431,144 @@ public class CallTests
     }
 
     [Fact]
+    public void Parse_IsolationOptions_AreIndependent_AndBlindIsBoth()
+    {
+        Assert.True(CallRequest.TryParse("--nohistory ray hi", PersonaRegistry.Current, out var a));
+        Assert.Equal(new CallIsolation(NoHistory: true, NoMemory: false), a!.Isolation);
+        Assert.True(CallRequest.TryParse("ray --nomemory hi", PersonaRegistry.Current, out var b));
+        Assert.Equal(new CallIsolation(NoHistory: false, NoMemory: true), b!.Isolation);
+        Assert.True(CallRequest.TryParse("--nohistory --nomemory --noparallel ray donald hi", PersonaRegistry.Current, out var c));
+        Assert.True(c!.Isolation.Blind);
+        Assert.False(c.Parallel);
+        Assert.True(CallRequest.TryParse("--blind ray hi", PersonaRegistry.Current, out var d));
+        Assert.True(d!.Isolation.Blind);
+        Assert.True(CallRequest.TryParse("ray hi", PersonaRegistry.Current, out var e));
+        Assert.Equal(default, e!.Isolation);
+        Assert.Equal("--blind ", d.Isolation.Options);
+        Assert.Equal("--nohistory ", a.Isolation.Options);
+    }
+
+    [Fact]
+    public async Task NoHistory_GivesTheTargetsOnlyThePrompt_ButKeepsTheirMemory_AndNumbersStillFollowOn()
+    {
+        var llm = new ByPersonaLlm(Answers);
+        var session = await Isolated(llm).WithSuperPrompt("andy").BuildAsync();
+        await session.SendAsync("an earlier question, SECRET-EARLIER");
+
+        await session.CallWithToolAsync(["ray", "donald"], "What is 2+2?", isolation: new CallIsolation(NoHistory: true));
+
+        foreach (var who in new[] { "Ray", "Donald" })
+        {
+            var request = llm.From(who).Single();
+            Assert.DoesNotContain("SECRET-EARLIER", AllText(request));
+            Assert.Contains("What is 2+2?", AllText(request));
+        }
+        // The main history has the whole call after the command, and the record says how it was made.
+        var texts = session.History.Messages.Select(m => m.GetText()).ToList();
+        Assert.Contains(texts, t => t.StartsWith("Call:") && t.Contains("no history") && !t.Contains("no memory"));
+        Assert.Contains("/call --nohistory ray donald What is 2+2?", texts);
+        Assert.Contains("Ray says four.", texts);
+        Assert.Contains("Donald says four too.", texts);
+        var questions = AgentSharpLib.Transcripts.ConversationTranscript.BuildQaPairs(session.History, currentPersona: "andy").Select(q => q.Question).ToList();
+        Assert.Contains("ray> What is 2+2?", questions);
+    }
+
+    [Fact]
+    public async Task NoMemory_LeavesMemoryOutOfTheTargetsPrompt_AndRefusesRemember_ButNoHistoryIsNotImplied()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "call-nomemory-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var cwd = Directory.GetCurrentDirectory();
+        Directory.SetCurrentDirectory(dir);
+        try
+        {
+            File.WriteAllText(Path.Combine(dir, "MEMORY.md"), "[2026-12-22 23:53 ADT] SECRET-MEMORY the user cycled fart through the roster.\n");
+            var llm = new ByPersonaLlm(Answers);
+            var session = await new AgentBuilder().WithLlmClient(llm).WithoutProjectScan().WithSuperPrompt("andy").BuildAsync();
+            await session.SendAsync("an earlier question, SECRET-EARLIER");
+
+            await session.CallWithToolAsync(["ray"], "What is 2+2?", isolation: new CallIsolation(NoMemory: true));
+            await session.CallWithToolAsync(["donald"], "What is 2+2?");
+
+            var ray = llm.From("Ray").Single();
+            Assert.DoesNotContain("SECRET-MEMORY", ray.SystemPrompt);
+            Assert.Contains("SECRET-EARLIER", AllText(ray));                          // the history is still there
+            Assert.DoesNotContain(ray.Tools!, t => t.Name == "remember");
+            Assert.Contains("SECRET-MEMORY", llm.From("Donald").Single().SystemPrompt);   // an ordinary call still has it
+        }
+        finally
+        {
+            Directory.SetCurrentDirectory(cwd);
+            try { Directory.Delete(dir, recursive: true); } catch { /* best effort */ }
+        }
+    }
+
+    [Fact]
+    public async Task Blind_IsNoHistoryAndNoMemory_AndTheCallToolTakesTheSameFlags()
+    {
+        var llm = new ByPersonaLlm(Answers);
+        var session = await Isolated(llm).WithSuperPrompt("connie").BuildAsync();
+        var tool = session.Tools.Get("call")!;
+
+        var result = await tool.ExecuteAsync(JsonDocument.Parse("""{"personas":["ray"],"prompt":"x","blind":true}""").RootElement);
+
+        Assert.False(result.IsError);
+        Assert.Contains("no history, no memory", result.Output);
+    }
+
+    [Fact]
+    public void TheTranscript_GivesATypedCommandNoAnswerHeading()
+    {
+        var history = new ConversationHistory();
+        history.AddUserMessage("/handoff donald");
+        history.AddHandoffRecord("Handoff: Ray Pando -> Donald J. Pando. Handoff stack: Ray > Donald (current)");
+        var path = AgentSharpLib.Transcripts.ConversationTranscript.Write(history, "prompt", Path.GetTempPath(), "cmd-" + Guid.NewGuid().ToString("N") + ".md", persona: "donald");
+        var text = File.ReadAllText(path);
+        File.Delete(path);
+
+        Assert.Contains("ray> /handoff donald", text);
+        Assert.DoesNotContain("(no response)", text);
+    }
+
+    [Fact]
+    public async Task TheCallCommand_IsRecordedAsTheCallersFirstPrompt_AndNoTargetSeesIt()
+    {
+        var llm = new ByPersonaLlm(Answers);
+        var session = await Isolated(llm).WithSuperPrompt("andy").BuildAsync();
+        await session.SendAsync("earlier question");
+
+        await session.CallWithToolAsync(["ray", "donald"], "What is 2+2?");
+
+        // In the history it is an ordinary typed prompt, ahead of the call's own records.
+        var typed = session.History.Messages.Where(m => m.Kind == PromptKind.Std && m.Role == AgentSharpLib.Llm.MessageRole.User).Select(m => m.GetText()).ToList();
+        Assert.Equal(["earlier question", "/call ray donald What is 2+2?"], typed);
+        var questions = AgentSharpLib.Transcripts.ConversationTranscript.BuildQaPairs(session.History, currentPersona: "andy").Select(p => p.Question).ToList();
+        Assert.Contains("andy> /call ray donald What is 2+2?", questions);
+        Assert.True(questions.IndexOf("andy> /call ray donald What is 2+2?") < questions.FindIndex(q => q.StartsWith("ray> ")));
+        // The targets never see the command line, only the prompt: it was not in the history they copied.
+        Assert.DoesNotContain("/call", AllText(llm.From("Ray").Single()));
+        Assert.DoesNotContain("/call", AllText(llm.From("Donald").Single()));
+    }
+
+    [Fact]
+    public void AUserPromptFollowedByAnother_IsSentAsOneMessage_ToTheProvider()
+    {
+        var messages = new List<AgentSharpLib.Llm.ChatMessage>
+        {
+            AgentSharpLib.Llm.ChatMessage.UserText("/call ray hi"),
+            AgentSharpLib.Llm.ChatMessage.UserText("hi"),
+            AgentSharpLib.Llm.ChatMessage.AssistantText("hello"),
+            AgentSharpLib.Llm.ChatMessage.UserText("next"),
+        };
+
+        var sent = AgentSharpLib.Agent.AgentLoop.MergeConsecutiveUserText(messages);
+
+        Assert.Equal(3, sent.Count);
+        Assert.Equal(["/call ray hi", "hi"], sent[0].Content.OfType<AgentSharpLib.Llm.TextBlock>().Select(t => t.Text));
+        Assert.Equal(4, messages.Count);   // the history itself is not changed
+    }
+
+    [Fact]
     public async Task ACalledPersona_WhoTriesToHandOffOrCall_IsToldToJustAnswer_NotThatItAlreadyIsTheCaller()
     {
         string? handoffAnswer = null;
@@ -486,7 +626,7 @@ public class CallTests
         Assert.Equal(1, most);
         Assert.Equal(["Ray says four.", "Donald says four too."], results.Select(r => r.Reply));
         Assert.DoesNotContain("Ray says four.", AllText(llm.From("Donald").Single()));
-        Assert.Equal(4, session.History.Messages.Count(m => m.Kind == PromptKind.Hnd));
+        Assert.Equal(5, session.History.Messages.Count(m => m.Kind == PromptKind.Hnd));   // the Call record, then out and back, twice
         Assert.Equal("andy", session.SuperPrompt);
     }
 

@@ -191,6 +191,71 @@ public class AutoSaveTests : IDisposable
         Assert.Equal(PromptKind.Cmp, after.Messages[^1].Kind);
     }
 
+    private static List<string> UserTextAndRecords(AgentSession session) =>
+        session.History.Messages.Select(m => m.Role == MessageRole.User ? "user: " + m.GetText() : m.Kind.IsLocalRecord() ? "record: " + m.GetText() : "answer").ToList();
+
+    [Fact]
+    public async Task Handoff_WithACommandLine_RecordsItAsThePromptAheadOfTheHandoffRecord()
+    {
+        var session = await BuildAsync(new FakeStreamingLlmClient(), withSessions: false);
+
+        session.Handoff("donald", commandText: "/handoff donald");
+
+        var kinds = UserTextAndRecords(session);
+        Assert.Equal("user: /handoff donald", kinds[0]);
+        Assert.StartsWith("record: Handoff: Ray Pando -> Donald J. Pando", kinds[1]);
+        var pairs = AgentSharpLib.Transcripts.ConversationTranscript.BuildQaPairs(session.History, currentPersona: "donald");
+        Assert.Equal("ray> /handoff donald", pairs[0].Question);   // the prompt belongs to the persona that was in charge when it was typed
+    }
+
+    [Fact]
+    public async Task Handoff_ThatIsRefusedOrDoesNothing_RecordsNoCommand()
+    {
+        var session = await BuildAsync(new FakeStreamingLlmClient(), withSessions: false);
+
+        Assert.Throws<ArgumentException>(() => session.Handoff("nobody", commandText: "/handoff nobody"));
+        session.Handoff("ray", commandText: "/handoff ray");   // already in charge
+
+        Assert.Equal(0, session.History.Count);
+        Assert.Equal("ray", session.SuperPrompt);
+    }
+
+    [Fact]
+    public async Task Return_WithACommandLine_RecordsItAheadOfTheReturnRecord_AndNothingWhenThereIsNothingToReturnTo()
+    {
+        var session = await BuildAsync(new FakeStreamingLlmClient(), withSessions: false);
+        Assert.Throws<InvalidOperationException>(() => session.Return(commandText: "/return"));
+        Assert.Equal(0, session.History.Count);
+
+        session.Handoff("donald");
+        session.Return("done here", commandText: "/return done here");
+
+        var kinds = UserTextAndRecords(session);
+        Assert.Equal("user: /return done here", kinds[^2]);
+        Assert.StartsWith("record: Return: Donald J. Pando -> Ray Pando", kinds[^1]);
+    }
+
+    [Fact]
+    public async Task Compact_WithACommandLine_RecordsItAheadOfTheCompactionRecord_ButNotWhenNothingIsDropped()
+    {
+        var llm = new FakeStreamingLlmClient();
+        for (var i = 0; i < 4; i++) llm.Enqueue(Reply($"answer {i}"));
+        var session = await BuildAsync(llm);
+        for (var i = 0; i < 4; i++) await session.SendAsync($"question {i}");
+
+        var outcome = session.Compact(50, dropOldest: true, commandText: "/compact -50");
+
+        Assert.True(outcome.Result!.TurnsDropped > 0);
+        var kinds = UserTextAndRecords(session);
+        Assert.Equal("user: /compact -50", kinds[^2]);
+        Assert.StartsWith("record: Conversation compacted", kinds[^1]);
+
+        var before = session.History.Count;
+        var nothing = session.Compact(100, dropOldest: false, commandText: "/compact +100");   // keep everything: nothing to drop
+        Assert.Equal(0, nothing.Result!.TurnsDropped);
+        Assert.Equal(before, session.History.Count);
+    }
+
     [Fact]
     public async Task Compact_Twice_ChainsTheSavedSessionsBackwards()
     {

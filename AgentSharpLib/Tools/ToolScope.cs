@@ -24,12 +24,17 @@ public sealed class ToolScope
     /// <summary>Canonical key of the persona in charge; empty when there is none (a custom system prompt); null before the session sets it.</summary>
     public string? Persona { get; set; }
 
+    /// <summary>Names of tools this scope refuses whoever is in charge (a call without memory refuses <c>remember</c>), or null.</summary>
+    public IReadOnlySet<string>? Denied { get; init; }
+
     /// <summary>True if the persona in charge may use <paramref name="tool"/>.</summary>
     public bool Permits(ITool tool) => Denial(tool) is null;
 
     /// <summary>Why the persona in charge may not use <paramref name="tool"/>, or null if it may.</summary>
     public string? Denial(ITool tool)
     {
+        if (Denied is not null && Denied.Contains(tool.Name))
+            return $"The tool '{tool.Name}' is not available in this call.";
         var only = tool.OnlyPersonas;
         if (only is not null && (string.IsNullOrEmpty(Persona) || !only.Contains(Persona, StringComparer.OrdinalIgnoreCase)))
             return $"The tool '{tool.Name}' can only be used by {string.Join(", ", only)}.";

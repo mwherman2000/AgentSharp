@@ -287,15 +287,40 @@ public class ConversationTranscriptTests : IDisposable
     }
 
     [Fact]
+    public void Write_Docx_PutsAbstractSummaryAndKeyPointsAsSubheadingsUnderPostSessionAnalysis()
+    {
+        var summary = new TranscriptSummary("We worked out what 2+2 is.", "First we asked.", ["The answer is 4."], "Anthropic / test-model");
+        var path = ConversationTranscript.Write(SampleHistory(), "prompt", _dir, "post.docx", summary: summary);
+        using var archive = System.IO.Compression.ZipFile.OpenRead(path);
+        using var reader = new StreamReader(archive.GetEntry("word/document.xml")!.Open());
+        var xml = reader.ReadToEnd();
+
+        // The heading size of the paragraph a heading's text is in: 28 half-points (14 pt) for the section, 24 (12 pt) for its parts.
+        string SizeOf(string heading)
+        {
+            var at = xml.IndexOf($">{heading}<", StringComparison.Ordinal);
+            Assert.True(at > 0, $"'{heading}' is a heading");
+            var run = xml.Substring(xml.LastIndexOf("<w:r>", at, StringComparison.Ordinal), at - xml.LastIndexOf("<w:r>", at, StringComparison.Ordinal));
+            return System.Text.RegularExpressions.Regex.Match(run, "<w:sz w:val=\"(\\d+)\"").Groups[1].Value;
+        }
+        Assert.Equal("28", SizeOf("Post-session Analysis"));
+        Assert.Equal("24", SizeOf("Abstract"));
+        Assert.Equal("24", SizeOf("Summary"));
+        Assert.Equal("24", SizeOf("Key points"));
+        Assert.True(xml.IndexOf(">Post-session Analysis<", StringComparison.Ordinal) < xml.IndexOf(">Abstract<", StringComparison.Ordinal));
+        Assert.True(xml.IndexOf(">Key points<", StringComparison.Ordinal) < xml.IndexOf(">Question List<", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void Write_PutsTheAbstractAndKeyPointsBeforeTheKeyQuestions()
     {
         var summary = new TranscriptSummary("We worked out what 2+2 is.", "First we asked. Then we answered.", ["The answer is 4.", "No files were changed."], "Anthropic / test-model");
 
         var text = File.ReadAllText(ConversationTranscript.Write(SampleHistory(), "prompt", _dir, "abstract", summary: summary)).Replace("\r\n", "\n");
 
-        Assert.Contains("## Abstract\n\nWe worked out what 2+2 is.\n\n## Summary\n\nFirst we asked. Then we answered.\n\n## Key points\n\n- The answer is 4.\n- No files were changed.\n\n"
+        Assert.Contains("## Post-session Analysis\n\n### Abstract\n\nWe worked out what 2+2 is.\n\n### Summary\n\nFirst we asked. Then we answered.\n\n### Key points\n\n- The answer is 4.\n- No files were changed.\n\n"
             + "_Abstract, summary and key points composed by Anthropic / test-model from the session loaded when this was composed._\n\n## Question List\n", text);
-        Assert.DoesNotContain("## Abstract", File.ReadAllText(ConversationTranscript.Write(SampleHistory(), "prompt", _dir, "plain2")));
+        Assert.DoesNotContain("Post-session Analysis", File.ReadAllText(ConversationTranscript.Write(SampleHistory(), "prompt", _dir, "plain2")));
     }
 
     [Fact]

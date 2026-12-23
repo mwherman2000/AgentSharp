@@ -79,15 +79,17 @@ internal static class TranscriptWriter
         }
         if (summary is not null)
         {
-            sb.AppendLine("## Abstract");
+            sb.AppendLine("## Post-session Analysis");
+            sb.AppendLine();
+            sb.AppendLine("### Abstract");
             sb.AppendLine();
             sb.AppendLine(summary.Abstract);
             sb.AppendLine();
-            sb.AppendLine("## Summary");
+            sb.AppendLine("### Summary");
             sb.AppendLine();
             sb.AppendLine(summary.Summary);
             sb.AppendLine();
-            sb.AppendLine("## Key points");
+            sb.AppendLine("### Key points");
             sb.AppendLine();
             foreach (var point in summary.KeyPoints)
                 sb.AppendLine($"- {point}");
@@ -123,7 +125,7 @@ internal static class TranscriptWriter
             }
             sb.AppendLine(question);
             sb.AppendLine();
-            if (IsError(kinds, i)) continue;
+            if (IsError(kinds, i) || IsUnansweredCommand(question, segments)) continue;
             sb.AppendLine($"## A{PromptNumber(kinds, i, firstNumber)}");
             sb.AppendLine();
             sb.AppendLine(segments.Count > 0
@@ -189,6 +191,13 @@ internal static class TranscriptWriter
     private static bool IsStatus(IReadOnlyList<PromptKind>? kinds, int index) =>
         kinds is not null && index < kinds.Count && kinds[index] == PromptKind.Sts;
 
+    /// <summary>
+    /// A typed command the session recorded as the caller's prompt (/call, /handoff, /return, /compact): what answers it is the records and turns
+    /// after it, not a reply of its own, so it gets no answer heading and no "(no response)".
+    /// </summary>
+    private static bool IsUnansweredCommand(string question, IReadOnlyList<AnswerSegment> segments) =>
+        segments.Count == 0 && System.Text.RegularExpressions.Regex.IsMatch(question, @"^\S+> /(call|handoff|return|compact)\b");
+
     private static bool IsError(IReadOnlyList<PromptKind>? kinds, int index) =>
         kinds is not null && index < kinds.Count && (kinds[index] == PromptKind.Err || kinds[index].IsLocalRecord());
 
@@ -244,11 +253,12 @@ internal static class TranscriptWriter
         }
         if (summary is not null)
         {
-            body.Append(HeadingParagraph("Abstract", sizeHalfPoints: 28));
+            body.Append(HeadingParagraph("Post-session Analysis", sizeHalfPoints: 28));
+            body.Append(HeadingParagraph("Abstract", sizeHalfPoints: SubheadingSize));
             AppendMarkdown(body, summary.Abstract, hyperlinks, quoteDepth: 0);
-            body.Append(HeadingParagraph("Summary", sizeHalfPoints: 28));
+            body.Append(HeadingParagraph("Summary", sizeHalfPoints: SubheadingSize));
             AppendMarkdown(body, summary.Summary, hyperlinks, quoteDepth: 0);
-            body.Append(HeadingParagraph("Key points", sizeHalfPoints: 28));
+            body.Append(HeadingParagraph("Key points", sizeHalfPoints: SubheadingSize));
             AppendMarkdown(body, string.Join("\n", summary.KeyPoints.Select(p => $"- {p}")), hyperlinks, quoteDepth: 0);
             body.Append(SimpleParagraph($"Abstract, summary and key points composed by {summary.Source} from the session loaded when this was composed.", default(RunState) with { Italic = true }));
         }
@@ -277,7 +287,7 @@ internal static class TranscriptWriter
             if (FormatAskedAt(askedAt, i) is { } asked)
                 entry.Append(SimpleParagraph(asked, default(RunState) with { Italic = true }));
             AppendMarkdown(entry, question, hyperlinks, quoteDepth: 0, size: IsStatus(kinds, i) ? StatusTextSize : null);
-            if (IsError(kinds, i)) return;
+            if (IsError(kinds, i) || IsUnansweredCommand(question, segments)) return;
             entry.Append(HeadingParagraph($"A{PromptNumber(kinds, i, firstNumber)}", sizeHalfPoints: 28));
 
             if (segments.Count == 0)
@@ -349,6 +359,9 @@ internal static class TranscriptWriter
     }
 
     private const int HalfInch = 720;   // twips
+
+    /// <summary>The size of a subheading in the docx (12 pt), a step under the 14 pt headings.</summary>
+    private const int SubheadingSize = 24;
 
     /// <summary>The paragraphs and tables in <paramref name="xml"/> moved half an inch to the right. A paragraph that already has an indent gets
     /// that much more; a table is indented as a whole, and the paragraphs in its cells are left alone.</summary>

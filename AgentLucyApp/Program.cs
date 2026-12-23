@@ -205,7 +205,7 @@ while (running)
                 }
                 try
                 {
-                    lucy.Handoff(handoffParts[0]);
+                    lucy.Handoff(handoffParts[0], commandText: $"/handoff {argument}");   // the command is recorded as the caller's prompt
                 }
                 catch (ArgumentException ex)
                 {
@@ -226,7 +226,7 @@ while (running)
                 }
                 try
                 {
-                    await lucy.CallWithToolAsync(callRequest!.Personas, callRequest.Prompt, parallel: callRequest.Parallel);
+                    await lucy.CallWithToolAsync(callRequest!.Personas, callRequest.Prompt, parallel: callRequest.Parallel, isolation: callRequest.Isolation);
                 }
                 catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or HttpRequestException)
                 {
@@ -240,7 +240,8 @@ while (running)
                     Console.WriteLine($"Nothing to return to: this conversation has not been handed over. Handoff stack: {lucy.DescribeHandoffStack()}");
                     break;
                 }
-                lucy.Return(string.IsNullOrWhiteSpace(argument) ? null : argument);
+                lucy.Return(string.IsNullOrWhiteSpace(argument) ? null : argument,
+                    commandText: string.IsNullOrWhiteSpace(argument) ? "/return" : $"/return {argument}");   // recorded as the caller's prompt
                 agentName = SystemPromptBuilder.ResolveAgentName(lucy.SuperPrompt);
                 break;
             case "/personas":
@@ -278,7 +279,7 @@ while (running)
                     break;
                 }
                 // Saved before (with a transcript) and after (without), automatically: no checkpoint prompt, no model call.
-                var outcome = lucy.Compact(compactPercent, compactDropOldest);
+                var outcome = lucy.Compact(compactPercent, compactDropOldest, commandText: $"/compact {argument}".TrimEnd());   // recorded as the caller's prompt
                 if (outcome.Before is { } savedBefore)
                     Console.WriteLine(savedBefore.Describe());
                 if (outcome.Result is not { } compacted)
@@ -769,8 +770,9 @@ static void PrintHelp(string agentName)
           /? <query>                        Ask the answer engine: sends the prompt "ask_answer_engine <query>"
           /clear, /cls [persona] [prompt]   Start a new conversation with {agentName}, or with another persona (for example alchemist)
           /personas [n] [filter]            List the Pando Intellectuals, including ones created with create_digital; a filter matches names, aliases and superprompt text; most used first, n shows the first n
-          /call [--noparallel] <personas> <prompt>  Put the prompt to each listed persona (nicknames, aliases or groups) at the same time, each independent of the others;
-                                            at most {AgentSession.MaxParallelCalls} at a time; control returns to this one. --noparallel runs them one after another.
+          /call [--noparallel] [--nohistory] [--nomemory] [--blind] <personas> <prompt>  Put the prompt to each listed persona (nicknames, aliases or groups) at the same time, each independent of the others;
+                                            at most {AgentSession.MaxParallelCalls} at a time; control returns to this one. --noparallel runs them one after another. --nohistory: no conversation history, only the prompt;
+                                            --nomemory: no memory; --blind: both.
                                             Groups: {PersonaGroups.Summary}
           /handoff <persona> [prompt]       Hand this conversation, with its history, to another persona, then submit the optional prompt to it
           /return [reason]                  Hand it back to the persona that handed it over (the stack is saved with /save)

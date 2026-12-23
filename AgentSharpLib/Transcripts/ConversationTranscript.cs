@@ -200,9 +200,13 @@ public static class ConversationTranscript
         var persona = currentPersona;
         if (currentPersona is not null)
         {
-            var first = history.Messages.FirstOrDefault(m => m.Role == MessageRole.Assistant && m.Kind == PromptKind.Hnd);
-            if (first is not null && ParseHandoffRecord(string.Join("", first.Content.OfType<TextBlock>().Select(b => b.Text))) is { } firstSwitch)
-                persona = firstSwitch.From ?? persona;
+            // The first record that is a handoff or return: a "Call:" record names the command, not a change of who is in charge.
+            var firstSwitch = history.Messages
+                .Where(m => m.Role == MessageRole.Assistant && m.Kind == PromptKind.Hnd)
+                .Select(m => ParseHandoffRecord(string.Join("", m.Content.OfType<TextBlock>().Select(b => b.Text))))
+                .FirstOrDefault(r => r is not null);
+            if (firstSwitch is not null)
+                persona = firstSwitch.Value.From ?? persona;
         }
 
         DateTimeOffset? currentAskedAt = null;
