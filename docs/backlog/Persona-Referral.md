@@ -168,33 +168,33 @@ four above) or open, and whether the kind is chosen by the persona or inferred f
 
 ## 6. Built, and still not built (2026-12-23)
 
-**Built** (commits 5994a3b and 197072a)
+**Built** (commits 5994a3b, 197072a, b7f554d and 086e252)
 
-* The `refer` tool (deferral, redirect, pass, recusal, with a reason), always available to a called persona, even one with a `tools:` list.
+* The `refer` tool (deferral, redirect, pass, recusal, with a reason), always available to a called persona, even one with a `tools:` list. A referral to the caller is recorded as `-> Andy Pando (the caller)`.
 * `--delegate [N]` (default 16, shared conversation per persona, counted once), `--assess` (default), `--handback`, `--depth M` (default 2, at most 5),
   `--follow [N]` (default 16, coalesced, in rounds), `--noreferral`; the same fields on the model's `call` tool.
 * Hard maximum for N of 1000, `--max-referral-calls` / `AGENT_MAX_REFERRAL_CALLS` / `max_referral_calls`.
 * `handoff` and `call` hidden from called personas (the refusal stays as a backstop).
 * Unknown dash words in `/call` rejected with a did-you-mean; `--` ends the options.
-* Screen order by arrival: the first answer with content holds the screen and streams live, the rest wait their turn (the history keeps the order given).
+* Screen order by arrival: the first answer with content holds the screen and streams live, the rest wait their turn (the history keeps the order given); `--ordered` shows them in the order given instead.
 * The call summariser is told that `Call:` is a parallel fan-out and `Referral:` a persona saying a prompt is not its own.
-* `/status`: **Calls** and **Call referrals** rows; the same "calls:" clause in the transcript header; `Referral:` records; nested conversations indented
-  one step further in the `.docx` and block-quoted in the Markdown transcript.
+* `/status`: **Calls** (calls, conversations, delegated or followed, referrals by kind, "follow-ups N of M used, K not followed", "delegated calls N of M allowed") and **Call referrals**
+  rows; the same "calls:" clause in the transcript header; `Referral:` and `Not followed:` records; nested conversations indented one step further in the `.docx` and block-quoted in the Markdown transcript.
+* Tried live with real personas (2026-12-23): delegation, assess, passes, a restricted persona (DevMan) and a 30-persona world call with 49 referrals.
 
 **Not built**
 
 1. **Confirming each follow-up.** `--follow` runs its follow-up calls unprompted.
-2. ~~A referral to the caller is recorded as "no one".~~ **Built:** it reads `-> Andy Pando (the caller) (redirect)`.
-3. ~~`--ordered`.~~ **Built:** `--ordered` (and `ordered` on the call tool) shows the answers in the order given.
-4. **Answered-versus-referred counts in the call summary.** `/status` counts referrals by kind, but not how many answered ("4 answered, 3 deferred, 2 passed").
-5. **A setting for the 10-at-a-time limit** (`MaxParallelCalls`, tied to the sub-agent cap). A 30-persona call starts personas 11 to 30 only as slots free.
-6. **Real-model tuning.** `--assess` (compose) is the default and costs about two requests per referral; the default may need to move to `--handback`.
-   Personas also sometimes answer and refer in the same turn; whether to discourage that is open. `--follow` and `--handback` have only been run
-   against the fake model.
-7. **Documentation.** `HANDOFFDESIGN.md` and `superpromptguide.md` do not mention `refer`, referral modes or the call options.
-8. **Persona-level control.** No way for a persona file to say it should or should not be referred to, or to opt out of `refer`.
-9. **Referral reasons in a Markdown/summary form for `/abstract`.** The abstract and summary are composed from the transcript text; nothing steers them to mention referrals.
-10. **Tests of nested approvals.** A delegated persona that asks for a tool needing approval inside a parallel call is covered by the existing approval lock, but has no test of its own.
+2. **Answered-versus-referred counts.** `/status` counts referrals by kind, but not how many personas answered ("4 answered, 3 deferred, 2 passed"). The usage note counts calls, not answers.
+3. **Per-call figures.** `/status` and the header add up the whole session; there is no per-`/call` breakdown.
+4. **A setting for the 10-at-a-time limit** (`MaxParallelCalls`, tied to the sub-agent cap). A 30-persona call starts personas 11 to 30 only as slots free.
+5. **Real-model tuning, partly done.** `--follow` and `--handback` have not been tried with real personas. `--assess` is the default and costs about two requests per referral; a
+   30-persona call (94 conversations) took 11m41s and 2.75M tokens over three calls, so the default may need to move to `--handback`. Personas also sometimes answer and refer in the
+   same turn (Ray corrected DevMan's answer after redirecting; Keeper redirected twice); whether to discourage that is open.
+6. **Documentation.** `HANDOFFDESIGN.md` and `superpromptguide.md` do not mention `refer`, referral modes or the call options.
+7. **Persona-level control.** No way for a persona file to say it should or should not be referred to, or to opt out of `refer`.
+8. **Tests of nested approvals.** A delegated persona that asks for a tool needing approval inside a parallel call is covered by the existing approval lock, but has no test of its own.
+9. **Summariser check.** The summariser prompt now explains `Call:` and `Referral:`, but it has not been run against a real model to see the "one at a time" wording is gone.
 
 ## 7. Related
 
