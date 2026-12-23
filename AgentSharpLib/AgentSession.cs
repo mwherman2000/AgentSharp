@@ -516,14 +516,14 @@ public sealed class AgentSession
                 var loop = new AgentLoop(Llm, loopTools, Approval, systemPrompt, own, MaxTokens, MaxIterations, output, Usage,
                     toolScope: new ToolScope { Persona = key, Denied = CalledPersonaDenials(isolation) }, identityReminder: IdentityReminderFor(key))
                 {
-                    Identity = AgentIdentity.Main with { Persona = name }
+                    Identity = new AgentIdentity(SubAgent.NewId(), name, name)   // a sub-agent in its own right: tool lines and approval prompts show "name #id"
                 };
                 // A recorded target's tool lines are kept with its text and shown when its answer is replayed, so they never land in the
                 // middle of another target's answer; the live one prints them as they happen, in step with its own text.
                 loop.OnToolStart += (toolName, summary) =>
                 {
-                    if (recording is not null) recording.Defer(() => OnToolStart?.Invoke(toolName, summary, name));
-                    else console(() => OnToolStart?.Invoke(toolName, summary, name));
+                    if (recording is not null) recording.Defer(() => OnToolStart?.Invoke(toolName, summary, loop.Identity.Label));
+                    else console(() => OnToolStart?.Invoke(toolName, summary, loop.Identity.Label));
                 };
                 loop.OnToolEnd += (toolName, result) =>
                 {

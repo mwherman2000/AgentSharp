@@ -68,6 +68,32 @@ public class RunShellToolTests
         Assert.DoesNotContain("CLIXML", result.Output);
     }
 
+    [Theory]
+    [InlineData("pwsh -NoProfile -Command \"$p = 1; $p\"", true)]
+    [InlineData("cd x && powershell.exe -ExecutionPolicy Bypass -c \"$_.Name\"", true)]
+    [InlineData("\"C:/Program Files/PowerShell/7/pwsh.exe\" -command \"'a' + $(Get-Date)\"", true)]
+    [InlineData("pwsh -NoProfile -Command '$p = 1; $p'", false)]
+    [InlineData("pwsh -Command \"\\$p = 1; \\$p\"", false)]
+    [InlineData("pwsh -Command \"Get-Date\"; echo \"$HOME\"", false)]
+    [InlineData("pwsh -File ./x.ps1 \"$HOME\"", false)]
+    [InlineData("echo \"$HOME\"", false)]
+    public void BashWouldExpandPowerShell_SpotsADoubleQuotedScriptWithDollars(string command, bool expected) =>
+        Assert.Equal(expected, RunShellTool.BashWouldExpandPowerShell(command));
+
+    [Fact]
+    public async Task ExecuteAsync_Bash_RefusesAPowerShellScriptBashWouldMangle()
+    {
+        var input = JsonDocument.Parse(JsonSerializer.Serialize(new { command = "pwsh -Command \"$p = 1; $p\"" })).RootElement;
+
+        var result = await new RunShellTool().ExecuteAsync(input);
+
+        Assert.True(result.IsError);
+        Assert.Contains("shell set to \"powershell\"", result.Output);
+    }
+
+    [Fact]
+    public void StripAnsi_RemovesColorCodes() => Assert.Equal("ParserError: x", RunShellTool.StripAnsi("\u001b[31;1mParserError: \u001b[0mx"));
+
     [Fact]
     public void TheSchemaOffersTheShellChoice_AndTheDescriptionSaysWhy()
     {

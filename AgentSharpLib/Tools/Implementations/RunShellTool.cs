@@ -59,6 +59,9 @@ public partial class RunShellTool : ToolBase
         // on line below, orphaning it with nothing left tracking it.
         var timeoutMs = Math.Max(GetOptionalInt(input, "timeout_ms", 30_000), 1);
 
+        if (!WantsPowerShell(GetOptionalString(input, "shell")) && BashWouldExpandPowerShell(command))
+            return ToolResult.Error(BashExpandsPowerShellMessage);
+
         Process? process = null;
         try
         {
@@ -177,17 +180,38 @@ public partial class RunShellTool : ToolBase
         if (!string.IsNullOrWhiteSpace(stdout))
         {
             output.AppendLine("\n--- stdout ---");
-            output.AppendLine(TruncateOutput(stdout));
+            output.AppendLine(TruncateOutput(StripAnsi(stdout)));
         }
 
         if (!string.IsNullOrWhiteSpace(stderr))
         {
             output.AppendLine("\n--- stderr ---");
-            output.AppendLine(TruncateOutput(stderr));
+            output.AppendLine(TruncateOutput(StripAnsi(stderr)));
         }
 
         return output.ToString();
     }
+
+    private const string BashExpandsPowerShellMessage =
+        "Not run: this is bash, and it would expand the $ inside the double-quoted pwsh -Command script before PowerShell saw it. " +
+        "Call run_shell again with shell set to \"powershell\" and pass only the PowerShell script as the command.";
+
+    /// <summary>Whether a bash command hands pwsh or powershell a double-quoted -Command script with a $ that bash would expand.</summary>
+    internal static bool BashWouldExpandPowerShell(string command) =>
+        PowerShellDoubleQuotedScript().Matches(command).Any(match => UnescapedDollar().IsMatch(match.Groups["script"].Value));
+
+    // pwsh or powershell where a command starts, any options, then -c / -Command and a double-quoted script.
+    [GeneratedRegex("""(?:^|[;&|(\n])\s*(?:"[^"\n]*[\\/]|[^\s"';&|]*[\\/])?(?:pwsh|powershell)(?:\.exe)?"?(?:\s+[^\s"';&|]+)*?\s+-(?:c|command)\s+"(?<script>(?:\\.|[^"\\])*)["]""", RegexOptions.IgnoreCase)]
+    private static partial Regex PowerShellDoubleQuotedScript();
+
+    [GeneratedRegex("""(?<!\\)(?:\\\\)*\$[A-Za-z0-9_{(?]""")]
+    private static partial Regex UnescapedDollar();
+
+    /// <summary>Removes terminal color and cursor codes, which PowerShell writes into its error text.</summary>
+    internal static string StripAnsi(string text) => AnsiCode().Replace(text, "");
+
+    [GeneratedRegex("""\x1B\[[0-?]*[ -/]*[@-~]""")]
+    private static partial Regex AnsiCode();
 
     /// <summary>
     /// Tells the model which shell its command will run in. Without this a model

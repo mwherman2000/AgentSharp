@@ -419,7 +419,9 @@ public class CallTests
         await session.SendAsync("time?");
         await session.CallAsync(["donald"], "time?", isolation: new CallIsolation(NoHistory: true));
 
-        Assert.Equal(["current_time:Andy Pando", "current_time:Donald J. Pando"], seen.ToList());
+        Assert.Collection(seen,
+            first => Assert.Equal("current_time:Andy Pando", first),
+            called => Assert.Matches(@"^current_time:Donald J\. Pando #[0-9a-f]{8}$", called));
     }
 
     [Fact]
@@ -500,7 +502,9 @@ public class CallTests
         await session.SendAsync("run it");
         await session.CallAsync(["donald"], "run it too", isolation: new CallIsolation(NoHistory: true, NoMemory: true));   // no history: Andy's tool result is not in its copy
 
-        Assert.Equal(["main (Andy Pando)", "main (Donald J. Pando)"], prompt.Agents.ToList());
+        Assert.Collection(prompt.Agents,
+            first => Assert.Equal("main (Andy Pando)", first),
+            called => Assert.Matches(@"^Donald J\. Pando #[0-9a-f]{8}$", called));
         Assert.Equal("main", AgentSharpLib.Agent.AgentIdentity.Main.Label);   // no persona, no change
     }
 
