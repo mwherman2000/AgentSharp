@@ -83,9 +83,9 @@ public class MessageTimestampTests : IDisposable
         var md = File.ReadAllText(ConversationTranscript.Write(history, "prompt", _dir, "t"));
 
         var expected = $"_{LocalTime.Format(asked, LocalTime.Seconds)}_";
-        Assert.Contains($"## Q1\n\n{expected}\n\nFirst", md.Replace("\r\n", "\n"));
+        Assert.Contains($"## Q1\n\n{expected}\n\nfirst", md.Replace("\r\n", "\n"));
         Assert.Equal(1, md.Split(expected).Length - 1);
-        Assert.Contains("## Q2\n\nSecond", md.Replace("\r\n", "\n")); // no stamp line
+        Assert.Contains("## Q2\n\nsecond", md.Replace("\r\n", "\n")); // no stamp line
 
         var docxPath = ConversationTranscript.Write(history, "prompt", _dir, "t.docx");
         using var archive = System.IO.Compression.ZipFile.OpenRead(docxPath);

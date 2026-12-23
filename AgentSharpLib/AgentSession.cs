@@ -450,6 +450,11 @@ public sealed class AgentSession
             if (_handoff is { Pending: not null } or { PendingCall: not null })
                 Output.Warning("A handoff or call made while answering a call was ignored.");
             _handoff?.Discard();
+            // The call is over: say so with the command line that started it, so a reader coming to the end of a long run of conversations (and the
+            // Return: records in them) sees what kicked it off.
+            var reminder = $"Call complete: {commandText?.Trim() ?? $"/call {string.Join(' ', keys)} {prompt}"}";
+            History.AddHandoffRecord(reminder);
+            Output.Info(reminder);
             return results;
 
             // One answer's conversation goes into the real history, after showing it if it was not shown live.

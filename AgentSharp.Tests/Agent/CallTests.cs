@@ -132,7 +132,7 @@ public class CallTests
         Assert.Empty(session.HandoffStack);
         var prompts = session.History.Messages.Where(m => m.Kind == PromptKind.Ini).Select(m => m.GetText()).ToList();
         Assert.Equal(["What is 2+2?", "What is 2+2?"], prompts);
-        Assert.Equal(5, session.History.Messages.Count(m => m.Kind == PromptKind.Hnd)); // the command, then out and back, twice
+        Assert.Equal(6, session.History.Messages.Count(m => m.Kind == PromptKind.Hnd)); // the command, then out and back, twice, then "Call complete:"
         var texts = session.History.Messages.Select(m => m.GetText()).ToList();
         Assert.True(texts.IndexOf("Ray says four.") < texts.IndexOf("Donald says four too."));
         Assert.Single(llm.From("Ray"));
@@ -362,8 +362,8 @@ public class CallTests
             Assert.DoesNotContain("w:ind", ParagraphOf("called to answer one prompt"));    // the handoff record that opens it stays at the margin
             Assert.DoesNotContain("w:ind", ParagraphOf("answered the call"));              // and so does the return record that closes it
             Assert.Contains(halfInch, ParagraphOf("ray&gt; What is 2+2?"));                // the prompt put to the persona is indented
-            Assert.DoesNotContain("w:ind", ParagraphOf("My own question"));            // the caller's own turns are not moved
-            Assert.DoesNotContain("w:ind", ParagraphOf("My last question"));
+            Assert.DoesNotContain("w:ind", ParagraphOf("my own question"));            // the caller's own turns are not moved
+            Assert.DoesNotContain("w:ind", ParagraphOf("my last question"));
         }
         finally
         {
@@ -441,6 +441,41 @@ public class CallTests
     }
 
     [Fact]
+    public void TheTranscript_ShowsAPromptExactlyAsEntered_NoCapitalising_NoTidyingOfSpaces()
+    {
+        var history = new ConversationHistory();
+        history.AddUserMessage("/call world --follow --blind  write a C# app,   please");
+        history.AddAssistantMessage([new AgentSharpLib.Llm.TextBlock { Text = "ok" }]);
+
+        var question = AgentSharpLib.Transcripts.ConversationTranscript.BuildQaPairs(history, currentPersona: "andy").Single().Question;
+
+        Assert.Equal("andy> /call world --follow --blind  write a C# app,   please", question);
+        history.AddUserMessage("lower case start");
+        history.AddAssistantMessage([new AgentSharpLib.Llm.TextBlock { Text = "ok" }]);
+        Assert.Equal("lower case start", AgentSharpLib.Transcripts.ConversationTranscript.BuildQaPairs(history).Last().Question);
+    }
+
+    [Fact]
+    public async Task WhenACallCompletes_ItIsSaidWithTheCommandLineThatStartedIt_LastAfterEveryReturn()
+    {
+        var log = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        var llm = new ByPersonaLlm(Answers);
+        var session = await Isolated(llm).WithSuperPrompt("andy").WithOutput(new LoggingOutput(log)).BuildAsync();
+        const string typed = "/call ray donald --blind  what is 2+2?";
+        Assert.True(CallRequest.TryParse(typed["/call ".Length..], PersonaRegistry.Current, out var request));
+
+        await session.CallWithToolAsync(request!.Personas, request.Prompt, parallel: request.Parallel, isolation: request.Isolation, referral: request.Referral,
+            ordered: request.Ordered, typedCommand: typed);
+
+        var records = session.History.Messages.Where(m => m.Kind == PromptKind.Hnd).Select(m => m.GetText()).ToList();
+        Assert.Equal("Call complete: " + typed, records[^1]);
+        Assert.StartsWith("Return:", records[^2]);                                  // after the last Return, not before
+        Assert.Contains("info:Call complete: " + typed, log);                       // and on the screen
+        Assert.Equal(1, records.Count(r => r.StartsWith("Call complete:")));
+        Assert.Equal("1 call, 2 conversations", AgentSharpLib.Transcripts.ConversationTranscript.DescribeCalls(session.History).Split(", delegated")[0]);   // not counted as a second call
+    }
+
+    [Fact]
     public void RecordsSavedBeforeThePIStackRename_AreStillRead()
     {
         var history = new ConversationHistory();
@@ -498,7 +533,7 @@ public class CallTests
         public void Text(string text) => log.Enqueue($"text:{text}");
         public void LineBreak() { }
         public void Trace(string text) { }
-        public void Info(string message) { }
+        public void Info(string message) => log.Enqueue($"info:{message}");
         public void Warning(string message) { }
         public void Error(string message) { }
         public void TransientError(Exception exception) { }
@@ -1228,7 +1263,7 @@ public class CallTests
         Assert.Equal(1, most);
         Assert.Equal(["Ray says four.", "Donald says four too."], results.Select(r => r.Reply));
         Assert.DoesNotContain("Ray says four.", AllText(llm.From("Donald").Single()));
-        Assert.Equal(5, session.History.Messages.Count(m => m.Kind == PromptKind.Hnd));   // the Call record, then out and back, twice
+        Assert.Equal(6, session.History.Messages.Count(m => m.Kind == PromptKind.Hnd));   // the Call record, then out and back, twice, then "Call complete:"
         Assert.Equal("andy", session.SuperPrompt);
     }
 

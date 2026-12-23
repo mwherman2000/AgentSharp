@@ -135,9 +135,9 @@ public class AutoSaveTests : IDisposable
         var pairs = AgentSharpLib.Transcripts.ConversationTranscript.BuildQaPairs(session.History, currentPersona: "ray");
         var questions = pairs.Select(p => p.Question).ToList();
 
-        Assert.Contains("ray> First", questions);
-        Assert.Contains("donald> Second", questions);
-        Assert.Contains("ray> Third", questions);
+        Assert.Contains("ray> first", questions);
+        Assert.Contains("donald> second", questions);
+        Assert.Contains("ray> third", questions);
     }
 
     [Theory]
@@ -338,8 +338,8 @@ public class AutoSaveTests : IDisposable
         var chained = File.ReadAllText(session.WriteTranscript(name, new TranscriptOptions(Chain: true), out var note));
         File.Delete(Path.Combine(session.Project.WorkingDirectory, name));
 
-        Assert.DoesNotContain("Question 0", plain);
-        Assert.Contains("Question 0", chained);
+        Assert.DoesNotContain("question 0", plain);
+        Assert.Contains("question 0", chained);
         Assert.Contains("## Q1", chained);
         Assert.StartsWith("Chain: added", note);
     }

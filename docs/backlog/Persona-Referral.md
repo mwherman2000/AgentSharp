@@ -168,7 +168,7 @@ four above) or open, and whether the kind is chosen by the persona or inferred f
 
 ## 6. Built, and still not built (2026-12-23)
 
-**Built** (commits 5994a3b, 197072a, b7f554d, 086e252 and a43b368)
+**Built** (commits 5994a3b, 197072a, b7f554d, 086e252, a43b368 and 4db4701)
 
 * The `refer` tool (deferral, redirect, pass, recusal, with a reason), always available to a called persona, even one with a `tools:` list. A referral to the caller is recorded as `-> Andy Pando (the caller)`.
 * `--delegate [N]` (default 16, shared conversation per persona, counted once), `--assess` (default), `--handback`, `--depth M` (default 2, at most 5),
@@ -185,6 +185,8 @@ four above) or open, and whether the kind is chosen by the persona or inferred f
 * The persona's name on the approval prompt (`Agent: main (Andy Pando)`) and on the tool header (`run_shell (Andy Pando)`), for the current persona and for called ones.
 * **Referral Graph** section in the transcript, after the Question List (`.docx` picture embedded; Markdown links a `.png` beside it): boxes and arrows for who called whom and who
   referred to whom, coloured by referral kind, solid when the conversation was held and dashed when not, passes and recusals shown in the persona's box. Drawn with SkiaSharp.
+* The typed `/call` line is recorded as the caller's prompt exactly as typed (options where the user put them); the `Call:` record shows the settings it ran with when they differ from the defaults.
+* "Handoff stack" is now "PI stack" in records, `/status`, the usage lines, the system prompt and the docs; records saved with the old wording are still read.
 * Tried live with real personas (2026-12-23): delegation, assess, passes, a restricted persona (DevMan) and a 30-persona world call with 49 referrals.
 
 **Not built**
@@ -202,7 +204,10 @@ four above) or open, and whether the kind is chosen by the persona or inferred f
 9. **Referral Graph, checked only in tests.** The picture has not been opened in Word, only checked as well-formed Open XML with the image in the package; and it is built from the
    whole session, so `/save --start` or `--chain` does not narrow it. Two personas with the same display name (the two Ericas) are one box. "Followed" is judged by whether the
    named persona was reached at all, not by which referrer started that conversation. A graph for a very large call (more than about 60 personas) has not been looked at.
-10. **Summariser check.** The summariser prompt now explains `Call:` and `Referral:`, but it has not been run against a real model to see the "one at a time" wording is gone.
+10. **Default settings not shown in the `Call:` record.** A call with no option runs as `--delegate 16 --assess` (depth 2), but its `Call:` record says nothing about referrals; only a
+    non-default mode is written (`follow referrals (up to N)`, `no referrals`, a changed delegate limit). The settings are visible only in the `/status` rows and the header's "delegated
+    calls N of M allowed". Printing the active mode in every record would make an old transcript self-explanatory.
+11. **Summariser check.** The summariser prompt now explains `Call:` and `Referral:`, but it has not been run against a real model to see the "one at a time" wording is gone.
 
 ## 7. Related
 

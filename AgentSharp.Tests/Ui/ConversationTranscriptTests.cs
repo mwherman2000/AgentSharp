@@ -35,11 +35,11 @@ public class ConversationTranscriptTests : IDisposable
         var pairs = ConversationTranscript.BuildQaPairs(SampleHistory());
 
         Assert.Equal(2, pairs.Count);
-        Assert.Equal("What is 2+2?", pairs[0].Question); // capitalized
+        Assert.Equal("what is 2+2?", pairs[0].Question); // exactly as typed
         Assert.Equal(
             [new AnswerSegment(false, "Let me think."), new AnswerSegment(true, "It's 4."), new AnswerSegment(false, "It's 4.")],
             pairs[0].Segments);
-        Assert.Equal("Thanks", pairs[1].Question);
+        Assert.Equal("thanks", pairs[1].Question);
         Assert.Empty(pairs[1].Segments);
     }
 
@@ -133,9 +133,9 @@ public class ConversationTranscriptTests : IDisposable
 
         Assert.Equal("t", name);
         Assert.Contains("## Q2", md);
-        Assert.Contains("Thanks", md);
+        Assert.Contains("thanks", md);
         Assert.DoesNotContain("## Q1", md);
-        Assert.DoesNotContain("What is 2+2?", md);
+        Assert.DoesNotContain("what is 2+2?", md);
     }
 
     [Fact]
@@ -179,7 +179,7 @@ public class ConversationTranscriptTests : IDisposable
         var text = File.ReadAllText(path);
         Assert.Contains("I am Lucy.", text);
         Assert.DoesNotContain("More details.", text);
-        Assert.Contains("What is 2+2?", text);
+        Assert.Contains("what is 2+2?", text);
     }
 
     [Fact]
@@ -261,7 +261,7 @@ public class ConversationTranscriptTests : IDisposable
 
         var text = File.ReadAllText(ConversationTranscript.Write(history, "prompt", _dir, "keys", persona: "andy")).Replace("\r\n", "\n");
 
-        Assert.Contains("## Question List\n\n- **Q1** What is 2+2?\n- **Q5** Why is that? \u2026\n\n"
+        Assert.Contains("## Question List\n\n- **Q1** what is 2+2?\n- **Q5** why is that? \u2026\n\n"
             + "<div style=\"page-break-before: always\"></div>\n\n## Conversation\n\n## Q1\n", text);
     }
 
@@ -340,7 +340,7 @@ public class ConversationTranscriptTests : IDisposable
     {
         var text = TranscriptSummarizer.ConversationText(SampleHistory());
 
-        Assert.Contains("Q1: What is 2+2?", text);
+        Assert.Contains("Q1: what is 2+2?", text);
         Assert.Contains("A1: Let me think.", text);
         Assert.DoesNotContain("read_file", text);
     }
