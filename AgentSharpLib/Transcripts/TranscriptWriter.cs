@@ -114,6 +114,7 @@ internal static class TranscriptWriter
             {
                 sb.AppendLine($"![{graph.Alt}]({graphFileName.Replace(" ", "%20")})");
                 sb.AppendLine();
+                if (graph.Note is not null) { sb.AppendLine($"**{graph.Note}**"); sb.AppendLine(); }
                 sb.AppendLine("_Grey: a call. Coloured: a referral (a persona saying the prompt is not its own and who it belongs with); solid when that conversation was held, dashed when it was not. A word beside a persona: a referral that named no one._");
             }
             else
@@ -295,6 +296,7 @@ internal static class TranscriptWriter
             body.Append(HeadingParagraph("Referral Graph", sizeHalfPoints: 28));
             if (graph.Png is not null)
             {
+                if (graph.Note is not null) body.Append(SimpleParagraph(graph.Note, default(RunState) with { Bold = true }));
                 body.Append(PictureParagraph(graph));
                 body.Append(SimpleParagraph("Grey: a call. Coloured: a referral (a persona saying the prompt is not its own and who it belongs with); solid when that conversation was held, dashed when it was not. A word beside a persona: a referral that named no one.", default(RunState) with { Italic = true, Size = ToolTextSize }));
             }

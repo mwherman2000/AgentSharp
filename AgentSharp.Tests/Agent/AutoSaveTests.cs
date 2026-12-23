@@ -325,6 +325,35 @@ public class AutoSaveTests : IDisposable
     }
 
     [Fact]
+    public async Task EveryAutoSave_IsANewFile_EvenWithinTheSameSecond()
+    {
+        var llm = new FakeStreamingLlmClient();
+        llm.Enqueue(Reply("hi"));
+        var session = await BuildAsync(llm, "ray");
+        await session.SendAsync("hello");
+
+        var first = session.AutoSave("load", withTranscript: false)!;
+        var second = session.AutoSave("load", withTranscript: false)!;
+
+        Assert.NotEqual(first.SessionId, second.SessionId);
+        Assert.Equal(2, SessionFiles("*-load-*").Length);
+    }
+
+    [Fact]
+    public async Task ACall_IsSavedWhenItBegins_AndAgainWhenItIsDone()
+    {
+        var llm = new FakeStreamingLlmClient();
+        llm.Enqueue(Reply("Ray answers."));
+        llm.Enqueue(Reply("Donald answers."));
+        var session = await BuildAsync(llm, "andy");
+
+        await session.CallAsync(["ray", "donald"], "go");
+
+        Assert.Single(SessionFiles("*-call-ray-donald-2*"));       // the save taken when it began: no answers in it yet
+        Assert.Single(SessionFiles("*-call-ray-donald-done-*"));   // and the one taken when it was done, with every answer
+    }
+
+    [Fact]
     public async Task Transcribe_WithChain_IncludesTheDroppedTurns()
     {
         var llm = new FakeStreamingLlmClient();

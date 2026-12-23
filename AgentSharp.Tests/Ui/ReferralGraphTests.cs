@@ -16,6 +16,10 @@ public class ReferralGraphTests : IDisposable
     private static readonly string[] Records =
     [
         "Call: Andy Pando -> Donald J. Pando, Ray Pando, Jeff-Ray (RJ) Pando, Cody Pando (4 Pando Intellectuals, in parallel). Prompt: how do I beep?",
+        "Handoff: Andy Pando -> Donald J. Pando (called to answer one prompt; control returns to andy by itself afterwards, so do not hand off or return). PI stack: Andy Pando > Donald J. Pando (current)",
+        "Handoff: Andy Pando -> Ray Pando (called to answer one prompt; control returns to andy by itself afterwards, so do not hand off or return). PI stack: Andy Pando > Ray Pando (current)",
+        "Handoff: Andy Pando -> Jeff-Ray (RJ) Pando (called to answer one prompt; control returns to andy by itself afterwards, so do not hand off or return). PI stack: Andy Pando > Jeff-Ray (RJ) Pando (current)",
+        "Handoff: Andy Pando -> Cody Pando (called to answer one prompt; control returns to andy by itself afterwards, so do not hand off or return). PI stack: Andy Pando > Cody Pando (current)",
         "Referral: Donald J. Pando -> Cody Pando (redirect): technical",
         "Handoff: Donald J. Pando -> Cody Pando (called to answer one prompt, delegated by Donald J. Pando; control returns to donald by itself afterwards, so do not hand off or return). PI stack: Andy Pando > Donald J. Pando > Cody Pando (current)",
         "Referral: Ray Pando -> Cody Pando (redirect): technical",
@@ -47,6 +51,8 @@ public class ReferralGraphTests : IDisposable
         Assert.Contains(graph.Edges, e => e is { From: "Ray Pando", To: "Cody Pando", Kind: "redirect", Made: true });
         Assert.Contains(graph.Edges, e => e is { From: "Cody Pando", To: "Andy Pando", Kind: "deferral" });                     // to the caller, named as the caller
         Assert.Equal([("Jeff-Ray (RJ) Pando", "pass", 2)], graph.ToNoOne);
+        // How many times each was activated: once for a direct call, and Cody once more for the delegated conversation. The caller shows its calls made.
+        Assert.Equal(["Andy Pando (1 call)", "Donald J. Pando (1)", "Ray Pando (1)", "Jeff-Ray (RJ) Pando (1)", "Cody Pando (2)"], graph.Nodes.Select(n => n.Label));
         Assert.Contains("5 personas", graph.Describe());
     }
 
@@ -54,8 +60,30 @@ public class ReferralGraphTests : IDisposable
     public void Build_IsNullWithoutACall_AndAReferralNeverReachedIsNotMarkedMade()
     {
         Assert.Null(ReferralGraph.Build(["Handoff: Andy Pando -> Ray Pando. PI stack: Andy > Ray (current)"]));
-        var graph = ReferralGraph.Build([Records[0], Records[1]])!;
+        var graph = ReferralGraph.Build(Records.Where(r => r.StartsWith("Call:") || r.StartsWith("Referral: Donald")))!;
         Assert.False(graph.Edges.Single(e => e.Kind == "redirect").Made);
+    }
+
+    [Fact]
+    public void ASaveTakenMidCall_SaysItsCountsAreNotFinal_AndAFinishedCallDoesNot()
+    {
+        var unfinished = ReferralGraph.Build(Records)!;        // a Call: with no "Call complete:"
+        Assert.Equal(1, unfinished.UnfinishedCalls);
+        Assert.Contains("1 call was not finished", unfinished.Render().Note);
+
+        var finished = ReferralGraph.Build([.. Records, "Call complete: /call donald ray rj cody how do I beep?"])!;
+        Assert.Equal(0, finished.UnfinishedCalls);
+        Assert.Null(finished.Render().Note);
+    }
+
+    [Fact]
+    public void TheTranscript_ShowsTheNotFinishedNote_NextToTheGraph()
+    {
+        var md = File.ReadAllText(ConversationTranscript.Write(HistoryOf(Records), "prompt", _dir, "mid.md", persona: "andy"));
+        Assert.Contains("**1 call was not finished when this was saved", md);
+
+        var done = File.ReadAllText(ConversationTranscript.Write(HistoryOf([.. Records, "Call complete: /call x"]), "prompt", _dir, "done.md", persona: "andy"));
+        Assert.DoesNotContain("not finished when this was saved", done);
     }
 
     [Fact]

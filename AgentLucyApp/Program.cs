@@ -315,7 +315,7 @@ while (running)
             case "/status":
                 await PrintStatusAsync(argument);
                 break;
-            case "/summarize" or "/summarise":
+            case "/summarize" or "/summarise" or "/summary":
                 if (lucy.History.QuestionCount == 0)
                 {
                     Console.WriteLine("Nothing to summarize yet.");
@@ -786,7 +786,7 @@ static void PrintHelp(string agentName)
           /sessions, /ls [n] [query]        List saved conversations, or those whose id contains the query; n shows only the n most recent
           /find [n] <text>                  Search what was said in the saved conversations (quote a word for whole words only)
           /status [--chain]                 Model, superprompts, handoff stack, tools, token usage, directory; --chain adds the whole chain's figures on the same line
-          /summarize [prompt]               Show a summary of the conversation as it is now: the Summary section alone (one model call); the optional prompt is guidance, /abstract takes none
+          /summarize [prompt] (or /summary) Show a summary of the conversation as it is now: the Summary section alone (one model call); the optional prompt is guidance, /abstract takes none
           /abstract                         Show an abstract, summary and key points of the conversation as it is now (one model call)
           /model                            Show the current provider and model
           /memory, /mem [clear [shared]]    Show memory; clear {agentName}'s, or the shared one

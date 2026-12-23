@@ -455,6 +455,8 @@ public sealed class AgentSession
             var reminder = $"Call complete: {commandText?.Trim() ?? $"/call {string.Join(' ', keys)} {prompt}"}";
             History.AddHandoffRecord(reminder);
             Output.Info(reminder);
+            // The save taken when the call began has no answers in it; this one has them all (and the Referral Graph drawn from it has its counts).
+            AutoSaveAndReport($"call-{(keys.Count > 3 ? $"{keys.Count}-personas" : string.Join('-', keys))}-done");
             return results;
 
             // One answer's conversation goes into the real history, after showing it if it was not shown live.
@@ -692,9 +694,8 @@ public sealed class AgentSession
         if (Sessions is null) return null;
 
         var name = SaveName(kind);
-        // Names are only unique to the second. A second compact within it must not overwrite the first one's
-        // "before" file, which holds turns no other file may have and is a link in the chain.
-        if (kind == "compact-before")
+        // Names are only unique to the second. A second save within it must not overwrite the first (a compact's "before" file holds turns
+        // no other file may have, and is a link in the chain): every automatic save is a new file.
         {
             var stamped = name;
             for (var n = 2; Sessions.Exists(name); n++)

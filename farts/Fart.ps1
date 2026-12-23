@@ -13,18 +13,22 @@
 .PARAMETER OutputPath
     Where to write the .wav file. Defaults to fart.wav next to this script.
 
-.PARAMETER Play
-    Whether to play the sound after generating it. Default: $true.
-    Set -Play:$false in headless/CI environments with no audio device.
+.PARAMETER NoPlay
+    Write the .wav file but do not play it. Without it the sound is played after it is generated.
+    Use -NoPlay in headless/CI environments with no audio device (a switch, so it works with powershell -File too).
 
 .EXAMPLE
     ./Fart.ps1
-    ./Fart.ps1 -OutputPath C:\temp\brap.wav -Play:$false
+    ./Fart.ps1 -OutputPath C:\temp\brap.wav -NoPlay
 #>
 param(
-    [string]$OutputPath = (Join-Path $PSScriptRoot 'fart.wav'),
-    [bool]$Play = $true
+    [string]$OutputPath,
+    [switch]$NoPlay
 )
+
+# The default is worked out here, not in the param block: in Windows PowerShell 5.1 $PSScriptRoot is empty inside a param default
+# when the script has [CmdletBinding()], and Join-Path then fails on the empty string.
+if (-not $OutputPath) { $OutputPath = Join-Path $PSScriptRoot 'fart.wav' }
 
 $sampleRate = 44100
 
@@ -115,7 +119,7 @@ $bw.Dispose(); $ms.Dispose()
 
 Write-Host "Wrote $($all.Count) samples ($([Math]::Round($all.Count / $sampleRate, 2))s) to $OutputPath"
 
-if ($Play) {
+if (-not $NoPlay) {
     try {
         $player = New-Object System.Media.SoundPlayer($OutputPath)
         $player.PlaySync()

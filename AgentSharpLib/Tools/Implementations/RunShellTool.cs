@@ -17,6 +17,10 @@ public partial class RunShellTool : ToolBase
         ShellGuidance(FindShell()) + " " +
         "Set shell to \"powershell\" to run the command in PowerShell (pwsh) instead of bash: the command text is passed to it as it is, with no bash quoting in the way " +
         "(in bash, \"$x\" is expanded before pwsh sees it). " +
+        "With shell set to powershell, write the PowerShell itself: do not wrap it in another powershell or pwsh -Command \"...\", because the outer PowerShell expands $ inside double quotes and \\\" is not an escape in PowerShell " +
+        "(run a script with pwsh -File ./x.ps1 or & ./x.ps1). " +
+        "Start PowerShell scripts with pwsh, not powershell: powershell is Windows PowerShell 5.1, where $PSScriptRoot is empty in a param() default if the script has [CmdletBinding()] " +
+        "(set such a default after the param block instead), and where a [bool] parameter cannot be given through -File (use a [switch]). " +
         "Commands run in the current working directory. " +
         "Use timeout_ms to limit execution time (default: 30 seconds). " +
         "This tool requires user approval before execution.";
@@ -200,7 +204,7 @@ public partial class RunShellTool : ToolBase
 
         if (shell.EndsWith("bash.exe", StringComparison.OrdinalIgnoreCase))
             return "The shell is Git Bash on Windows, not cmd.exe or PowerShell: use Unix commands and syntax, " +
-                   "with forward slashes in paths (C:/dir/file). Do not use cmd.exe commands such as " +
+                   "with forward slashes in paths (C:/dir/file); an unquoted backslash is eaten by bash, so .\\x.ps1 reaches the program as .x.ps1 (write ./x.ps1). Do not use cmd.exe commands such as " +
                    "dir /b, findstr or find /c (here find is Unix find, and /c is the whole C: drive).";
 
         return "The shell is bash: use Unix commands and syntax.";

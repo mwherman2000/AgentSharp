@@ -15,6 +15,7 @@ public class CommandParserTests
     [InlineData("/abort", CommandType.Abort)]
     [InlineData("/summarize", CommandType.Summarize)]
     [InlineData("/summarise", CommandType.Summarize)]
+    [InlineData("/summary", CommandType.Summarize)]
     [InlineData("/clear", CommandType.Clear)]
     [InlineData("/cls", CommandType.Clear)]
     [InlineData("/return", CommandType.Return)]

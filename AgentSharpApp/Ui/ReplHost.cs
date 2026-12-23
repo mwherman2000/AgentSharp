@@ -298,8 +298,8 @@ public class ReplHost
                 SpinWait.SpinUntil(() => _turnCts is null, TimeSpan.FromMilliseconds(1500));
             }
 
-            if (_session.History.Count > 0
-                && !(ReferenceEquals(_lastSavedHistory, _session.History) && _lastSavedCount == _session.History.Count))
+            // Always a new save, even if /save just ran: a fresh session file and transcript with their own date and time.
+            if (_session.History.Count > 0)
             {
                 var signal = context.Signal == PosixSignal.SIGHUP ? "SIGHUP" : "SIGTERM";
                 // A local record (shown in the transcript, never sent to a provider) marking where and why it stopped.
@@ -307,10 +307,15 @@ public class ReplHost
                     $"System shutdown: the session was saved because the OS or console sent {signal} "
                     + $"({(signal == "SIGHUP" ? "console window closed" : "shutdown, restart or logoff")}) "
                     + $"at {LocalTime.Format(DateTimeOffset.Now, LocalTime.Seconds)}.");
-                var id = _sessions.SaveAsync(_session.History, _session.SaveName($"shutdown-{signal}"), _session.HandoffState)
+                var id = _sessions.SaveAsync(_session.History, UniqueSaveName($"shutdown-{signal}"), _session.HandoffState)
                     .GetAwaiter().GetResult();
                 if (id is not null)
+                {
                     Console.WriteLine($"\nSystem is shutting down. Session saved: {id}");
+                    // No model call (so no abstract or summary): just the .docx, written after the session file so a slow disk cannot lose the session.
+                    try { if (_session.WriteTranscript($"{id}.docx", null, out _, null) is { } transcript) Console.WriteLine($"Transcript written: {transcript}"); }
+                    catch { }
+                }
             }
         }
         catch
@@ -327,7 +332,7 @@ public class ReplHost
 
     /// <summary>/save: a checkpoint turn, then the session and its .docx transcript. <paramref name="argument"/> is
     /// "[id] [--tools] [--no-thinking] [--chain] [--memory]"; with no id the name is "&lt;persona&gt;-saved-&lt;time&gt;". Also what /exit does.</summary>
-    private async Task<bool> SaveAsync(string? argument, CancellationToken ct, bool recordStatus = false)
+    private async Task<bool> SaveAsync(string? argument, CancellationToken ct, bool recordStatus = false, bool checkpoint = true)
     {
         // The transcript flags only shape the .docx transcript written with the
         // save; they are stripped before the id reaches the session file.
@@ -348,7 +353,7 @@ public class ReplHost
         // Checkpoint first: a normal turn, so the marker and the agent's reply are part
         // of the conversation (and the transcript) before it is written out.
         var historyBeforeCheckpoint = _session.History.Count;
-        if (!await RunTurnAsync($"Checkpoint (/save) {LocalTime.Format(DateTimeOffset.Now, LocalTime.Seconds)}", ct, kind: PromptKind.Chk))
+        if (checkpoint && !await RunTurnAsync($"Checkpoint (/save) {LocalTime.Format(DateTimeOffset.Now, LocalTime.Seconds)}", ct, kind: PromptKind.Chk))
         {
             // A cancelled turn is rolled back, so this was a Ctrl+C: honour it. A failed one
             // (e.g. the context is full) still left the marker in the history: save anyway.
@@ -364,7 +369,7 @@ public class ReplHost
         var exitStatus = recordStatus ? await RecordStatusAsync(ct, print: false) : null;
         // No name given: ray-saved-<date, 24-hour time, zone>. Named here, after the checkpoint turn, so it
         // carries the persona in charge now (the turn may have handed the conversation over).
-        var sessionId = await _sessions.SaveAsync(_session.History, saveId.Length > 0 ? saveId : _session.SaveName("saved"), _session.HandoffState);
+        var sessionId = await _sessions.SaveAsync(_session.History, saveId.Length > 0 ? saveId : UniqueSaveName("saved"), _session.HandoffState);
         if (sessionId is not null)
         {
             // Both files are written before anything optional: the provider's token count is a nicety
@@ -387,6 +392,16 @@ public class ReplHost
         }
         AnsiConsole.MarkupLine($"[red]Error:[/] Could not save session '{Markup.Escape(argument ?? "")}'.");
         return false;
+    }
+
+    /// <summary>A default save name (&lt;persona&gt;-&lt;kind&gt;-&lt;date_time&gt;) that no saved session already has: names are to the second, so a second
+    /// save within it gets "-2", never replaces the first.</summary>
+    private string UniqueSaveName(string kind)
+    {
+        var stamped = _session.SaveName(kind);
+        var name = stamped;
+        for (var n = 2; _sessions.Exists(name); n++) name = $"{stamped}-{n}";
+        return name;
     }
 
     /// <summary>The abstract, summary and key points for a transcript: one model call. If it fails or is cancelled the transcript is written without them.</summary>
@@ -449,28 +464,6 @@ public class ReplHost
         AnsiConsole.MarkupLine("[dim]Composed by Pando Intellectuals[/]");
     }
 
-    /// <summary>/exit just after a /save: the status is added to that session and transcript, with no second checkpoint.</summary>
-    private async Task<bool> AddStatusToLastSaveAsync(CancellationToken ct)
-    {
-        // Only when this run's own /save is still current; a session that was merely loaded is left as it is.
-        if (_lastSave is not { } last || !ReferenceEquals(last.History, _session.History) || last.Count != _session.History.Count)
-        {
-            await RecordStatusAsync(ct);
-            return true;
-        }
-        var rows = await RecordStatusAsync(ct, print: false);
-        if (await _sessions.SaveAsync(_session.History, last.Id, _session.HandoffState) is null)
-        {
-            AnsiConsole.MarkupLine($"[yellow]Could not add the status to session '{Markup.Escape(last.Id)}'.[/]");
-            return false;
-        }
-        if (_session.Loop.EstimateContextTokens() is (var counted, TokenCountKind.Actual))
-            _sessions.RecordProviderTokens(last.Id, counted);
-        var written = WriteTranscript($"{last.Id}.docx", last.Options, last.Summary) is not null;
-        PrintExitReport(last.Summary, rows);
-        return written;
-    }
-
     private async Task<bool> HandleCommandAsync(ParsedCommand command, CancellationToken ct)
     {
         // "/clear <saved-session-id>" is "/load <saved-session-id>": an argument that names a saved session
@@ -492,14 +485,16 @@ public class ReplHost
                 if (string.Equals(command.Argument?.Trim(), "--abort", StringComparison.OrdinalIgnoreCase))
                     return false;   // /exit --abort is /abort: no save, no transcript
                 // Quitting saves first, exactly as /save does (checkpoint turn, session, .docx transcript), under the
-                // default name. An empty conversation has nothing worth saving.
+                // default name. The files are ALWAYS new, with a fresh date and time in the name, even when a /save just ran: /exit never
+                // reuses or rewrites an earlier save. Only the checkpoint turn (a model call) is skipped when nothing has been added since the
+                // last save. An empty conversation has nothing worth saving.
                 // If the save did not happen (Ctrl+C during the checkpoint, a write error) stay, so nothing is lost:
                 // /exit again to retry, or Ctrl+C at the prompt to quit without saving.
                 // The checkpoint is skipped when a /save just ran and nothing has been added since. Either way the
                 // status is listed and recorded first, for the record.
                 var alreadySaved = ReferenceEquals(_lastSavedHistory, _session.History) && _lastSavedCount == _session.History.Count;
                 if (_session.History.Count > 0
-                    && !(alreadySaved ? await AddStatusToLastSaveAsync(ct) : await SaveAsync(null, ct, recordStatus: true)))
+                    && !await SaveAsync(null, ct, recordStatus: true, checkpoint: !alreadySaved))
                 {
                     AnsiConsole.MarkupLine("[yellow]Not exiting: the session was not saved. Type /exit to try again, or press Ctrl+C at the prompt to quit without saving.[/]");
                     break;
@@ -755,9 +750,8 @@ public class ReplHost
                     break;
                 }
                 // Keep the conversation being replaced, with a transcript, automatically: no checkpoint prompt, no model call.
-                // Skipped when it is empty or a /save just ran and nothing has been added since. A failed save stops the load.
+                // Skipped only when it is empty; otherwise always a new save, even if a /save just ran. A failed save stops the load.
                 if (_session.History.Count > 0
-                    && !(ReferenceEquals(_lastSavedHistory, _session.History) && _lastSavedCount == _session.History.Count)
                     && _session.AutoSave("load", withTranscript: true) is { } loadSaved)
                 {
                     AnsiConsole.MarkupLine(loadSaved.Error is null ? $"[green]{Markup.Escape(loadSaved.Describe())}[/]" : $"[yellow]{Markup.Escape(loadSaved.Describe())}[/]");
@@ -1221,7 +1215,7 @@ public class ReplHost
             .AddRow("/sessions, /ls [[n]] [[query]] [[-chains]]", "List saved conversations, or those whose id contains the query; n shows only the n most recent; -chains shows a nested hierarchy: each top-level session with the earlier sessions it continues (from /compact) nested under it, n counting top-level sessions")
             .AddRow("/find [[n]] <text>", "Search the saved conversations for the text, most recent chain first (each chain from its latest session back through the sessions /compact saved), newest message first; shows the first n hits (default 10) with their session and message number. In double quotes (/find 20 \"fart\") it matches whole words only: the characters either side must not be letters or digits, and a word may contain ' _ - or & between letters or digits (fart's, fart-knocker, snake_fart are not \"fart\"); a search containing a . (\"fart.com\", \"3.14\") is bounded at the start only, so it also finds fart.com.au and 3.14159")
             .AddRow("/status [[--chain]]", "Model, superprompts, handoff stack, tools, token usage, directory. The figures are for this session; --chain adds, on the same line, the figures for the whole chain (this conversation and the earlier sessions /compact saved)")
-            .AddRow("/summarize [[prompt]]", "Show a summary of the conversation as it is now: the Summary section alone (one model call). The optional prompt is guidance for the summary, e.g. /summarize for my manager, in 100 words; /abstract takes none")
+            .AddRow("/summarize [[prompt]] (also /summary)", "Show a summary of the conversation as it is now: the Summary section alone (one model call). The optional prompt is guidance for the summary, e.g. /summarize for my manager, in 100 words; /abstract takes none")
             .AddRow("/abstract", "Show an abstract, summary and key points of the conversation as it is now (one model call; the same text a transcript opens with)")
             .AddRow("/model", "Show the current provider and model")
             .AddRow("/memory, /mem [[clear [[shared]]]]", "Show memory; clear this Pando Intellectual's, or the shared one")

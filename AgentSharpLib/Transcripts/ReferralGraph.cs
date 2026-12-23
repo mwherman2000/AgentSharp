@@ -6,7 +6,7 @@ using SkiaSharp;
 namespace AgentSharpLib.Transcripts;
 
 /// <summary>A drawn <see cref="ReferralGraph"/> (or why it could not be): the PNG, its size in pixels and a sentence for people who cannot see it.</summary>
-public sealed record ReferralGraphImage(byte[]? Png, int Width, int Height, string Alt, string? Error = null);
+public sealed record ReferralGraphImage(byte[]? Png, int Width, int Height, string Alt, string? Error = null, string? Note = null);
 
 /// <summary>
 /// Who called whom in a conversation: the persona that ran each /call and the personas it put the prompt to, and the referrals those made ("this is
@@ -17,11 +17,21 @@ public sealed class ReferralGraph
 {
     /// <summary>A persona in the graph and which column it stands in: 0 a caller, 1 called and never referred to, 2 referred to by another (whether or not it
     /// was also called directly).</summary>
-    public sealed record Node(string Name, int Column);
+    /// <param name="Activations">How many times it was activated: conversations it held after being called, delegated to or followed to. For a caller
+    /// (column 0) the same count is shown only if it was also called; its own number is the calls it made (<see cref="CallsMade"/>).</param>
+    public sealed record Node(string Name, int Column, int Activations = 0, int CallsMade = 0)
+    {
+        /// <summary>The label: the name and, in brackets, how often it was activated (or for a caller, how many calls it made).</summary>
+        public string Label => Column == 0 && Activations == 0 ? $"{Name} ({CallsMade} call{(CallsMade == 1 ? "" : "s")})" : $"{Name} ({Activations})";
+    }
 
     /// <summary>One call or referral. <see cref="Kind"/> is "call" or a referral kind (deferral, redirect, pass, recusal). <see cref="Made"/>: for a
     /// referral, a conversation with the persona it named was held.</summary>
     public sealed record Edge(string From, string To, string Kind, bool Made, int Count);
+
+    /// <summary>Calls that began but have no <c>Call complete:</c> record: a save taken mid-call (or of a call that was cancelled). Their conversations may be
+    /// missing, so the counts are not final.</summary>
+    public int UnfinishedCalls { get; private set; }
 
     public IReadOnlyList<Node> Nodes { get; }
     public IReadOnlyList<Edge> Edges { get; }
@@ -38,6 +48,7 @@ public sealed class ReferralGraph
 
     private static readonly Regex CallRecord = new(@"^Call: (?<from>.+?) -> (?<to>.+) \(\d+ Pando Intellectuals?, ", RegexOptions.Compiled | RegexOptions.Singleline);
     private static readonly Regex ReferralRecord = new(@"^Referral: (?<from>.+?) -> (?<to>.+?) \((?<kind>deferral|redirect|pass|recusal)\)", RegexOptions.Compiled | RegexOptions.Singleline);
+    private static readonly Regex ActivationRecord = new(@"^Handoff: (?<from>.+?) -> (?<to>.+?) \(called to answer one prompt", RegexOptions.Compiled | RegexOptions.Singleline);
     private static readonly Regex HandoffRecord = new(@"^Handoff: (?<from>.+?) -> (?<to>.+?) \(called to answer one prompt, (?:delegated|referred) by ", RegexOptions.Compiled | RegexOptions.Singleline);
     private const string TheCaller = " (the caller)";
 
@@ -62,6 +73,8 @@ public sealed class ReferralGraph
         var noOne = new Dictionary<(string, string), int>();
         var noOneOrder = new List<(string, string)>();
         var anyCall = false;
+        var activations = new Dictionary<string, int>(StringComparer.Ordinal);
+        var callsMade = new Dictionary<string, int>(StringComparer.Ordinal);
 
         var callers = new HashSet<string>(StringComparer.Ordinal);
         var receivers = new HashSet<string>(StringComparer.Ordinal);
@@ -84,15 +97,18 @@ public sealed class ReferralGraph
                 var from = call.Groups["from"].Value;
                 Touch(from);
                 callers.Add(from);
+                callsMade[from] = callsMade.GetValueOrDefault(from) + 1;
                 foreach (var to in call.Groups["to"].Value.Split(", ", StringSplitOptions.RemoveEmptyEntries))
                 {
                     Touch(to);
                     Add(from, to, "call");
                 }
             }
-            else if (HandoffRecord.Match(record) is { Success: true } handoff)
+            else if (ActivationRecord.Match(record) is { Success: true } activation)
             {
-                reached.Add(handoff.Groups["to"].Value);
+                var to = activation.Groups["to"].Value;
+                activations[to] = activations.GetValueOrDefault(to) + 1;                    // one conversation held: a direct call, a delegated one or a followed one
+                if (HandoffRecord.IsMatch(record)) reached.Add(to);
             }
         }
         if (!anyCall) return null;
@@ -116,9 +132,11 @@ public sealed class ReferralGraph
             Add(from, to, kind);
         }
 
-        var nodes = order.Select(n => new Node(n, callers.Contains(n) ? 0 : receivers.Contains(n) ? 2 : 1)).ToList();
+        var finished = records.Count(r => r.StartsWith("Call complete:", StringComparison.Ordinal));
+        var started = records.Count(r => r.StartsWith("Call: ", StringComparison.Ordinal));
+        var nodes = order.Select(n => new Node(n, callers.Contains(n) ? 0 : receivers.Contains(n) ? 2 : 1, activations.GetValueOrDefault(n), callsMade.GetValueOrDefault(n))).ToList();
         var edges = edgeOrder.Select(k => new Edge(k.From, k.To, k.Kind, k.Kind != "call" && reached.Contains(k.To), counts[k])).ToList();
-        return new ReferralGraph(nodes, edges, noOneOrder.Select(k => (k.Item1, k.Item2, noOne[k])).ToList());
+        return new ReferralGraph(nodes, edges, noOneOrder.Select(k => (k.Item1, k.Item2, noOne[k])).ToList()) { UnfinishedCalls = Math.Max(0, started - finished) };
     }
 
     /// <summary>A sentence for the picture's alternative text: how many personas, calls and referrals.</summary>
@@ -187,7 +205,7 @@ public sealed class ReferralGraph
         foreach (var n in Nodes)
         {
             var label = NoOneLabel(n.Name);
-            widths[n.Column] = Math.Max(widths[n.Column], font.MeasureText(n.Name) + 2 * padding + (label.Length > 0 ? 14 + small.MeasureText(label) : 0));
+            widths[n.Column] = Math.Max(widths[n.Column], font.MeasureText(n.Label) + 2 * padding + (label.Length > 0 ? 14 + small.MeasureText(label) : 0));
         }
 
         var left = new float[3];
@@ -273,7 +291,7 @@ public sealed class ReferralGraph
             using var text = new SKPaint { Color = new SKColor(0x20, 0x21, 0x24), IsAntialias = true };
             canvas.DrawRoundRect(box, 5, 5, fill);
             canvas.DrawRoundRect(box, 5, 5, outline);
-            canvas.DrawText(n.Name, box.Left + padding, box.MidY + 4.5f, SKTextAlign.Left, font, text);
+            canvas.DrawText(n.Label, box.Left + padding, box.MidY + 4.5f, SKTextAlign.Left, font, text);
         }
 
         foreach (var group in ToNoOne.GroupBy(t => t.Persona))
@@ -294,7 +312,8 @@ public sealed class ReferralGraph
         DrawKey(canvas, small, margin, diagramBottom + 24);
         using var image = surface.Snapshot();
         using var data = image.Encode(SKEncodedImageFormat.Png, 100);
-        return new ReferralGraphImage(data.ToArray(), info.Width, info.Height, Describe());
+        return new ReferralGraphImage(data.ToArray(), info.Width, info.Height, Describe(),
+            Note: UnfinishedCalls > 0 ? $"{UnfinishedCalls} call{(UnfinishedCalls == 1 ? " was" : "s were")} not finished when this was saved, so the counts and referrals here are not final: the personas' answers are not in this save yet." : null);
     }
 
     private static void DrawArrowHead(SKCanvas canvas, SKPoint from, SKPoint tip, SKColor color)

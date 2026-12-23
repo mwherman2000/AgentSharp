@@ -111,7 +111,7 @@ dotnet run --project AgentSharpApp
 |---|---|
 | `/help` | Show commands |
 | `/? <query>` | Ask the answer engine: sends the prompt `ask_answer_engine <query>` |
-| `/exit` | Do a `/save` (checkpoint turn, session and .docx transcript), then exit. If the session was not saved (Ctrl+C during the checkpoint, a write error) it does not exit: `/exit` again to retry, or Ctrl+C at the prompt to quit without saving. Skips the save if a `/save` just ran and nothing was added since, or the conversation is empty |
+| `/exit` | Do a `/save` (checkpoint turn, session and .docx transcript), then exit. The files are always new, with their own date and time in the name, even straight after a `/save` (the checkpoint turn is then skipped, since nothing was added); `/exit` never rewrites an earlier save. `/load` and a console close or shutdown (SIGHUP/SIGTERM) save a fresh session and transcript the same way. If the session was not saved (Ctrl+C during the checkpoint, a write error) it does not exit: `/exit` again to retry, or Ctrl+C at the prompt to quit without saving. Skips the save if a `/save` just ran and nothing was added since, or the conversation is empty |
 | `/clear [persona]` | Start a new conversation, optionally as another persona |
 | `/personas [n] [filter]` | List the personas with their roles; created ones are tagged `[user]` or `[project]`. With a filter, those whose full name, nickname, an alias, superprompt or role contains it (case ignored), with a `*` after the nickname and a snippet where only the superprompt or role matched; with n, only the first n results (`/personas 3 canada`). The most used come first: each prompt a Pando Intellectual answers is counted, and the tally in `~/.agentsharp/persona-usage.json` is written on `/save` or an autosave |
 | `/handoff <persona> [prompt]` | Hand the conversation, with its history, to another persona, then submit the optional prompt to it |
@@ -283,6 +283,48 @@ Every tool declares a `ToolRiskLevel`:
 - **ReadOnly** — runs automatically (e.g. reading a file, listing a directory)
 - **Write** — runs automatically and is logged (e.g. editing a file)
 - **Destructive** — always prompts for approval before running, with the shell command classifier explaining *why* a command is considered risky (e.g. `rm -rf`, `sudo`, `git push --force`)
+
+### The shell tool (`run_shell`)
+
+`run_shell` is always Destructive, so every call asks for approval. It takes:
+
+| Input | Meaning |
+|---|---|
+| `command` | The command to run (required). |
+| `shell` | Optional: `bash` (the default) or `powershell`. |
+| `working_directory` | Optional; default is the current directory. |
+| `timeout_ms` | Optional; default 30000. |
+
+By default the command runs in **bash** (Git Bash on Windows, so use Unix syntax and forward slashes in paths; `cmd.exe` is never used). An unquoted backslash is eaten by bash:
+`pwsh -File .\x.ps1` reaches `pwsh` as `.x.ps1` and fails with "not recognized as the name of a script file", so write `./x.ps1`.
+Bash looks at the command before anything it starts does, and it expands `$` inside double quotes. So this fails, because bash replaces `$b` with
+nothing and PowerShell receives `[0..3]`:
+
+```bash
+pwsh -NoProfile -Command "$b = [byte[]](1,2,3,4); $b[0..3]"
+```
+
+Set `shell` to `powershell` to avoid that. The command is then run by `pwsh` (PowerShell 7, found on the `PATH`, else Windows PowerShell,
+`powershell.exe`) exactly as written: it is passed with `-EncodedCommand` (Base64 of the UTF-16 text), so no quoting, in bash or anywhere else, can change it:
+
+```json
+{ "command": "$b = [byte[]](1,2,3,4); $b[0..1]", "shell": "powershell" }
+```
+
+PowerShell is started with `-NoLogo -NoProfile -NonInteractive`. If neither `pwsh` nor `powershell.exe` is installed the call fails with that message.
+The approval prompt and the tool line say which shell a call uses (`Run (PowerShell): ...` and `Shell: PowerShell (<path>)`; bash shows `Run: ...` and `Shell: Git Bash (<path>)`).
+The "why is this risky" line in the approval prompt comes from a classifier that knows bash patterns (`rm -rf`, `sudo`, `git push --force`); a PowerShell command is still
+always asked about, but is not checked against PowerShell-specific patterns such as `Remove-Item -Recurse -Force`.
+
+With `shell` set to `powershell`, the command is already PowerShell: wrapping it in another `powershell -Command "..."` brings the same quoting problem back one level in (the outer PowerShell expands
+`$` inside double quotes, and `\"` is not an escape in PowerShell), so run a script with `pwsh -File ./x.ps1` or `& ./x.ps1` instead.
+
+Two differences between PowerShell 7 and the older Windows PowerShell 5.1 (`powershell`, not `pwsh`) catch scripts out, so the tool's description tells the model to start scripts with `pwsh`:
+`$PSScriptRoot` is empty in a `param()` default in 5.1 when the script has `[CmdletBinding()]` (set the default after the `param()` block instead), and a `[bool]` parameter cannot be given
+through `-File` in 5.1 (use a `[switch]`).
+
+The tool's description tells the model both which shell it gets and the `shell` option, so a persona that works in PowerShell (Pope PowerShell VII, for example) can choose it.
+A persona's `tools:` and `deny:` header lines still decide whether it may use `run_shell` at all.
 
 ## License
 

@@ -61,8 +61,20 @@ public class RunShellToolTests
 
         Assert.Contains("\"powershell\"", tool.InputSchema.GetRawText());
         Assert.Contains("shell to \"powershell\"", tool.Description);
+        Assert.Contains("pwsh, not powershell", tool.Description);
+        Assert.Contains("do not wrap it in another powershell or pwsh -Command", tool.Description);
+        Assert.Contains("$PSScriptRoot", tool.Description);
         Assert.Equal("PowerShell (", RunShellTool.LabelForSummary("Run (PowerShell): $x")[..12]);
         Assert.StartsWith("Git Bash", RunShellTool.LabelForSummary("Run: echo hi"));
+    }
+
+    [Fact]
+    public void TheGitBashGuidance_WarnsThatAnUnquotedBackslashIsEaten()
+    {
+        var guidance = RunShellTool.ShellGuidance(@"C:\Program Files\Git\bin\bash.exe");
+
+        Assert.Contains("unquoted backslash is eaten by bash", guidance);
+        Assert.Contains("./x.ps1", guidance);
     }
 
     [Fact]
