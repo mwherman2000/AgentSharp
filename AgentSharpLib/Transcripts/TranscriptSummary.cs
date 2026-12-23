@@ -23,6 +23,8 @@ public static class TranscriptSummarizer
             ? ""
             : $"The assistant is a persona named {assistantName}: call it {assistantName}, never \"the assistant\". " +
               "Lines in square brackets record a handoff to another persona; after one, call the assistant by the new persona's name. ") +
+        "A bracketed line that begins \"Call:\" is the persona putting one prompt to several others at once: they answer in parallel and independently, and none sees another's answer, so describe it as a call, not as handoffs one after another. " +
+        "A bracketed line that begins \"Referral:\" is a called persona saying the prompt is not its own and who it belongs with (or no one); a conversation \"delegated by\" or \"referred by\" another is that referral being followed. " +
         "Use only what the transcript says; do not add facts. Reply in exactly this format and nothing else:\n\n" +
         "ABSTRACT:\n<one paragraph of at most 150 words: what the conversation was about, what was done and where it ended>\n\n" +
         "SUMMARY:\n<two to four paragraphs, 200 to 400 words, telling the conversation in order: the requests, what was done for each and how it ended>\n\n" +

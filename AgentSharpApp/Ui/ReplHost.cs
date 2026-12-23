@@ -146,7 +146,7 @@ public class ReplHost
         var historyCountBeforeCall = _session.History.Count;
         try
         {
-            await _session.CallWithToolAsync(request.Personas, request.Prompt, _turnCts.Token, request.Parallel, request.Isolation, request.Referral);
+            await _session.CallWithToolAsync(request.Personas, request.Prompt, _turnCts.Token, request.Parallel, request.Isolation, request.Referral, request.Ordered);
         }
         catch (OperationCanceledException)
         {

@@ -99,8 +99,11 @@ public sealed record CallReferral(ReferralMode Mode = ReferralMode.Delegate, int
 }
 
 /// <summary>A parsed "/call &lt;persona list&gt; &lt;prompt&gt;".</summary>
-public sealed record CallRequest(IReadOnlyList<string> Personas, string Prompt, bool Parallel = true, CallIsolation Isolation = default, CallReferral? Referral = null)
+public sealed record CallRequest(IReadOnlyList<string> Personas, string Prompt, bool Parallel = true, CallIsolation Isolation = default, CallReferral? Referral = null, bool Ordered = false)
 {
+    /// <summary>The option that shows the answers on the screen in the order the personas were given, instead of by who has something to show first.</summary>
+    public const string OrderedOption = "--ordered";
+
     /// <summary>The referral options, the default when none were given.</summary>
     public CallReferral Referrals => Referral ?? CallReferral.Default;
 
@@ -132,7 +135,7 @@ public sealed record CallRequest(IReadOnlyList<string> Personas, string Prompt, 
         => TryParse(argument, catalog, out request, out _);
 
     private static readonly string[] KnownOptions =
-        [NoParallel, NoHistory, NoMemory, Blind, Delegate, Follow, NoReferral, Assess, Handback, Depth];
+        [NoParallel, OrderedOption, NoHistory, NoMemory, Blind, Delegate, Follow, NoReferral, Assess, Handback, Depth];
 
     /// <summary>A word that is meant as an option: a dash and a letter, or two dashes. "-5", "-" and an ordinary word are not.</summary>
     private static bool LooksLikeOption(string word) =>
@@ -171,6 +174,7 @@ public sealed record CallRequest(IReadOnlyList<string> Personas, string Prompt, 
         request = null;
         error = null;
         int? delegateTotal = null, followTotal = null, depth = null;
+        var ordered = false;
         var delegateSeen = false; var followSeen = false; var none = false; var assess = false; var handback = false;
         var text = (argument ?? "").Trim();
         var keys = new List<string>();
@@ -184,6 +188,7 @@ public sealed record CallRequest(IReadOnlyList<string> Personas, string Prompt, 
             else if (word.Equals(NoHistory, StringComparison.OrdinalIgnoreCase)) isolation = isolation with { NoHistory = true };
             else if (word.Equals(NoMemory, StringComparison.OrdinalIgnoreCase)) isolation = isolation with { NoMemory = true };
             else if (word.Equals(Blind, StringComparison.OrdinalIgnoreCase)) isolation = new CallIsolation(true, true);
+            else if (word.Equals(OrderedOption, StringComparison.OrdinalIgnoreCase)) ordered = true;
             else if (word.Equals(NoReferral, StringComparison.OrdinalIgnoreCase)) none = true;
             else if (word.Equals(Assess, StringComparison.OrdinalIgnoreCase)) assess = true;
             else if (word.Equals(Handback, StringComparison.OrdinalIgnoreCase)) handback = true;
@@ -235,7 +240,7 @@ public sealed record CallRequest(IReadOnlyList<string> Personas, string Prompt, 
         if ((delegateSeen && delegateTotal is 0) || (followSeen && followTotal is 0)) { error = "The number must be at least 1; --noreferral turns referrals off."; return false; }
         var referral = CallReferral.FromParts(none ? "none" : followSeen ? "follow" : "delegate", followSeen ? followTotal : delegateTotal, depth, handback, assess, out var referralError);
         if (referral is null) { error = referralError; return false; }
-        request = new CallRequest(keys, text, parallel, isolation, referral == CallReferral.Default ? null : referral);
+        request = new CallRequest(keys, text, parallel, isolation, referral == CallReferral.Default ? null : referral, ordered);
         return true;
     }
 }

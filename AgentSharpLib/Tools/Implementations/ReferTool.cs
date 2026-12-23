@@ -4,7 +4,7 @@ using AgentSharpLib.Context;
 namespace AgentSharpLib.Tools.Implementations;
 
 /// <summary>A called persona's statement that a prompt is not its own: who said it, to whom it points (null for none), what kind, and why.</summary>
-public sealed record Referral(string From, string? To, string Kind, string Reason)
+public sealed record Referral(string From, string? To, string Kind, string Reason, bool ToCaller = false)
 {
     /// <summary>The kinds a persona gives. A deferral or a redirect names someone; a pass or a recusal does not.</summary>
     public static readonly string[] Kinds = ["deferral", "redirect", "pass", "recusal"];
@@ -74,7 +74,7 @@ public sealed class ReferTool : ToolBase
         if (kind is "deferral" or "redirect" && to is null)
             return ToolResult.Error($"A {kind} names the Pando Intellectual the prompt belongs with: give persona.");
         // The one that called is already in charge of the conversation: a referral to it is only shown.
-        var referral = new Referral(_self, to == _caller ? null : to, kind, reason);
+        var referral = new Referral(_self, to == _caller ? null : to, kind, reason, ToCaller: to is not null && to == _caller);
         return ToolResult.Success(await _handle(referral, ct));
     }
 }

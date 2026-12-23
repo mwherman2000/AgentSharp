@@ -227,7 +227,7 @@ while (running)
                 }
                 try
                 {
-                    await lucy.CallWithToolAsync(callRequest!.Personas, callRequest.Prompt, parallel: callRequest.Parallel, isolation: callRequest.Isolation, referral: callRequest.Referral);
+                    await lucy.CallWithToolAsync(callRequest!.Personas, callRequest.Prompt, parallel: callRequest.Parallel, isolation: callRequest.Isolation, referral: callRequest.Referral, ordered: callRequest.Ordered);
                 }
                 catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or HttpRequestException)
                 {

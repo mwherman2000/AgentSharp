@@ -971,6 +971,48 @@ public class CallTests
     }
 
     [Fact]
+    public async Task Ordered_ShowsTheAnswersInTheOrderGiven_EvenWhenALaterOneIsQuicker()
+    {
+        var log = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        var llm = new ByPersonaLlm(r => [.. Enumerable.Range(0, 4).Select(i => (StreamEvent)new TextDelta(
+                r.SystemPrompt.Contains("You are Ray") ? $"RAY{i} " : r.SystemPrompt.Contains("You are Donald") ? $"DONALD{i} " : $"CONNIE{i} ")), new StreamDone("end_turn")])
+        {
+            DelayFor = r => r.SystemPrompt.Contains("You are Ray") ? TimeSpan.FromMilliseconds(600) : TimeSpan.Zero
+        };
+        var session = await Isolated(llm).WithSuperPrompt("andy").WithOutput(new LoggingOutput(log)).BuildAsync();
+
+        var results = await session.CallAsync(["ray", "connie", "donald"], "go", ordered: true);
+
+        var seen = string.Concat(log.Where(l => l.StartsWith("text:")).Select(l => l[5..]));
+        Assert.True(seen.IndexOf("RAY0") < seen.IndexOf("CONNIE0") && seen.IndexOf("CONNIE0") < seen.IndexOf("DONALD0"), seen);
+        Assert.Equal(["ray", "connie", "donald"], results.Select(r => r.Persona));
+    }
+
+    [Fact]
+    public void Parse_Ordered_IsAnOption_AndIsWrittenBackInTheCallRecord()
+    {
+        Assert.True(CallRequest.TryParse("--ordered ray donald hi", PersonaRegistry.Current, out var request));
+        Assert.True(request!.Ordered);
+        Assert.Equal("hi", request.Prompt);
+        Assert.True(CallRequest.TryParse("ray donald hi", PersonaRegistry.Current, out var plain));
+        Assert.False(plain!.Ordered);
+    }
+
+    [Fact]
+    public async Task AReferralToTheCaller_IsRecordedAsToTheCaller_NotToNoOne()
+    {
+        var llm = new ByPersonaLlm(r => r.SystemPrompt.Contains("You are Ray") && !ToolAnswered(r) ? Refer("redirect", "andy", "belongs with the caller") : Reply("ok"));
+        var session = await Isolated(llm).WithSuperPrompt("andy").BuildAsync();
+
+        await session.CallAsync(["ray"], "go");
+
+        var records = session.History.Messages.Select(m => m.GetText()).Where(t => t.StartsWith("Referral:")).ToList();
+        Assert.Single(records);
+        Assert.Contains("-> Andy Pando (the caller) (redirect)", records[0]);
+        Assert.DoesNotContain("no one", records[0]);
+    }
+
+    [Fact]
     public async Task TheCallCommand_IsRecordedAsTheCallersFirstPrompt_AndNoTargetSeesIt()
     {
         var llm = new ByPersonaLlm(Answers);

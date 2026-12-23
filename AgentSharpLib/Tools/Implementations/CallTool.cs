@@ -72,6 +72,7 @@ public sealed class CallTool : ToolBase
             },
             prompt = new { type = "string", description = "The prompt every one of them is asked, written as if the user had asked it" },
             parallel = new { type = "boolean", description = "Optional, default true: they answer at the same time. false runs them one after another (each still independent); for testing" },
+            ordered = new { type = "boolean", description = "Optional, default false: show their answers on the screen in the order given, instead of whoever has something to show first" },
             nohistory = new { type = "boolean", description = "Optional, default false: true gives each of them no conversation history, only the prompt" },
             nomemory = new { type = "boolean", description = "Optional, default false: true gives each of them no memory (neither the shared memory nor their own, and no remember tool)" },
             referral = new { type = "string", @enum = new[] { "delegate", "follow", "none" }, description = "Optional, default delegate: what happens when one of them says the prompt is not theirs and names another. delegate: they call that one themselves; follow: you call it after they have all answered; none: nothing is called" },
@@ -128,7 +129,7 @@ public sealed class CallTool : ToolBase
         var referral = CallReferral.FromParts(GetOptionalString(input, "referral"), Int("limit"), Int("depth"), Flag("handback"), assess: false, out var referralError);
         if (referral is null)
             return Task.FromResult(ToolResult.Error(referralError!));
-        _queue.RequestCall(keys, prompt, parallel, isolation, referral == CallReferral.Default ? null : referral);
+        _queue.RequestCall(keys, prompt, parallel, isolation, referral == CallReferral.Default ? null : referral, Flag("ordered"));
         return Task.FromResult(ToolResult.Success(
             $"Call to {string.Join(", ", keys)} queued; it runs{(parallel ? "" : " one at a time")}{isolation.Describe()}{referral.Describe()} when this turn ends, one at a time, and control then returns to you. " +
             "Tell the user briefly whom you are calling; do not answer the prompt yourself and do not call again."));

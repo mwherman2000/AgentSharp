@@ -128,7 +128,7 @@ public sealed class AgentSession
     private async Task<string> SendAsync(string message, CancellationToken ct, PromptKind kind, bool allowInitialPrompt)
     {
         string? initialPrompt = null;
-        (IReadOnlyList<string> Personas, string Prompt, bool Parallel, CallIsolation Isolation, CallReferral Referral)? call = null;
+        (IReadOnlyList<string> Personas, string Prompt, bool Parallel, CallIsolation Isolation, CallReferral Referral, bool Ordered)? call = null;
         string reply;
         try
         {
@@ -159,7 +159,7 @@ public sealed class AgentSession
         }
 
         if (call is { } queuedCall)
-            await CallAsync(queuedCall.Personas, queuedCall.Prompt, ct, queuedCall.Parallel, isolation: queuedCall.Isolation, referral: queuedCall.Referral);
+            await CallAsync(queuedCall.Personas, queuedCall.Prompt, ct, queuedCall.Parallel, isolation: queuedCall.Isolation, referral: queuedCall.Referral, ordered: queuedCall.Ordered);
 
         if (initialPrompt is null)
             return reply;
@@ -289,14 +289,14 @@ public sealed class AgentSession
     /// code, then run exactly as the model's call is when its turn ends. (The tool's per-persona limit is the model's, not the user's.)
     /// Throws <see cref="InvalidOperationException"/> with the tool's own message when it refuses, for example a call to oneself.
     /// </summary>
-    public async Task<IReadOnlyList<CallResult>> CallWithToolAsync(IReadOnlyList<string> personas, string prompt, CancellationToken ct = default, bool parallel = true, CallIsolation isolation = default, CallReferral? referral = null)
+    public async Task<IReadOnlyList<CallResult>> CallWithToolAsync(IReadOnlyList<string> personas, string prompt, CancellationToken ct = default, bool parallel = true, CallIsolation isolation = default, CallReferral? referral = null, bool ordered = false)
     {
         if (Tools.Get("call") is not { } tool || _handoff is null)
             throw new InvalidOperationException("The call tool is not available in this session (a custom system prompt, or handoff is switched off).");
         _handoff.CurrentPersona = _useCustomSystemPrompt ? "" : SystemPromptBuilder.ResolveKey(_superPrompt);
-        var input = JsonSerializer.SerializeToElement(new { personas, prompt, parallel, nohistory = isolation.NoHistory, nomemory = isolation.NoMemory, referral = ReferralName(referral), limit = referral is { } rl && rl != CallReferral.Default ? rl.Total : (int?)null, depth = referral is { Mode: ReferralMode.Delegate } rd && rd != CallReferral.Default ? rd.Depth : (int?)null, handback = referral is { Mode: ReferralMode.Delegate, Assess: false } });
+        var input = JsonSerializer.SerializeToElement(new { personas, prompt, parallel, nohistory = isolation.NoHistory, nomemory = isolation.NoMemory, referral = ReferralName(referral), limit = referral is { } rl && rl != CallReferral.Default ? rl.Total : (int?)null, depth = referral is { Mode: ReferralMode.Delegate } rd && rd != CallReferral.Default ? rd.Depth : (int?)null, handback = referral is { Mode: ReferralMode.Delegate, Assess: false }, ordered });
         // What the user typed, as it goes on the record: the command line itself, so the transcript shows it as the caller's prompt.
-        var commandText = $"/call {(parallel ? "" : CallRequest.NoParallel + " ")}{isolation.Options}{(referral ?? CallReferral.Default).Options}{string.Join(' ', personas)} {prompt}";
+        var commandText = $"/call {(parallel ? "" : CallRequest.NoParallel + " ")}{(ordered ? CallRequest.OrderedOption + " " : "")}{isolation.Options}{(referral ?? CallReferral.Default).Options}{string.Join(' ', personas)} {prompt}";
         var result = await tool.ExecuteAsync(input, ct);
         if (result.IsError)
         {
@@ -304,7 +304,7 @@ public sealed class AgentSession
             throw new InvalidOperationException(result.Output);
         }
         var queued = _handoff.TakeCall() ?? throw new InvalidOperationException("The call tool queued nothing.");
-        return await CallAsync(queued.Personas, queued.Prompt, ct, queued.Parallel, commandText, queued.Isolation, queued.Referral);
+        return await CallAsync(queued.Personas, queued.Prompt, ct, queued.Parallel, commandText, queued.Isolation, queued.Referral, queued.Ordered);
     }
 
     /// <summary>
@@ -320,7 +320,7 @@ public sealed class AgentSession
     /// copies are used but the targets run one after another, each shown live. Throws <see cref="ArgumentException"/> for an unknown name (before anything happens) and
     /// <see cref="InvalidOperationException"/> with a custom system prompt or while another call is running.
     /// </summary>
-    public async Task<IReadOnlyList<CallResult>> CallAsync(IReadOnlyList<string> personas, string prompt, CancellationToken ct = default, bool parallel = true, string? commandText = null, CallIsolation isolation = default, CallReferral? referral = null)
+    public async Task<IReadOnlyList<CallResult>> CallAsync(IReadOnlyList<string> personas, string prompt, CancellationToken ct = default, bool parallel = true, string? commandText = null, CallIsolation isolation = default, CallReferral? referral = null, bool ordered = false)
     {
         if (_useCustomSystemPrompt)
             throw new InvalidOperationException("A custom system prompt is not a persona, so it cannot call others.");
@@ -345,7 +345,7 @@ public sealed class AgentSession
             var copyCount = History.Count;
             if (commandText is not null) History.AddUserMessage(commandText);
             History.AddHandoffRecord($"Call: {SystemPromptBuilder.ResolveAgentName(issuer)} -> {string.Join(", ", keys.Select(SystemPromptBuilder.ResolveAgentName))} " +
-                                     $"({keys.Count} Pando Intellectual{(keys.Count == 1 ? "" : "s")}, {(parallel ? "in parallel" : "one at a time")}{isolation.Describe()}{(referral ?? CallReferral.Default).Describe()}). Prompt: {prompt}");
+                                     $"({keys.Count} Pando Intellectual{(keys.Count == 1 ? "" : "s")}, {(parallel ? "in parallel" : "one at a time")}{isolation.Describe()}{(referral ?? CallReferral.Default).Describe()}{(ordered && parallel ? ", shown in the order given" : "")}). Prompt: {prompt}");
             AutoSaveAndReport($"call-{(keys.Count > 3 ? $"{keys.Count}-personas" : string.Join('-', keys))}");
             if (keys.Count >= 3)
                 Output.Info($"Calling {keys.Count} Pando Intellectuals{(parallel ? (keys.Count > MaxParallelCalls ? $", {MaxParallelCalls} at a time" : "") : ", one at a time")}: {string.Join(", ", keys)}");
@@ -373,10 +373,11 @@ public sealed class AgentSession
             // Task.Run, so that no target's synchronous start (building its prompt, the first request) holds up the others starting.
             // In parallel every answer is recorded, and the screen goes to whichever has something to show first, then the next, and so on (the early
             // bird); the history still takes them in the order given. One at a time (--noparallel) each is shown live as it runs.
-            var baton = parallel ? new OutputBaton(Output, console) : null;
+            // --ordered keeps the old way: the first is shown live and the others, recorded, one after another in the order given.
+            var baton = parallel && !ordered ? new OutputBaton(Output, console) : null;
             var tasks = new List<Task<CallAnswer>>();
             if (parallel)
-                for (var i = 0; i < keys.Count; i++) { var (key, index) = (keys[i], i); tasks.Add(Task.Run(() => AskLimitedAsync(key, index, null, record: true))); }
+                for (var i = 0; i < keys.Count; i++) { var (key, index) = (keys[i], i); tasks.Add(Task.Run(() => AskLimitedAsync(key, index, null, record: !ordered || index != 0))); }
             var results = new List<CallResult>();
             var answers = new List<CallAnswer>();
             try
@@ -530,7 +531,7 @@ public sealed class AgentSession
                 // What it referred, then the conversations it started, go into its own history ahead of its return, so a transcript reads in order
                 // and shows a delegated conversation one step further in than the one that started it.
                 foreach (var r in referrals)
-                    own.AddHandoffRecord($"Referral: {name} -> {(r.To is null ? "no one" : SystemPromptBuilder.ResolveAgentName(r.To))} ({r.Kind}){(r.Reason.Length > 0 ? $": {r.Reason}" : "")}");
+                    own.AddHandoffRecord($"Referral: {name} -> {ReferralTarget(r)} ({r.Kind}){(r.Reason.Length > 0 ? $": {r.Reason}" : "")}");
                 foreach (var child in started)
                     foreach (var message in child.History.Messages.Skip(isolation.NoHistory ? 0 : startCount))
                         own.AddRestored(message);
@@ -540,12 +541,18 @@ public sealed class AgentSession
                 if (baton is not null && recording is not null) baton.Finished(recording);   // the next one waiting gets the screen
                 return new CallAnswer(key, reply, own, baton is null ? recording : null, referrals);   // null: it was shown as it ran
 
+                // Who a referral points at, for the screen and the record: a persona, "Andy Pando (the caller)" or "no one".
+                string ReferralTarget(Referral r) =>
+                    r.ToCaller ? $"{callerName} (the caller)" : r.To is null ? "no one" : SystemPromptBuilder.ResolveAgentName(r.To);
+
                 // What the persona is told when it uses the refer tool. In every mode the referral is shown and recorded; what is done depends on the mode.
                 async Task<string> HandleReferralAsync(Referral r)
                 {
                     lock (referrals) referrals.Add(r);
-                    var toName = r.To is null ? "no one" : SystemPromptBuilder.ResolveAgentName(r.To);
+                    var toName = ReferralTarget(r);
                     output.Info($"{name} refers this prompt to {toName} ({r.Kind}){(r.Reason.Length > 0 ? $": {r.Reason}" : "")}");
+                    if (r.ToCaller)
+                        return $"Noted: {callerName}, who called you, will see this. Nobody else is called. Reply with one short sentence.";
                     if (!r.Names || plan.Mode == ReferralMode.None)
                         return "Noted. No one is called. Reply with one short sentence.";
                     if (plan.Mode == ReferralMode.Follow)
