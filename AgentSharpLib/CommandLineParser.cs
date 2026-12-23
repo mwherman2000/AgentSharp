@@ -70,7 +70,7 @@ public static class CommandLineParser
         ("/sessions [n] [query] [-chains]", "List saved sessions, or those whose id contains the query; n for the most recent; -chains nests each session's /compact predecessors"),
         ("/find [n] <text>", "Search saved sessions for the text, most recent chain first; shows the first n hits (default 10); in double quotes, whole words only"),
         ("/status", "Agent status"),
-        ("/summarize", "Show a summary of the conversation as it is now: the Summary section alone (one model call)"),
+        ("/summarize [prompt]", "Show a summary of the conversation as it is now: the Summary section alone (one model call). The optional prompt is guidance for the summary, e.g. /summarize for my manager, in 100 words; /abstract takes none"),
         ("/abstract", "Show an abstract, summary and key points of the conversation as it is now (one model call)"),
         ("/model", "Show the current provider and model"),
         ("/memory [clear [shared]]", "View memory; delete this Pando Intellectual's, or the shared one"),

@@ -28,9 +28,17 @@ public static class TranscriptSummarizer
         "SUMMARY:\n<two to four paragraphs, 200 to 400 words, telling the conversation in order: the requests, what was done for each and how it ended>\n\n" +
         "KEY POINTS:\n- <a decision, finding, result or open item, one sentence>\n(5 to 10 such lines)";
 
+    /// <summary>The user's secondary guidance for /summarize, after the transcript: what to focus on or leave out, how long or for whom. It steers
+    /// the writing only; the format and "use only what the transcript says" still hold.</summary>
+    private static string GuidanceBlock(string? guidance) =>
+        string.IsNullOrWhiteSpace(guidance)
+            ? ""
+            : $"\n\n<guidance>\n{guidance.Trim()}\n</guidance>\nFollow the guidance above in choosing what to emphasise, leave out or how to word it. " +
+              "Keep the reply format, and still use only what the transcript says.";
+
     /// <summary>The abstract, summary and key points, or null with the reason in <paramref name="error"/>. Never throws, except for the user's own cancellation.</summary>
     public static async Task<(TranscriptSummary? Summary, string? Error)> SummarizeAsync(
-        ILlmClient llm, ConversationHistory history, SessionUsage? usage, string? assistantName = null, CancellationToken ct = default)
+        ILlmClient llm, ConversationHistory history, SessionUsage? usage, string? assistantName = null, CancellationToken ct = default, string? guidance = null)
     {
         var text = ConversationText(history);
         if (text.Length == 0) return (null, "there is nothing to summarize");
@@ -39,7 +47,7 @@ public static class TranscriptSummarizer
             var response = await llm.SendAsync(new LlmRequest
             {
                 SystemPrompt = SystemPrompt(assistantName),
-                Messages = [ChatMessage.UserText($"<transcript>\n{text}\n</transcript>")],
+                Messages = [ChatMessage.UserText($"<transcript>\n{text}\n</transcript>{GuidanceBlock(guidance)}")],
                 MaxTokens = MaxSummaryTokens,
             }, ct);
             usage?.Add(response.InputTokens, response.OutputTokens, response.CacheCreationInputTokens, response.CacheReadInputTokens);

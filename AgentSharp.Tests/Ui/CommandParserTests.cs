@@ -139,4 +139,14 @@ public class CommandParserTests
         Assert.Equal(valid, CommandParser.TryParseDebugAutosave(argument, out var parsed));
         Assert.Equal(minutes, parsed);
     }
+
+    [Fact]
+    public void Summarize_TakesTheWordsAfterItAsGuidance_AbstractTakesNone()
+    {
+        var summarize = CommandParser.Parse("/summarize for my manager, in 100 words");
+        Assert.Equal(CommandType.Summarize, summarize.Type);
+        Assert.Equal("for my manager, in 100 words", summarize.Argument);
+        Assert.Null(CommandParser.Parse("/summarize").Argument);
+        Assert.Null(CommandParser.Parse("/abstract extra words").Argument);
+    }
 }

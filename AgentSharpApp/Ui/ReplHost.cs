@@ -789,10 +789,10 @@ public class ReplHost
                     AnsiConsole.MarkupLine("[yellow]Nothing to summarize yet.[/]");
                     break;
                 }
-                AnsiConsole.MarkupLine("[grey]Composing the summary...[/]");
+                AnsiConsole.MarkupLine(string.IsNullOrWhiteSpace(command.Argument) ? "[grey]Composing the summary...[/]" : "[grey]Composing the summary, with your guidance...[/]");
                 try
                 {
-                    var (summarized, summarizeError) = await _session.SummarizeForTranscriptAsync(ct);
+                    var (summarized, summarizeError) = await _session.SummarizeForTranscriptAsync(ct, command.Argument);
                     if (summarized is null)
                     {
                         AnsiConsole.MarkupLine($"[yellow]No summary: {Markup.Escape(summarizeError ?? "unknown reason")}.[/]");
@@ -1192,7 +1192,7 @@ public class ReplHost
             .AddRow("/sessions, /ls [[n]] [[query]] [[-chains]]", "List saved conversations, or those whose id contains the query; n shows only the n most recent; -chains shows a nested hierarchy: each top-level session with the earlier sessions it continues (from /compact) nested under it, n counting top-level sessions")
             .AddRow("/find [[n]] <text>", "Search the saved conversations for the text, most recent chain first (each chain from its latest session back through the sessions /compact saved), newest message first; shows the first n hits (default 10) with their session and message number. In double quotes (/find 20 \"fart\") it matches whole words only: the characters either side must not be letters or digits, and a word may contain ' _ - or & between letters or digits (fart's, fart-knocker, snake_fart are not \"fart\"); a search containing a . (\"fart.com\", \"3.14\") is bounded at the start only, so it also finds fart.com.au and 3.14159")
             .AddRow("/status [[--chain]]", "Model, superprompts, handoff stack, tools, token usage, directory. The figures are for this session; --chain adds, on the same line, the figures for the whole chain (this conversation and the earlier sessions /compact saved)")
-            .AddRow("/summarize", "Show a summary of the conversation as it is now: the Summary section alone (one model call)")
+            .AddRow("/summarize [[prompt]]", "Show a summary of the conversation as it is now: the Summary section alone (one model call). The optional prompt is guidance for the summary, e.g. /summarize for my manager, in 100 words; /abstract takes none")
             .AddRow("/abstract", "Show an abstract, summary and key points of the conversation as it is now (one model call; the same text a transcript opens with)")
             .AddRow("/model", "Show the current provider and model")
             .AddRow("/memory, /mem [[clear [[shared]]]]", "Show memory; clear this Pando Intellectual's, or the shared one")

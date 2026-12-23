@@ -319,4 +319,23 @@ public class ConversationTranscriptTests : IDisposable
         Assert.Contains("A1: Let me think.", text);
         Assert.DoesNotContain("read_file", text);
     }
+
+    private const string SummaryReply = "ABSTRACT:\nA short talk.\n\nSUMMARY:\nLonger.\n\nKEY POINTS:\n- First.";
+
+    [Fact]
+    public async Task Summarizer_PutsTheGuidanceAfterTheTranscript_OnlyWhenGiven()
+    {
+        var llm = new AgentSharp.Tests.Agent.FakeLlmClient()
+            .Enqueue(new LlmResponse { Message = ChatMessage.AssistantText(SummaryReply), StopReason = "end_turn" })
+            .Enqueue(new LlmResponse { Message = ChatMessage.AssistantText(SummaryReply), StopReason = "end_turn" });
+
+        await TranscriptSummarizer.SummarizeAsync(llm, SampleHistory(), null);
+        await TranscriptSummarizer.SummarizeAsync(llm, SampleHistory(), null, guidance: "for my manager, in 100 words");
+
+        Assert.DoesNotContain("<guidance>", llm.Requests[0].Messages[0].GetText());
+        var guided = llm.Requests[1].Messages[0].GetText();
+        Assert.Contains("<guidance>\nfor my manager, in 100 words\n</guidance>", guided);
+        Assert.True(guided.IndexOf("</transcript>") < guided.IndexOf("<guidance>"));
+        Assert.Contains("use only what the transcript says", guided);
+    }
 }

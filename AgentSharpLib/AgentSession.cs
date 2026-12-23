@@ -572,8 +572,8 @@ public sealed class AgentSession
     /// the transcript's own scope (--chain, Qn). One model call, so only /save, /exit and /transcribe ask for it.
     /// Null, with the reason, if the model could not provide it; the transcript is then written without.
     /// </summary>
-    public Task<(TranscriptSummary? Summary, string? Error)> SummarizeForTranscriptAsync(CancellationToken ct = default) =>
-        TranscriptSummarizer.SummarizeAsync(Llm, History, Usage, _useCustomSystemPrompt ? null : SystemPromptBuilder.ResolveAgentName(_superPrompt), ct);
+    public Task<(TranscriptSummary? Summary, string? Error)> SummarizeForTranscriptAsync(CancellationToken ct = default, string? guidance = null) =>
+        TranscriptSummarizer.SummarizeAsync(Llm, History, Usage, _useCustomSystemPrompt ? null : SystemPromptBuilder.ResolveAgentName(_superPrompt), ct, guidance);
 
     /// <summary><see cref="WriteTranscript(string, TranscriptOptions?)"/>, also saying what --chain added:
     /// <paramref name="chainNote"/> is a line for the console, or null when the chain was not asked for.</summary>
