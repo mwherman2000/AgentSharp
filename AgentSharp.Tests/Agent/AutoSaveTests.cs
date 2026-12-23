@@ -350,8 +350,21 @@ public class AutoSaveTests : IDisposable
 
         await session.CallAsync(["ray", "donald"], "go");
 
-        Assert.Single(SessionFiles("*-call-ray-donald-2*"));       // the save taken when it began: no answers in it yet
-        Assert.Single(SessionFiles("*-call-ray-donald-done-*"));   // and the one taken when it was done, with every answer
+        Assert.Single(SessionFiles("*-call-delegate-ray-donald-2*"));       // the save taken when it began: no answers in it yet
+        Assert.Single(SessionFiles("*-call-delegate-ray-donald-done-*"));   // and the one taken when it was done, with every answer
+    }
+
+    [Fact]
+    public async Task ACallToAWholeGroup_IsSavedUnderTheGroupsName()
+    {
+        var llm = new FakeStreamingLlmClient();
+        var others = PersonaRegistry.Current.Keys.Where(k => k != "andy").ToList();
+        foreach (var key in others) llm.Enqueue(Reply($"{key} answers."));
+        var session = await BuildAsync(llm, "andy");
+
+        await session.CallAsync(others, "go", parallel: false, referral: CallReferral.Off);
+
+        Assert.Single(SessionFiles("*-call-noreferral-world-done-*"));
     }
 
     [Fact]

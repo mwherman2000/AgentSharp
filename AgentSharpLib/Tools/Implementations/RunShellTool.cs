@@ -136,7 +136,7 @@ public partial class RunShellTool : ToolBase
 
             return process.ExitCode == 0
                 ? ToolResult.Success(output)
-                : ToolResult.Error(output);
+                : ToolResult.Error(output + AlreadyThereHint(command, workingDirDisplay));
         }
         catch (OperationCanceledException)
         {
@@ -198,6 +198,30 @@ public partial class RunShellTool : ToolBase
 
         return output.ToString();
     }
+
+    /// <summary>
+    /// A note for a failed command that begins by changing into the folder it already started in, by a relative path such as
+    /// "cd out/robin" from .../out/robin: the cd fails there, and what follows it never runs. Empty otherwise.
+    /// </summary>
+    internal static string AlreadyThereHint(string command, string workingDir)
+    {
+        var match = LeadingChangeDirectory().Match(command);
+        if (!match.Success) return "";
+        var target = match.Groups["target"].Value;
+        if (Path.IsPathRooted(target) || Directory.Exists(Path.Combine(workingDir, target))) return "";
+
+        var wanted = Segments(target).SkipWhile(s => s == ".").ToArray();
+        var actual = Segments(workingDir);
+        if (wanted.Length == 0 || !actual.TakeLast(wanted.Length).SequenceEqual(wanted, StringComparer.OrdinalIgnoreCase)) return "";
+
+        return $"\nHint: the command already started in {workingDir}, so changing to \"{target}\" from there looks for a folder that does not exist. " +
+               "Run the command again without that cd.";
+
+        static string[] Segments(string path) => path.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries);
+    }
+
+    [GeneratedRegex("""^\s*(?:cd(?:\s+/d)?|pushd|Set-Location)\s+(?:"(?<target>[^"\n]+)"|'(?<target>[^'\n]+)'|(?<target>[^\s;&|"']+))""", RegexOptions.IgnoreCase)]
+    private static partial Regex LeadingChangeDirectory();
 
     private const string BashExpandsPowerShellMessage =
         "Not run: this is bash, and it would expand the $ inside the double-quoted pwsh -Command script before PowerShell saw it. " +

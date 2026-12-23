@@ -282,6 +282,11 @@ public sealed class AgentSession
         return denied;
     }
 
+    /// <summary>The group (world, women, ...) whose personas, leaving out the caller, are exactly those called, or null.</summary>
+    private static string? GroupCalled(IReadOnlyList<string> keys, string issuer) =>
+        PersonaGroups.Names.FirstOrDefault(name =>
+            PersonaGroups.Expand(name, PersonaRegistry.Current) is { } members && keys.ToHashSet().SetEquals(members.Where(k => k != issuer)));
+
     private static string? ReferralName(CallReferral? r) => r?.Mode switch { ReferralMode.Follow => "follow", ReferralMode.None => "none", _ => null };
 
     /// <summary>One conversation of a call: who answered, what, its history, what was recorded of it (null if shown live) and what it referred.</summary>
@@ -350,7 +355,10 @@ public sealed class AgentSession
             if (commandText is not null) History.AddUserMessage(commandText);
             History.AddHandoffRecord($"Call: {SystemPromptBuilder.ResolveAgentName(issuer)} -> {string.Join(", ", keys.Select(SystemPromptBuilder.ResolveAgentName))} " +
                                      $"({keys.Count} Pando Intellectual{(keys.Count == 1 ? "" : "s")}, {(parallel ? "in parallel" : "one at a time")}{isolation.Describe()}{(referral ?? CallReferral.Default).Describe()}{(ordered && parallel ? ", shown in the order given" : "")}). Prompt: {prompt}");
-            var callSave = AutoSaveAndReport($"call-{(keys.Count > 3 ? $"{keys.Count}-personas" : string.Join('-', keys))}");
+            // Its saves are named for how referrals are handled and who was called: call-delegate-ray-donald, call-follow-world.
+            var mode = (referral ?? CallReferral.Default).Mode switch { ReferralMode.Follow => "follow", ReferralMode.None => "noreferral", _ => "delegate" };
+            var saveKind = $"call-{mode}-{(keys.Count > 3 ? GroupCalled(keys, issuer) ?? $"{keys.Count}-personas" : string.Join('-', keys))}";
+            var callSave = AutoSaveAndReport(saveKind);
             // Each conversation of the call works in a folder of its own beneath this save's folder. Without saves there is none.
             var callFolder = callSave?.SessionId is { } callId ? SaveFolder(callId) : null;
             var personaFolders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -461,7 +469,7 @@ public sealed class AgentSession
             History.AddHandoffRecord(reminder);
             Output.Info(reminder);
             // The save taken when the call began has no answers in it; this one has them all (and the Referral Graph drawn from it has its counts).
-            AutoSaveAndReport($"call-{(keys.Count > 3 ? $"{keys.Count}-personas" : string.Join('-', keys))}-done");
+            AutoSaveAndReport($"{saveKind}-done");
             return results;
 
             // One answer's conversation goes into the real history, after showing it if it was not shown live.

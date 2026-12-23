@@ -192,4 +192,17 @@ public class RunShellToolTests
         Assert.Contains("timed out", result.Output);
         Assert.Contains("before-the-stall", result.Output);
     }
+
+    [Theory]
+    [InlineData("cd \"call/robin\" && python fart.py", true)]
+    [InlineData("cd ./call/robin/; ls", true)]
+    [InlineData("cd robin && ls", true)]
+    [InlineData("cd call/wren && ls", false)]
+    [InlineData("echo cd call/robin", false)]
+    public void AlreadyThereHint_OnlyForACdIntoTheStartingFolder(string command, bool expected)
+    {
+        var workingDir = Path.Combine(Path.GetTempPath(), "call", "robin");
+
+        Assert.Equal(expected, RunShellTool.AlreadyThereHint(command, workingDir).Length > 0);
+    }
 }
