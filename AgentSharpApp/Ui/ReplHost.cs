@@ -935,7 +935,7 @@ public class ReplHost
     {
         _session.OnToolStart += (name, summary, persona) =>
         {
-            AnsiConsole.Write(new Rule($"[cyan]{Markup.Escape(name)}[/]{(persona is null ? "" : $" [dim]({Markup.Escape(persona)})[/]")}").RuleStyle("dim"));
+            AnsiConsole.Write(new Rule($"[cyan]{Markup.Escape(persona is null ? name : $"{name} ({persona})")}[/]").RuleStyle("dim"));
             if (name == "run_shell")
                 AnsiConsole.MarkupLine($"[dim]Shell: {Markup.Escape(AgentSharpLib.Tools.Implementations.RunShellTool.ShellLabel)}[/]");
             AnsiConsole.MarkupLine($"[dim]{Markup.Escape(summary)}[/]");

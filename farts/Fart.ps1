@@ -1,146 +1,126 @@
 <#
 .SYNOPSIS
-    Synthesizes and plays an audible farting sound. No external audio files required.
+    Synthesizes and plays a farting sound. Pure PowerShell, no external assets.
 
 .DESCRIPTION
-    Builds a 16-bit mono PCM WAV in memory by layering:
-      - filtered white noise (the "raspy" texture)
-      - a low-frequency wobble (makes it buzz like a lip-trill)
-      - a descending sub-bass tone (gives it body/resonance)
-      - an overall attack/decay envelope (so it starts loud and trails off)
-    then writes it to a temp .wav file and plays it synchronously.
+    Builds a 16-bit PCM mono WAV in memory from scratch -- a low-frequency
+    sawtooth carrier with a wobbling pitch (for the "brrrt" quality), shaped
+    by an attack/decay envelope, blended with a bit of noise for raspiness.
+    Two "toots" of different length and pitch are concatenated so it doesn't
+    sound like a single clean tone. Writes the WAV to disk and (by default)
+    plays it with System.Media.SoundPlayer.
 
-.PARAMETER DurationSeconds
-    Roughly how long the sound should last. Default: random 0.9 - 1.6s.
+.PARAMETER OutputPath
+    Where to write the .wav file. Defaults to fart.wav next to this script.
 
-.PARAMETER Times
-    How many times to fart in a row. Default: 1.
+.PARAMETER Play
+    Whether to play the sound after generating it. Default: $true.
+    Set -Play:$false in headless/CI environments with no audio device.
 
 .EXAMPLE
-    .\Fart.ps1
-    .\Fart.ps1 -Times 3
+    ./Fart.ps1
+    ./Fart.ps1 -OutputPath C:\temp\brap.wav -Play:$false
 #>
-
 param(
-    [double]$DurationSeconds = 0,
-    [int]$Times = 1
+    [string]$OutputPath = (Join-Path $PSScriptRoot 'fart.wav'),
+    [bool]$Play = $true
 )
 
-Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue | Out-Null
+$sampleRate = 44100
 
-function New-FartWav {
+function New-FartSegment {
     param(
-        [string]$Path,
-        [double]$Duration
+        [double]$DurationSeconds,
+        [double]$BaseFreq,
+        [double]$WobbleFreq,
+        [double]$WobbleDepth,
+        [double]$NoiseMix,
+        [int]$Seed
     )
 
-    $sampleRate = 44100
-    $rnd = [System.Random]::new()
+    $n = [int]($DurationSeconds * $sampleRate)
+    $rand = [System.Random]::new($Seed)
+    $samples = New-Object double[] $n
 
-    if ($Duration -le 0) {
-        $Duration = 0.9 + $rnd.NextDouble() * 0.7
-    }
-
-    $sampleCount = [int]($sampleRate * $Duration)
-    $samples = New-Object double[] $sampleCount
-
-    # Random character for this particular toot
-    $wobbleHz   = 9 + $rnd.NextDouble() * 10      # buzz/trill rate
-    $baseFreq   = 90 + $rnd.NextDouble() * 60      # starting sub-bass pitch
-    $endFreq    = $baseFreq * (0.35 + $rnd.NextDouble() * 0.25) # pitch drops off
-    $noiseMix   = 0.55 + $rnd.NextDouble() * 0.2
-
-    # One-pole low-pass filter state (to "muffle" the raw white noise)
-    $lpState = 0.0
-    $lpAlpha = 0.12  # smaller = more muffled
-
-    for ($i = 0; $i -lt $sampleCount; $i++) {
+    $phase = 0.0
+    for ($i = 0; $i -lt $n; $i++) {
         $t = $i / $sampleRate
-        $progress = $i / $sampleCount   # 0..1 across the whole sound
 
-        # --- raw white noise, low-pass filtered for a muffled rasp ---
-        $white = ($rnd.NextDouble() * 2.0) - 1.0
-        $lpState = $lpState + $lpAlpha * ($white - $lpState)
-        $noise = $lpState
+        # Envelope: fast attack, long decay, slight sputter near the tail.
+        $attack  = [Math]::Min(1.0, $t / 0.015)
+        $decay   = [Math]::Exp(-$t * (2.2 / $DurationSeconds))
+        $sputter = 1.0 + 0.15 * [Math]::Sin(2 * [Math]::PI * 23 * $t)
+        $env = $attack * $decay * $sputter
 
-        # --- wobble: squared sine makes a buzzy pulsing texture ---
-        $wobblePhase = 2 * [Math]::PI * $wobbleHz * $t
-        $wobble = [Math]::Pow([Math]::Sin($wobblePhase), 2)
+        # Wobbling fundamental frequency -> the "brrrt" character.
+        $freq = $BaseFreq + $WobbleDepth * [Math]::Sin(2 * [Math]::PI * $WobbleFreq * $t)
+        $phase += 2 * [Math]::PI * $freq / $sampleRate
 
-        # --- descending sub-bass tone for body/resonance ---
-        $freqNow = $baseFreq + ($endFreq - $baseFreq) * $progress
-        $bassPhaseIncrement = 2 * [Math]::PI * $freqNow / $sampleRate
-        # accumulate phase properly (simple running sum)
-        if ($i -eq 0) { $script:bassPhase = 0.0 }
-        $script:bassPhase += $bassPhaseIncrement
-        $bass = [Math]::Sin($script:bassPhase)
+        # Sawtooth carrier (buzzier than a plain sine).
+        $normPhase = ($phase % (2 * [Math]::PI)) / (2 * [Math]::PI)
+        $saw = 2.0 * $normPhase - 1.0
 
-        # --- overall envelope: quick attack, long decay ---
-        $attack = [Math]::Min(1.0, $progress / 0.04)
-        $decay  = [Math]::Pow(1.0 - $progress, 1.6)
-        $envelope = $attack * $decay
+        # Raspy noise component.
+        $noise = ($rand.NextDouble() * 2.0 - 1.0)
 
-        # --- combine layers ---
-        $raw = ($noise * $noiseMix * $wobble) + ($bass * (1.0 - $noiseMix) * 0.9)
-        $samples[$i] = $raw * $envelope
+        $signal = (1 - $NoiseMix) * $saw + $NoiseMix * $noise
+        $samples[$i] = [Math]::Max(-1.0, [Math]::Min(1.0, $env * $signal))
     }
-
-    # Normalize to avoid clipping
-    $maxAbs = 0.0001
-    foreach ($s in $samples) { if ([Math]::Abs($s) -gt $maxAbs) { $maxAbs = [Math]::Abs($s) } }
-    $gain = 0.9 / $maxAbs
-
-    # Build 16-bit PCM WAV
-    $bytesPerSample = 2
-    $dataLength = $sampleCount * $bytesPerSample
-    $fs = [System.IO.File]::Create($Path)
-    try {
-        $bw = New-Object System.IO.BinaryWriter($fs)
-
-        # RIFF header
-        $bw.Write([char[]]"RIFF")
-        $bw.Write([int32](36 + $dataLength))
-        $bw.Write([char[]]"WAVE")
-
-        # fmt chunk
-        $bw.Write([char[]]"fmt ")
-        $bw.Write([int32]16)
-        $bw.Write([int16]1)                 # PCM
-        $bw.Write([int16]1)                 # mono
-        $bw.Write([int32]$sampleRate)
-        $bw.Write([int32]($sampleRate * $bytesPerSample))
-        $bw.Write([int16]$bytesPerSample)
-        $bw.Write([int16]16)                # bits per sample
-
-        # data chunk
-        $bw.Write([char[]]"data")
-        $bw.Write([int32]$dataLength)
-
-        foreach ($s in $samples) {
-            $v = $s * $gain
-            if ($v -gt 1.0) { $v = 1.0 }
-            if ($v -lt -1.0) { $v = -1.0 }
-            $intSample = [int16]([Math]::Round($v * 32767))
-            $bw.Write($intSample)
-        }
-        $bw.Flush()
-    }
-    finally {
-        $fs.Dispose()
-    }
+    return $samples
 }
 
-for ($n = 0; $n -lt $Times; $n++) {
-    $tmpPath = [System.IO.Path]::Combine([System.IO.Path]::GetTempPath(), "fart_$([Guid]::NewGuid()).wav")
-    New-FartWav -Path $tmpPath -Duration $DurationSeconds
+# Two toots: a longer low one, then a shorter higher "punctuation" one.
+$seg1 = New-FartSegment -DurationSeconds 0.9  -BaseFreq 95  -WobbleFreq 7  -WobbleDepth 35 -NoiseMix 0.28 -Seed 1
+$gap  = New-Object double[] ([int](0.12 * $sampleRate))   # brief silence
+$seg2 = New-FartSegment -DurationSeconds 0.45 -BaseFreq 140 -WobbleFreq 10 -WobbleDepth 50 -NoiseMix 0.35 -Seed 2
 
-    $player = New-Object System.Media.SoundPlayer($tmpPath)
-    $player.PlaySync()
-    $player.Dispose()
+$all = New-Object System.Collections.Generic.List[double]
+$all.AddRange([double[]]$seg1)
+$all.AddRange([double[]]$gap)
+$all.AddRange([double[]]$seg2)
 
-    Remove-Item $tmpPath -ErrorAction SilentlyContinue
+# --- Encode as 16-bit PCM WAV ---
+$bitsPerSample = 16
+$channels = 1
+$byteRate = $sampleRate * $channels * ($bitsPerSample / 8)
+$blockAlign = $channels * ($bitsPerSample / 8)
+$dataLength = $all.Count * 2
+$chunkSize = 36 + $dataLength
 
-    if ($n -lt ($Times - 1)) {
-        Start-Sleep -Milliseconds (300 + (Get-Random -Minimum 0 -Maximum 500))
+$ms = New-Object System.IO.MemoryStream
+$bw = New-Object System.IO.BinaryWriter($ms)
+
+$bw.Write([Text.Encoding]::ASCII.GetBytes('RIFF'))
+$bw.Write([int32]$chunkSize)
+$bw.Write([Text.Encoding]::ASCII.GetBytes('WAVE'))
+$bw.Write([Text.Encoding]::ASCII.GetBytes('fmt '))
+$bw.Write([int32]16)
+$bw.Write([int16]1)                 # PCM
+$bw.Write([int16]$channels)
+$bw.Write([int32]$sampleRate)
+$bw.Write([int32]$byteRate)
+$bw.Write([int16]$blockAlign)
+$bw.Write([int16]$bitsPerSample)
+$bw.Write([Text.Encoding]::ASCII.GetBytes('data'))
+$bw.Write([int32]$dataLength)
+
+foreach ($s in $all) {
+    $val = [int16]([Math]::Round($s * 32767))
+    $bw.Write($val)
+}
+$bw.Flush()
+
+[System.IO.File]::WriteAllBytes($OutputPath, $ms.ToArray())
+$bw.Dispose(); $ms.Dispose()
+
+Write-Host "Wrote $($all.Count) samples ($([Math]::Round($all.Count / $sampleRate, 2))s) to $OutputPath"
+
+if ($Play) {
+    try {
+        $player = New-Object System.Media.SoundPlayer($OutputPath)
+        $player.PlaySync()
+    } catch {
+        Write-Warning "Couldn't play audio (no audio device in this environment?): $($_.Exception.Message)"
+        Write-Host "The .wav file was still generated at $OutputPath -- play it manually."
     }
 }

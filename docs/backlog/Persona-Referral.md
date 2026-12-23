@@ -168,7 +168,7 @@ four above) or open, and whether the kind is chosen by the persona or inferred f
 
 ## 6. Built, and still not built (2026-12-23)
 
-**Built** (commits 5994a3b, 197072a, b7f554d and 086e252)
+**Built** (commits 5994a3b, 197072a, b7f554d, 086e252 and a43b368)
 
 * The `refer` tool (deferral, redirect, pass, recusal, with a reason), always available to a called persona, even one with a `tools:` list. A referral to the caller is recorded as `-> Andy Pando (the caller)`.
 * `--delegate [N]` (default 16, shared conversation per persona, counted once), `--assess` (default), `--handback`, `--depth M` (default 2, at most 5),
@@ -180,6 +180,11 @@ four above) or open, and whether the kind is chosen by the persona or inferred f
 * The call summariser is told that `Call:` is a parallel fan-out and `Referral:` a persona saying a prompt is not its own.
 * `/status`: **Calls** (calls, conversations, delegated or followed, referrals by kind, "follow-ups N of M used, K not followed", "delegated calls N of M allowed") and **Call referrals**
   rows; the same "calls:" clause in the transcript header; `Referral:` and `Not followed:` records; nested conversations indented one step further in the `.docx` and block-quoted in the Markdown transcript.
+* `/call --nofiles` leaves the working folder's file listing out of the called personas' system prompts; `--blind` is now `--nohistory`, `--nomemory` and `--nofiles` together
+  (the call tool has `nofiles`).
+* The persona's name on the approval prompt (`Agent: main (Andy Pando)`) and on the tool header (`run_shell (Andy Pando)`), for the current persona and for called ones.
+* **Referral Graph** section in the transcript, after the Question List (`.docx` picture embedded; Markdown links a `.png` beside it): boxes and arrows for who called whom and who
+  referred to whom, coloured by referral kind, solid when the conversation was held and dashed when not, passes and recusals shown in the persona's box. Drawn with SkiaSharp.
 * Tried live with real personas (2026-12-23): delegation, assess, passes, a restricted persona (DevMan) and a 30-persona world call with 49 referrals.
 
 **Not built**
@@ -194,7 +199,10 @@ four above) or open, and whether the kind is chosen by the persona or inferred f
 6. **Documentation.** `HANDOFFDESIGN.md` and `superpromptguide.md` do not mention `refer`, referral modes or the call options.
 7. **Persona-level control.** No way for a persona file to say it should or should not be referred to, or to opt out of `refer`.
 8. **Tests of nested approvals.** A delegated persona that asks for a tool needing approval inside a parallel call is covered by the existing approval lock, but has no test of its own.
-9. **Summariser check.** The summariser prompt now explains `Call:` and `Referral:`, but it has not been run against a real model to see the "one at a time" wording is gone.
+9. **Referral Graph, checked only in tests.** The picture has not been opened in Word, only checked as well-formed Open XML with the image in the package; and it is built from the
+   whole session, so `/save --start` or `--chain` does not narrow it. Two personas with the same display name (the two Ericas) are one box. "Followed" is judged by whether the
+   named persona was reached at all, not by which referrer started that conversation. A graph for a very large call (more than about 60 personas) has not been looked at.
+10. **Summariser check.** The summariser prompt now explains `Call:` and `Referral:`, but it has not been run against a real model to see the "one at a time" wording is gone.
 
 ## 7. Related
 

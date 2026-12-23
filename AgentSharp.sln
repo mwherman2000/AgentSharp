@@ -21,6 +21,19 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "FartSoundApp", "FartSoundAp
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "FartApp", "FartApp\FartApp.csproj", "{40B94A58-9D9B-4F8D-88D3-6FD6789B0322}"
 EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "farts", "farts", "{6B1D8E52-3C47-4A19-9E0B-7F2A5C4D8E13}"
+	ProjectSection(SolutionItems) = preProject
+		farts\Fart.ps1 = farts\Fart.ps1
+		farts\Fart-Sound.ps1 = farts\Fart-Sound.ps1
+		farts\Farty.ps1 = farts\Farty.ps1
+		farts\Invoke-Fart.ps1 = farts\Invoke-Fart.ps1
+		farts\fart.py = farts\fart.py
+		farts\fart.pl = farts\fart.pl
+		farts\fart.js = farts\fart.js
+		farts\fart.wav = farts\fart.wav
+		farts\sample-fart.wav = farts\sample-fart.wav
+	EndProjectSection
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
