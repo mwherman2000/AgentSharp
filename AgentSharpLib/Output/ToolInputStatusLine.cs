@@ -49,7 +49,7 @@ public sealed class ToolInputStatusLine
     }
 
     /// <summary>Shows the line for a request the model has not started answering.</summary>
-    public void StartWaiting()
+    public void StartWaiting(string? who = null)
     {
         lock (_lock)
         {
@@ -57,7 +57,7 @@ public sealed class ToolInputStatusLine
             _sinceData.Reset();
             _pings = 0;
             _promptTokens = 0;
-            Begin(elapsed => FormatWaiting(elapsed) + HeartbeatSuffix());
+            Begin(elapsed => FormatWaiting(elapsed, who) + HeartbeatSuffix());
         }
     }
 
@@ -137,7 +137,7 @@ public sealed class ToolInputStatusLine
         string.Create(System.Globalization.CultureInfo.InvariantCulture,
             $"  Preparing {toolName}... {characters:N0} characters received, {Time(elapsed)}");
 
-    internal static string FormatWaiting(TimeSpan elapsed) => $"  Waiting for model... {Time(elapsed)}";
+    internal static string FormatWaiting(TimeSpan elapsed, string? who = null) => $"  {(who is null ? "" : who + ": ")}Waiting for model... {Time(elapsed)}";
 
     internal static string FormatTimed(string label, TimeSpan elapsed, TimeSpan limit)
     {

@@ -43,6 +43,16 @@ public class AgentOptions
     /// what every path resolution already falls back to on its own.</summary>
     public string? WorkingDirectory { get; set; }
 
+    /// <summary>The folder that session folders, with their saved history, are created in. The apps give it to their
+    /// <see cref="Memory.SessionManager"/>; null means <see cref="DefaultOutputRoot"/>.</summary>
+    public string? OutputRoot { get; set; }
+
+    /// <summary>Where session folders go unless told otherwise: a short path, so that what is built beneath
+    /// persona and sub-agent folders stays within Windows' path length limit.</summary>
+    public static string DefaultOutputRoot => OperatingSystem.IsWindows()
+        ? @"c:\Pando"
+        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Pando");
+
     /// <summary>Selects which base persona/prompt <see cref="Context.SystemPromptBuilder"/>
     /// uses. Null means "use the default" -- Andy, i.e.
     /// <see cref="Context.SystemPromptBuilder.ResolveSuperPrompt"/> with a null argument.</summary>

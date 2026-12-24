@@ -70,9 +70,9 @@ public sealed class SpectreAgentOutput : IAgentOutput
     // Redrawn in place with plain Console: Spectre's live displays would take over the whole console.
     private readonly ToolInputStatusLine _toolInput = new(Console.Write, () => Console.WindowWidth, () => Console.CursorLeft == 0);
 
-    public void ModelWaitStarted()
+    public void ModelWaitStarted(string? who = null)
     {
-        if (!Console.IsOutputRedirected) _toolInput.StartWaiting();
+        if (!Console.IsOutputRedirected) _toolInput.StartWaiting(who);
     }
 
     public void ModelWaitEnded() => _toolInput.Stop();

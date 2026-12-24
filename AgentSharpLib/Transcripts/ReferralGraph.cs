@@ -11,18 +11,22 @@ public sealed record ReferralGraphImage(byte[]? Png, int Width, int Height, stri
 /// <summary>
 /// Who called whom in a conversation: the persona that ran each /call and the personas it put the prompt to, and the referrals those made ("this is
 /// not mine, try Ray"), read from the local records the call engine writes (<c>Call:</c>, <c>Referral:</c> and the <c>Handoff:</c> of a delegated or
-/// followed conversation). Drawn left to right as boxes and arrows for the transcript's Referral Graph section.
+/// followed conversation), and the sub-agents each ran and who left files (<c>Sub-agent:</c> and <c>Artifacts:</c>). Drawn left to right as boxes and arrows for the transcript's Referral Graph section.
 /// </summary>
 public sealed class ReferralGraph
 {
     /// <summary>A persona in the graph and which column it stands in: 0 a caller, 1 called and never referred to, 2 referred to by another (whether or not it
-    /// was also called directly).</summary>
+    /// was also called directly), 3 a temporary sub-agent.</summary>
     /// <param name="Activations">How many times it was activated: conversations it held after being called, delegated to or followed to. For a caller
     /// (column 0) the same count is shown only if it was also called; its own number is the calls it made (<see cref="CallsMade"/>).</param>
-    public sealed record Node(string Name, int Column, int Activations = 0, int CallsMade = 0)
+    /// <param name="Artifact">It, or a sub-agent it ran, left files: its label ends with "*" and the <paramref name="Language"/>.</param>
+    /// <param name="Language">The file suffix of the main source file it left ("py"), or null.</param>
+    public sealed record Node(string Name, int Column, int Activations = 0, int CallsMade = 0, bool Artifact = false, string? Language = null)
     {
         /// <summary>The label: the name and, in brackets, how often it was activated (or for a caller, how many calls it made).</summary>
-        public string Label => Column == 0 && Activations == 0 ? $"{Name} ({CallsMade} call{(CallsMade == 1 ? "" : "s")})" : $"{Name} ({Activations})";
+        public string Label => (Column == 3 || (Column == 0 && Activations == 0 && CallsMade == 0) ? Name
+            : Column == 0 && Activations == 0 ? $"{Name} ({CallsMade} call{(CallsMade == 1 ? "" : "s")})"
+            : $"{Name} ({Activations})") + (Artifact ? "*" + Language : "");
     }
 
     /// <summary>One call or referral. <see cref="Kind"/> is "call" or a referral kind (deferral, redirect, pass, recusal). <see cref="Made"/>: for a
@@ -50,9 +54,11 @@ public sealed class ReferralGraph
     private static readonly Regex ReferralRecord = new(@"^Referral: (?<from>.+?) -> (?<to>.+?) \((?<kind>deferral|redirect|pass|recusal)\)", RegexOptions.Compiled | RegexOptions.Singleline);
     private static readonly Regex ActivationRecord = new(@"^Handoff: (?<from>.+?) -> (?<to>.+?) \(called to answer one prompt", RegexOptions.Compiled | RegexOptions.Singleline);
     private static readonly Regex HandoffRecord = new(@"^Handoff: (?<from>.+?) -> (?<to>.+?) \(called to answer one prompt, (?:delegated|referred) by ", RegexOptions.Compiled | RegexOptions.Singleline);
+    private static readonly Regex SubAgentRecord = new(@"^Sub-agent: (?<from>.+?) -> (?<agent>.+ #[0-9a-f]{8})(?<files> \(artifacts\))?(?: \[(?<language>[^\]]+)\])?$", RegexOptions.Compiled);
+    private static readonly Regex ArtifactsRecord = new(@"^Artifacts: (?<who>.+?)(?: \[(?<language>[^\]]+)\])?$", RegexOptions.Compiled);
     private const string TheCaller = " (the caller)";
 
-    /// <summary>The graph of every call in <paramref name="history"/>, or null if there was none.</summary>
+    /// <summary>The graph of every call and sub-agent in <paramref name="history"/>, or null if there was neither.</summary>
     public static ReferralGraph? Build(ConversationHistory history)
     {
         var records = history.Messages
@@ -62,7 +68,7 @@ public sealed class ReferralGraph
         return Build(records);
     }
 
-    /// <summary>The graph of the <c>Call:</c>, <c>Referral:</c> and <c>Handoff:</c> records in <paramref name="records"/>, or null if there was no call.</summary>
+    /// <summary>The graph of the <c>Call:</c>, <c>Referral:</c> and <c>Handoff:</c> records in <paramref name="records"/>, or null if there was no call or sub-agent.</summary>
     public static ReferralGraph? Build(IEnumerable<string> records)
     {
         var order = new List<string>();
@@ -111,7 +117,9 @@ public sealed class ReferralGraph
                 if (HandoffRecord.IsMatch(record)) reached.Add(to);
             }
         }
-        if (!anyCall) return null;
+        var all = records as IReadOnlyList<string> ?? records.ToList();
+        var subAgents = all.Select(r => SubAgentRecord.Match(r)).Where(m => m.Success).ToList();
+        if (!anyCall && subAgents.Count == 0) return null;
 
         foreach (var record in records)
         {
@@ -132,20 +140,47 @@ public sealed class ReferralGraph
             Add(from, to, kind);
         }
 
+        var withFiles = new HashSet<string>(StringComparer.Ordinal);
+        var languages = new Dictionary<string, string>(StringComparer.Ordinal);   // the latest record wins
+        foreach (var made in all.Select(r => ArtifactsRecord.Match(r)).Where(m => m.Success))
+        {
+            withFiles.Add(made.Groups["who"].Value);
+            if (made.Groups["language"].Success) languages[made.Groups["who"].Value] = made.Groups["language"].Value;
+        }
+        var agents = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var run in subAgents)
+        {
+            var from = run.Groups["from"].Value;
+            var agent = run.Groups["agent"].Value;
+            if (!column.ContainsKey(from)) { Touch(from); callers.Add(from); }    // the persona in charge, outside any call
+            Touch(agent);
+            agents.Add(agent);
+            Add(from, agent, "agent");
+            if (run.Groups["files"].Success) { withFiles.Add(agent); withFiles.Add(from); }
+            if (run.Groups["language"].Success)
+            {
+                languages[agent] = run.Groups["language"].Value;
+                languages.TryAdd(from, run.Groups["language"].Value);   // the persona's own files, when it has any, say otherwise
+            }
+        }
+
         var finished = records.Count(r => r.StartsWith("Call complete:", StringComparison.Ordinal));
         var started = records.Count(r => r.StartsWith("Call: ", StringComparison.Ordinal));
-        var nodes = order.Select(n => new Node(n, callers.Contains(n) ? 0 : receivers.Contains(n) ? 2 : 1, activations.GetValueOrDefault(n), callsMade.GetValueOrDefault(n))).ToList();
-        var edges = edgeOrder.Select(k => new Edge(k.From, k.To, k.Kind, k.Kind != "call" && reached.Contains(k.To), counts[k])).ToList();
+        var nodes = order.Select(n => new Node(n, agents.Contains(n) ? 3 : callers.Contains(n) ? 0 : receivers.Contains(n) ? 2 : 1,
+            activations.GetValueOrDefault(n), callsMade.GetValueOrDefault(n), withFiles.Contains(n), languages.GetValueOrDefault(n))).ToList();
+        var edges = edgeOrder.Select(k => new Edge(k.From, k.To, k.Kind, k.Kind == "agent" || (k.Kind != "call" && reached.Contains(k.To)), counts[k])).ToList();
         return new ReferralGraph(nodes, edges, noOneOrder.Select(k => (k.Item1, k.Item2, noOne[k])).ToList()) { UnfinishedCalls = Math.Max(0, started - finished) };
     }
 
     /// <summary>A sentence for the picture's alternative text: how many personas, calls and referrals.</summary>
     public string Describe()
     {
-        var referrals = Edges.Where(e => e.Kind != "call").Sum(e => e.Count) + ToNoOne.Sum(t => t.Count);
+        var referrals = Edges.Where(e => e.Kind is not ("call" or "agent")).Sum(e => e.Count) + ToNoOne.Sum(t => t.Count);
+        var agents = Nodes.Count(n => n.Column == 3);
         var calls = Edges.Where(e => e.Kind == "call").Select(e => e.From).Distinct().Count();
-        return $"Referral graph: {Nodes.Count} personas, {calls} caller{(calls == 1 ? "" : "s")}, {referrals} referral{(referrals == 1 ? "" : "s")} " +
-               $"({Edges.Count(e => e.Kind != "call" && e.Made)} followed).";
+        return $"Referral graph: {Nodes.Count - agents} personas, {calls} caller{(calls == 1 ? "" : "s")}, {referrals} referral{(referrals == 1 ? "" : "s")} " +
+               $"({Edges.Count(e => e.Kind is not ("call" or "agent") && e.Made)} followed)" +
+               (agents > 0 ? $", {agents} temp agent{(agents == 1 ? "" : "s")}." : ".");
     }
 
     // ---- drawing ----
@@ -157,12 +192,14 @@ public sealed class ReferralGraph
         ["deferral"] = new SKColor(0x0E, 0x8A, 0x7B),
         ["pass"] = new SKColor(0x7A, 0x7A, 0x7A),
         ["recusal"] = new SKColor(0xD9, 0x6A, 0x12),
+        ["agent"] = new SKColor(0x7E, 0x57, 0xC2),
     };
 
     private static readonly SKColor[] ColumnFills =
-        [new SKColor(0xFF, 0xF3, 0xD6), new SKColor(0xE8, 0xF0, 0xFE), new SKColor(0xE3, 0xF5, 0xEA)];
+        [new SKColor(0xFF, 0xF3, 0xD6), new SKColor(0xE8, 0xF0, 0xFE), new SKColor(0xE3, 0xF5, 0xEA), new SKColor(0xF1, 0xEA, 0xFB)];
 
-    /// <summary>The graph as a PNG: one box per persona in three columns (the caller, those it called, those only a referral reached), a grey arrow for
+    /// <summary>The graph as a PNG: one box per persona in three columns (the caller, those it called, those only a referral reached) and one per temp
+    /// agent in a fourth, a purple arrow to each temp agent, a grey arrow for
     /// each call and a coloured one for each referral (solid if that conversation was held, dashed if not), the referrals that named no one as a word
     /// beside the persona, and a key. <paramref name="scale"/> is pixels per point.</summary>
     public ReferralGraphImage Render(float scale = 2f)
@@ -198,9 +235,16 @@ public sealed class ReferralGraph
         var callers = Nodes.Where(n => n.Column == 0).Select(n => n.Name).ToList();
         var middle = Math.Max(0, (Math.Max(column1.Count, 1) - 1) / 2f);
         for (var i = 0; i < callers.Count; i++) rows[callers[i]] = middle + (i - (callers.Count - 1) / 2f);
+        // Temp agents beside the persona that ran them, one to a row.
+        var agentFloor = float.NegativeInfinity;
+        foreach (var edge in Edges.Where(e => e.Kind == "agent").OrderBy(e => rows[e.From]))
+        {
+            rows[edge.To] = Math.Max(rows[edge.From], agentFloor);
+            agentFloor = rows[edge.To] + 1;
+        }
 
         // Box widths come from the longest name in each column (nothing is cut short).
-        var widths = new float[3];
+        var widths = new float[4];
         string NoOneLabel(string persona) => string.Join(", ", ToNoOne.Where(t => t.Persona == persona).Select(t => t.Count > 1 ? $"{t.Kind} ×{t.Count}" : t.Kind));
         foreach (var n in Nodes)
         {
@@ -208,11 +252,12 @@ public sealed class ReferralGraph
             widths[n.Column] = Math.Max(widths[n.Column], font.MeasureText(n.Label) + 2 * padding + (label.Length > 0 ? 14 + small.MeasureText(label) : 0));
         }
 
-        var left = new float[3];
+        var left = new float[4];
         left[0] = margin;
         left[1] = left[0] + widths[0] + (widths[0] > 0 ? columnGap : 0);
         left[2] = left[1] + widths[1] + (widths[2] > 0 ? columnGap : 0);
-        var right = Math.Max(left[2] + widths[2], left[1] + widths[1]);
+        left[3] = widths[1] + widths[2] > 0 ? left[2] + widths[2] + columnGap : left[1];
+        var right = Math.Max(Math.Max(left[2] + widths[2], left[1] + widths[1]), widths[3] > 0 ? left[3] + widths[3] : 0);
         var lastRow = rows.Count > 0 ? rows.Values.Max() : 0;
         var firstRow = rows.Count > 0 ? Math.Min(0, rows.Values.Min()) : 0;
         var sameColumnArc = Edges.Any(e => e.Kind != "call" && Nodes.First(n => n.Name == e.From).Column == Nodes.First(n => n.Name == e.To).Column) ? 90f : 0f;   // room for the curve that bulges out to the right
@@ -335,10 +380,12 @@ public sealed class ReferralGraph
     private static readonly (string Label, string Kind, bool Dashed)[] KeyItems =
     [
         ("call", "call", false), ("redirect", "redirect", false), ("deferral", "deferral", false),
-        ("pass", "pass", false), ("recusal", "recusal", false), ("dashed: referral not followed", "redirect", true),
+        ("pass", "pass", false), ("recusal", "recusal", false), ("dashed: referral not followed", "redirect", true), ("temp agent", "agent", false),
     ];
 
-    private static float KeyWidth(SKFont font) => KeyItems.Sum(i => 27 + font.MeasureText(i.Label) + 16);
+    private const string ArtifactKey = "* produced files (language)";
+
+    private static float KeyWidth(SKFont font) => KeyItems.Sum(i => 27 + font.MeasureText(i.Label) + 16) + font.MeasureText(ArtifactKey);
 
     private static void DrawKey(SKCanvas canvas, SKFont font, float x, float y)
     {
@@ -354,5 +401,7 @@ public sealed class ReferralGraph
             canvas.DrawText(label, cursor + 27, y + 3.5f, SKTextAlign.Left, font, text);
             cursor += 27 + font.MeasureText(label) + 16;
         }
+        using var note = new SKPaint { Color = new SKColor(0x3C, 0x40, 0x43), IsAntialias = true };
+        canvas.DrawText(ArtifactKey, cursor, y + 3.5f, SKTextAlign.Left, font, note);
     }
 }

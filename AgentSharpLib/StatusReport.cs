@@ -34,8 +34,9 @@ public static class StatusReport
             await loop.RefreshTokenCountAsync(ct);
 
         // The session saved before the latest /compact. Say so if its file has since been deleted or renamed.
-        var previous = session.History.PreviousSessionId;
-        var previousNote = previous is not null && session.Sessions?.Exists(previous) == false ? "(not found)" : null;
+        var link = session.History.PreviousSessionId;
+        var previous = link is null ? null : SessionManager.IdOf(link);
+        var previousNote = link is not null && session.Sessions?.Exists(link) == false ? "(not found)" : null;
 
         var whole = chain ? Chain.Build(session) : null;
 
@@ -113,9 +114,9 @@ public static class StatusReport
         var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         for (var id = session.History.PreviousSessionId; id is not null;)
         {
-            if (!visited.Add(id)) { missing = $"session {id} appears twice"; break; }
+            if (!visited.Add(SessionManager.IdOf(id))) { missing = $"session {SessionManager.IdOf(id)} appears twice"; break; }
             var (found, previous) = session.Sessions?.PreviousOf(id) ?? (false, null);
-            if (!found) { missing = $"session {id} not found"; break; }
+            if (!found) { missing = $"session {SessionManager.IdOf(id)} not found"; break; }
             length++;
             id = previous;
         }

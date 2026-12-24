@@ -181,6 +181,12 @@ public class RunShellToolTests
         Assert.Equal(expected, RunShellTool.LabelFor(shell));
     }
 
+    [Theory]
+    [InlineData("Python was not found; run without arguments to install from the Microsoft Store, or disable this shortcut", true)]
+    [InlineData("ModuleNotFoundError: No module named 'x'", false)]
+    public void StorePythonHint_OnlyForTheStorePlaceholder(string output, bool hinted) =>
+        Assert.Equal(hinted, RunShellTool.StorePythonHint(output).Contains("in place of python3"));
+
     [Fact]
     public async Task ExecuteAsync_Timeout_ReturnsPartialOutput()
     {
@@ -191,6 +197,7 @@ public class RunShellToolTests
         Assert.True(result.IsError);
         Assert.Contains("timed out", result.Output);
         Assert.Contains("before-the-stall", result.Output);
+        Assert.Contains("may be waiting for input", result.Output);
     }
 
     [Theory]

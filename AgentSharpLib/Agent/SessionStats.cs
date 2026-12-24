@@ -28,6 +28,18 @@ public sealed class SessionStats
         }
     }
 
+    /// <summary>Replaces every figure with those of a saved session.</summary>
+    public void Restore(IReadOnlyList<ToolStat> tools, WaitStats waits)
+    {
+        lock (_lock)
+        {
+            _tools.Clear();
+            foreach (var t in tools)
+                _tools[t.Name] = new MutableTool { Calls = t.Calls, Failed = t.Failed, Denied = t.Denied, Total = t.Total, Slowest = t.Slowest };
+            (_waits, _waitTotal, _waitLongest, _retries, _pings) = (waits.Requests, waits.Total, waits.Longest, waits.Retries, waits.Pings);
+        }
+    }
+
     /// <summary>One request's wait for the model to start answering.</summary>
     public void RecordModelWait(TimeSpan elapsed)
     {

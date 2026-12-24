@@ -299,7 +299,7 @@ public class ReplHost
                     var handoffState = _session.HandoffState;
                     var persona = handoffState?.Persona ?? "custom";
                     if (!_debugSaveIds.TryGetValue(persona, out var debugSaveId))
-                        _debugSaveIds[persona] = debugSaveId = _session.SaveName("debugging");
+                        _debugSaveIds[persona] = debugSaveId = UniqueSaveName("debugging");
                     if (await _sessions.SaveAsync(history, debugSaveId, handoffState) is not null)
                     {
                         _session.CreateSaveFolder(debugSaveId);
@@ -416,6 +416,7 @@ public class ReplHost
             // The save is already on disk without a count; add the provider's, so /load lists the real figure, not a guess.
             if (_session.Loop.EstimateContextTokens() is (var counted, TokenCountKind.Actual))
                 _sessions.RecordProviderTokens(sessionId, counted);
+            _sessions.RecordUsage(sessionId); // with the summary's tokens, so a /load starts from the transcript's totals
             AnsiConsole.MarkupLine($"[green]Session saved:[/] {Markup.Escape(sessionId)} ({_session.History.Count} messages, {_session.History.QuestionCount} questions, {_session.Loop.DescribeTokenCount()})");
             if (savedTranscriptPath is not null)
                 AnsiConsole.MarkupLine($"[green]Transcript written:[/] {savedTranscriptPath}");
@@ -802,7 +803,13 @@ public class ReplHost
                 }
                 // Like /clear <persona>: the persona in effect when the session was saved takes over (and the
                 // handoff stack, if it was handed over). Sessions saved before the persona was recorded keep the current one.
-                _session.Restore(history, await _sessions.LoadHandoffAsync(loadId));
+                var state = _sessions.LoadState(loadId);
+                // "Always allow" answers are asked about, not put back silently: the session file is one the agent's own tools can write.
+                if (state?.Approvals is { } grants
+                    && !AnsiConsole.Confirm($"[yellow]This session had \"always allow\" on for: {Markup.Escape(string.Join(", ", grants.Tools.Concat(grants.Files)))}. Turn it on again?[/]", defaultValue: false))
+                    state = state with { Approvals = null };
+                _session.Restore(history, await _sessions.LoadHandoffAsync(loadId), state);
+                _debugSaveIds.Clear(); // the debugger autosave must not rewrite a file from before the load
                 // The console's Up/Down recall: the loaded session's saved commands first, then what was typed this run (including this /load).
                 var savedCommands = _sessions.LoadCommandHistory(loadId);
                 if (savedCommands.Count > 0)
@@ -819,6 +826,11 @@ public class ReplHost
                 if (savedEnvironment is not null)
                 {
                     var restored = savedEnvironment.RestoreFlags();
+                    if (savedEnvironment.JaegerEndpoint is { } jaeger && jaeger != AgentTelemetry.JaegerEndpoint && AgentTelemetry.IsValidEndpoint(jaeger))
+                    {
+                        AgentTelemetry.SwitchToJaeger(jaeger);
+                        restored.Add($"traces to Jaeger at {jaeger}");
+                    }
                     if (restored.Count > 0)
                         AnsiConsole.MarkupLine($"[green]Settings restored:[/] {Markup.Escape(string.Join(", ", restored))}");
                     var otherDifferences = savedEnvironment.OtherDifferences(runningEnvironment);
@@ -953,7 +965,7 @@ public class ReplHost
                 // No name given: ray-transcript-<date, 24-hour time, zone>.docx, like the transcript /save writes.
                 if (transcriptName.Length == 0)
                     transcriptName = _session.SaveName("transcript") + ".docx";
-                var transcriptTarget = ConversationTranscript.PathFor(_session.Project.WorkingDirectory, transcriptName);
+                var transcriptTarget = ConversationTranscript.PathFor(_session.TranscriptFolder, transcriptName);
                 if (transcriptTarget is not null && File.Exists(transcriptTarget)
                     && !AnsiConsole.Confirm($"[yellow]{Markup.Escape(Path.GetFileName(transcriptTarget))} already exists. Overwrite?[/]", defaultValue: false))
                 {

@@ -13,7 +13,7 @@ public class ToolInputStatusTests
     private sealed class Recorder : IAgentOutput
     {
         public List<string> Events { get; } = [];
-        public void ModelWaitStarted() => Events.Add("wait");
+        public void ModelWaitStarted(string? who = null) => Events.Add("wait");
         public void Heartbeat(bool isPing) => Events.Add(isPing ? "ping" : "data");
         public void PromptTokens(long tokens) => Events.Add($"tokens {tokens}");
         public void ModelWaitEnded() => Events.Add("answering");
@@ -130,6 +130,10 @@ public class ToolInputStatusTests
     [Fact]
     public void WaitingText_ShowsElapsedTime() =>
         Assert.Equal("  Waiting for model... 2m 05s", ToolInputStatusLine.FormatWaiting(TimeSpan.FromSeconds(125)));
+
+    [Fact]
+    public void WaitingText_NamesWhoIsWaiting() =>
+        Assert.Equal("  Ray Pando: Waiting for model... 2m 05s", ToolInputStatusLine.FormatWaiting(TimeSpan.FromSeconds(125), "Ray Pando"));
 
     [Fact]
     public async Task StatusLine_AppearsOnItsOwnLine_TicksWithNoInput_AndIsErased()

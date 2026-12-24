@@ -85,7 +85,7 @@ public sealed class RecordingAgentOutput : IAgentOutput
     public void SystemPrompt(PromptKind kind, int number, string text, string? speaker = null) => Record(o => o.SystemPrompt(kind, number, text, speaker));
     public void TurnStart(int turn) => Record(o => o.TurnStart(turn));
     public void Handoff(string message) => Record(o => o.Handoff(message));
-    public void ModelWaitStarted() => Record(o => o.ModelWaitStarted());
+    public void ModelWaitStarted(string? who = null) => Record(o => o.ModelWaitStarted(who));
     public void ModelWaitEnded() => Record(o => o.ModelWaitEnded());
     public void Heartbeat(bool isPing) { lock (_events) { if (_live is { } live) _run!(() => live.Heartbeat(isPing)); } } // a replay has nothing to keep alive; only a live one passes it on
     public void PromptTokens(long tokens) => Record(o => o.PromptTokens(tokens));

@@ -15,16 +15,13 @@ public class ToolWorkingDirectoryTests
             async Task<string> Resolve(string who)
             {
                 using var own = ToolWorkingDirectory.Use(Path.Combine(root, who));
-                using var temp = ToolWorkingDirectory.UseTemp(Path.Combine(root, who, "temp"));
                 await Task.Yield();
-                Assert.Equal(Path.Combine(root, who, "temp", "x.wav"), ToolWorkingDirectory.ResolveForWrite("temp/x.wav"));
                 return ToolWorkingDirectory.ResolveForWrite("fart.py");
             }
 
             var paths = await Task.WhenAll(Resolve("lucy"), Resolve("ray"));
 
             Assert.Equal<IEnumerable<string>>([Path.Combine(root, "lucy", "fart.py"), Path.Combine(root, "ray", "fart.py")], paths);
-            Assert.Null(ToolWorkingDirectory.Temp);
             Assert.Equal(Directory.GetCurrentDirectory(), ToolWorkingDirectory.Current);
         }
         finally { Directory.Delete(root, true); }

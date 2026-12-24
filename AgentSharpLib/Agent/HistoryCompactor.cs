@@ -112,7 +112,7 @@ public static class HistoryCompactor
         history.DropFirst(starts[dropped]);
         history.AddCompactionNote($"Conversation compacted: dropped the {dropped} oldest turns (prompts {firstDroppedPrompt}-{history.PromptOffset}), " +
             $"kept {starts.Count - dropped} ({(calibrated ? "calibrated" : "estimated")} tokens {tokensBefore:N0} -> {tokensAfter:N0})." +
-            (savedAs is null ? "" : $" Before compacting: session {savedAs}."));
+            (savedAs is null ? "" : $" Before compacting: session {Memory.SessionManager.IdOf(savedAs)}."));
         if (savedAs is not null) history.PreviousSessionId = savedAs;
         return new CompactResult(dropped, starts.Count - dropped, tokensBefore, tokensAfter, calibrated);
     }

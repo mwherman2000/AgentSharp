@@ -503,7 +503,7 @@ public class AgentLoop
                 {
                     waiting = true;
                     waitClock.Restart();
-                    _output.ModelWaitStarted();
+                    _output.ModelWaitStarted(Identity.Persona ?? (Identity.IsMain ? null : Identity.Label));
                     await foreach (var evt in _llm.StreamAsync(request, attemptCt))
                     {
                         // Usage and the like arrive before the answer does, so they don't end the wait.

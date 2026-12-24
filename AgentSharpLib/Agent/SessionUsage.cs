@@ -24,7 +24,25 @@ public sealed class SessionUsage
     private SessionUsage(SessionUsage parent) { _parent = parent; Stats = parent.Stats; RunId = parent.RunId; }
 
     /// <summary>Names this app run in the usage a save records, so a later save from the same run replaces an earlier one rather than adding to it.</summary>
-    public string RunId { get; } = Guid.NewGuid().ToString("N");
+    public string RunId { get; private set; } = Guid.NewGuid().ToString("N");
+
+    private TimeSpan _elapsedBefore;
+
+    /// <summary>
+    /// Carries on from a saved session: its totals replace this run's, and its run id too, so /status --chain does not add the
+    /// same usage twice.
+    /// </summary>
+    public void Restore(UsageSnapshot saved)
+    {
+        if (saved.RunId.Length > 0) RunId = saved.RunId;
+        _elapsedBefore = TimeSpan.FromSeconds(saved.ElapsedSeconds) - _clock.Elapsed;
+        Interlocked.Exchange(ref _inputTokens, saved.InputTokens);
+        Interlocked.Exchange(ref _outputTokens, saved.OutputTokens);
+        Interlocked.Exchange(ref _cacheCreationTokens, saved.CacheCreationTokens);
+        Interlocked.Exchange(ref _cacheReadTokens, saved.CacheReadTokens);
+        Interlocked.Exchange(ref _subAgentTokens, saved.SubAgentTokens);
+        Stats.Restore(saved.ToolStats(), saved.WaitStats());
+    }
 
     /// <summary>The run's totals so far, for a session file.</summary>
     public UsageSnapshot Snapshot() => new()
@@ -64,7 +82,7 @@ public sealed class SessionUsage
     public DateTime StartedAt { get; } = DateTime.Now;
 
     /// <summary>Wall-clock time since the session started.</summary>
-    public TimeSpan Elapsed => _clock.Elapsed;
+    public TimeSpan Elapsed => _elapsedBefore + _clock.Elapsed;
 
     public long InputTokens => Interlocked.Read(ref _inputTokens);
     public long OutputTokens => Interlocked.Read(ref _outputTokens);

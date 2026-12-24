@@ -1,3 +1,4 @@
+using AgentSharpLib.Tools;
 using System.Text.RegularExpressions;
 using AgentSharpLib;
 using AgentSharpLib.Agent;
@@ -17,8 +18,6 @@ public class AutoSaveTests : IDisposable
     public void Dispose()
     {
         if (Directory.Exists(_dir)) Directory.Delete(_dir, true);
-        // Each save has a folder of its own in the project directory, holding its transcript.
-        foreach (var folder in Directory.GetDirectories(Directory.GetCurrentDirectory(), "*-20??-??-??_??-??-??-*")) Directory.Delete(folder, true);
     }
 
     private static StreamEvent[] Reply(string text) => [new TextDelta(text), new StreamDone("end_turn")];
@@ -30,12 +29,15 @@ public class AutoSaveTests : IDisposable
         return await builder.BuildAsync();
     }
 
-    private string[] SessionFiles(string pattern) => Directory.Exists(Path.Combine(_dir, "sessions"))
-        ? Directory.GetFiles(Path.Combine(_dir, "sessions"), pattern).Select(f => Path.GetFileName(f)).Order().ToArray()
+    // The saved history files, in the history folders of the session folders under the root.
+    private string[] SessionFiles(string pattern) => Directory.Exists(_dir)
+        ? Directory.GetFiles(_dir, pattern, SearchOption.AllDirectories)
+            .Where(f => f.EndsWith(".json") && Path.GetFileName(Path.GetDirectoryName(f)) == "history")
+            .Select(f => Path.GetFileName(f)).Order().ToArray()
         : [];
 
-    private static string[] Transcripts(string pattern) =>
-        Directory.GetFiles(Directory.GetCurrentDirectory(), pattern, SearchOption.AllDirectories).Select(f => Path.GetFileName(f)).Order().ToArray();
+    private string[] Transcripts(string pattern) =>
+        Directory.GetFiles(_dir, pattern, SearchOption.AllDirectories).Select(f => Path.GetFileName(f)).Order().ToArray();
 
     [Fact]
     public void FileStamp_Is24HourWithTheZone_AndHasNoCharactersAWindowsFileNameCannotHold()
@@ -271,11 +273,12 @@ public class AutoSaveTests : IDisposable
         var firstId = first.Before!.SessionId!;
         var secondId = second.Before!.SessionId!;
         Assert.NotEqual(firstId, secondId);
-        Assert.Equal(secondId, session.History.PreviousSessionId);
+        Assert.Equal(secondId, SessionManager.IdOf(session.History.PreviousSessionId!));
+        Assert.True(Path.IsPathFullyQualified(session.History.PreviousSessionId!));
 
         var sessions = new SessionManager(_dir);
-        Assert.Equal(secondId, (await sessions.LoadAsync(second.After!.SessionId!))!.PreviousSessionId);
-        Assert.Equal(firstId, (await sessions.LoadAsync(secondId))!.PreviousSessionId);
+        Assert.Equal(sessions.PathOf(secondId), (await sessions.LoadAsync(second.After!.SessionId!))!.PreviousSessionId);
+        Assert.Equal(sessions.PathOf(firstId), (await sessions.LoadAsync(secondId))!.PreviousSessionId);
         Assert.Null((await sessions.LoadAsync(firstId))!.PreviousSessionId);
         Assert.Contains($"Before compacting: session {secondId}.", session.History.Messages[^1].GetText());
     }
@@ -316,7 +319,7 @@ public class AutoSaveTests : IDisposable
         var id = session.Compact(50, dropOldest: true).Before!.SessionId!;
         var sessions = new SessionManager(_dir);
         if (overwritten) sessions.Save(new ConversationHistory(), id);
-        else File.Delete(Path.Combine(_dir, "sessions", id + ".json"));
+        else File.Delete(sessions.PathOf(id)!);
 
         var chained = HistoryChain.Expand(session.History, sessions);
 
@@ -341,7 +344,7 @@ public class AutoSaveTests : IDisposable
     }
 
     [Fact]
-    public async Task ACall_IsSavedWhenItBegins_AndAgainWhenItIsDone()
+    public async Task ACall_IsSavedOnce_WhenItIsDone()
     {
         var llm = new FakeStreamingLlmClient();
         llm.Enqueue(Reply("Ray answers."));
@@ -350,8 +353,8 @@ public class AutoSaveTests : IDisposable
 
         await session.CallAsync(["ray", "donald"], "go");
 
-        Assert.Single(SessionFiles("*-call-delegate-ray-donald-2*"));       // the save taken when it began: no answers in it yet
-        Assert.Single(SessionFiles("*-call-delegate-ray-donald-done-*"));   // and the one taken when it was done, with every answer
+        Assert.Single(SessionFiles("*-call-*"));
+        Assert.Single(SessionFiles("*-call-delegate-ray-donald-2*"));
     }
 
     [Fact]
@@ -364,7 +367,64 @@ public class AutoSaveTests : IDisposable
 
         await session.CallAsync(others, "go", parallel: false, referral: CallReferral.Off);
 
-        Assert.Single(SessionFiles("*-call-noreferral-world-done-*"));
+        Assert.Single(SessionFiles("*-call-noreferral-world-2*"));
+    }
+
+    [Fact]
+    public async Task EachPersona_HasAFolderBeneathTheSessions_AndTheCalledNestUnderTheCaller()
+    {
+        var llm = new FakeStreamingLlmClient();
+        llm.Enqueue(Reply("hi"));
+        llm.Enqueue(Reply("Ray answers."));
+        llm.Enqueue(Reply("Ray answers again."));
+        var session = await BuildAsync(llm, "andy");
+
+        await session.SendAsync("hello");
+        await session.CallAsync(["ray"], "go");
+        await session.CallAsync(["ray"], "go on");
+
+        var andy = Path.Combine(session.SessionFolder!, "andy");
+        Assert.StartsWith("andy-session-", Path.GetFileName(session.SessionFolder));
+        Assert.True(Directory.Exists(andy));
+        Assert.True(Directory.Exists(Path.Combine(andy, "ray")));
+        Assert.True(Directory.Exists(Path.Combine(andy, "ray-2")));
+    }
+
+    [Fact]
+    public async Task EverySave_PutsItsTranscriptAndACopyOfItsHistoryInTheSessionFolder()
+    {
+        var llm = new FakeStreamingLlmClient();
+        llm.Enqueue(Reply("hi"));
+        var session = await BuildAsync(llm, "andy");
+        await session.SendAsync("hello");
+
+        var first = session.AutoSave("load", withTranscript: true)!;
+        var second = session.AutoSave("load", withTranscript: true)!;
+
+        foreach (var id in new[] { first.SessionId!, second.SessionId! })
+        {
+            Assert.True(File.Exists(Path.Combine(session.SessionFolder!, $"{id}.docx")));
+            Assert.True(File.Exists(Path.Combine(session.SessionFolder!, "history", $"{id}.json")));
+        }
+    }
+
+    [Fact]
+    public void ThePersonaInCharge_ChangesAnExistingProjectFileWhereItIs()
+    {
+        var existing = $"existing-{Guid.NewGuid():N}.txt";
+        var folder = Directory.CreateTempSubdirectory("persona-").FullName;
+        File.WriteAllText(existing, "x");
+        try
+        {
+            using (ToolWorkingDirectory.Use(folder, editsProject: true))
+            {
+                Assert.Equal(Path.GetFullPath(existing), ToolWorkingDirectory.ResolveForWrite(existing));
+                Assert.Equal(Path.Combine(folder, "new.txt"), ToolWorkingDirectory.ResolveForWrite("new.txt"));
+            }
+            using (ToolWorkingDirectory.Use(folder, editsProject: false))
+                Assert.Equal(Path.Combine(folder, existing), ToolWorkingDirectory.ResolveForWrite(existing));
+        }
+        finally { File.Delete(existing); Directory.Delete(folder, recursive: true); }
     }
 
     [Fact]
@@ -402,7 +462,40 @@ public class AutoSaveTests : IDisposable
 
         session.Restore((await sessions.LoadAsync(outcome.After!.SessionId!))!);
         var resaved = session.AutoSave("again", withTranscript: false)!;
-        Assert.Equal(outcome.Before!.SessionId, (await sessions.LoadAsync(resaved.SessionId!))!.PreviousSessionId);
+        Assert.Equal(sessions.PathOf(outcome.Before!.SessionId!), (await sessions.LoadAsync(resaved.SessionId!))!.PreviousSessionId);
+    }
+
+    [Fact]
+    public async Task AfterALoad_WorkGoesOnInTheNextVersionOfTheSessionFolder()
+    {
+        var llm = new FakeStreamingLlmClient();
+        llm.Enqueue(Reply("answer"));
+        var first = await BuildAsync(llm);
+        await first.SendAsync("question");
+        var made = Path.Combine(first.SessionFolder!, "ray", "tool", "fart.py");
+        Directory.CreateDirectory(Path.GetDirectoryName(made)!);
+        File.WriteAllText(made, "original");
+        var saved = first.AutoSave("saved", withTranscript: true)!;
+
+        var second = await BuildAsync(new FakeStreamingLlmClient()); // as after a restart
+        var sessions = (SessionManager)second.Sessions!;
+        var path = sessions.PathOf(saved.SessionId!)!;
+        var before = File.ReadAllText(path);
+        second.Restore((await sessions.LoadAsync(saved.SessionId!))!, state: sessions.LoadState(saved.SessionId!));
+        var again = second.AutoSave("saved", withTranscript: true)!;
+
+        Assert.EndsWith("-v0.1", first.SessionFolder);
+        Assert.Equal(first.SessionFolder![..^1] + "2", second.SessionFolder);
+        Assert.Equal(Path.Combine(second.SessionFolder!, "history"), Path.GetDirectoryName(sessions.PathOf(again.SessionId!)));
+        Assert.Equal(second.SessionFolder, Path.GetDirectoryName(again.TranscriptPath));
+        var copy = Path.Combine(second.SessionFolder!, "ray", "tool", "fart.py");
+        File.WriteAllText(copy, "changed");
+        Assert.Equal("original", File.ReadAllText(made));
+        Assert.Equal(before, File.ReadAllText(path));
+
+        // Loading the first version again does not reuse the second.
+        second.Restore((await sessions.LoadAsync(saved.SessionId!))!, state: sessions.LoadState(saved.SessionId!));
+        Assert.Equal(first.SessionFolder[..^1] + "3", second.SessionFolder);
     }
 
     [Fact]
@@ -419,7 +512,7 @@ public class AutoSaveTests : IDisposable
         var id = session.Compact(50, dropOldest: true).Before!.SessionId!;
         Assert.Equal($"Pre-compact session: {id}", await Row());
 
-        File.Delete(Path.Combine(_dir, "sessions", $"{id}.json"));
+        File.Delete(new SessionManager(_dir).PathOf(id)!);
         Assert.Equal($"Pre-compact session: {id} (not found)", await Row());
     }
 

@@ -46,11 +46,10 @@ if (options.WorkingDirectory is not null)
 // Tracing is off unless AGENT_ENABLE_OTEL is set, or /jaeger turns it on mid-session.
 AgentTelemetry.Initialize();
 
-// Lucy's saved conversations live apart from the main CLI's (~/.agentsharp/sessions),
+// Lucy's saved conversations live apart from the main CLI's (in "lucy" beneath the output root),
 // so /load and /sessions only ever show Lucy conversations. The automatic saves (before/after
 // /compact, before a handoff) go here too.
-var sessions = new SessionManager(Path.Combine(
-    Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".agentsharp", "lucy"));
+var sessions = new SessionManager(Path.Combine(options.OutputRoot ?? AgentOptions.DefaultOutputRoot, "lucy"));
 string? suggestedInput = null; // a command queued for the next prompt: Enter on an empty line runs it
 
 // Personas: the built-in superprompts, plus any files in ~/.agentsharp/superprompts and
@@ -406,7 +405,7 @@ while (running)
                 // No name given: <persona>-transcript-<date, 24-hour time, zone>.docx, like the transcript /save writes.
                 if (transcriptName.Length == 0)
                     transcriptName = lucy.SaveName("transcript") + ".docx";
-                if (ConversationTranscript.PathFor(lucy.Project.WorkingDirectory, transcriptName) is { } target && File.Exists(target)
+                if (ConversationTranscript.PathFor(lucy.TranscriptFolder, transcriptName) is { } target && File.Exists(target)
                     && !ConfirmOverwrite(Path.GetFileName(target)))
                     Console.WriteLine("Transcript cancelled; nothing was changed.");
                 else if (TryWriteTranscript(transcriptName, transcriptOptions, await SummarizeAsync()) is { } path)
@@ -635,7 +634,7 @@ async Task LoadAsync(string? id)
         Console.WriteLine($"Session not found: {id}");
         return;
     }
-    lucy.Restore(history, await sessions.LoadHandoffAsync(id)); // the handoff stack, if it was handed over
+    lucy.Restore(history, await sessions.LoadHandoffAsync(id), sessions.LoadState(id) is { } state ? state with { Approvals = null } : null); // the handoff stack, if it was handed over
     var savedCommands = sessions.LoadCommandHistory(id); // the loaded session's last typed commands, then this run's
     if (savedCommands.Count > 0)
     {

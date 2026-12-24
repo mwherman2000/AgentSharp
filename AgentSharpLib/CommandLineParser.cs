@@ -37,6 +37,7 @@ public static class CommandLineParser
         ("--max-iterations <n>", "Max LLM/tool round-trips per turn (default: 100)"),
         ("--max-referral-calls <n>", "Hard maximum for N in /call --delegate N and --follow N (default: 1000)"),
         ("--dir <path>", "Project directory to run in (default: current directory)"),
+        ("--output-root <path>", "Folder that session folders are created in (default: c:\\Pando on Windows, ~/Pando elsewhere)"),
         ("--Superprompt <name>", superPromptHelp),
         ("--prompt <text>", "One-shot mode: run a single prompt and exit (a bare first argument does the same)"),
         ("-h, --help", "Show this help"),
@@ -100,6 +101,7 @@ public static class CommandLineParser
         ("AGENT_MAX_TOKENS", "Max output tokens per request (default: 128000)"),
         ("AGENT_MAX_ITERATIONS", "Max LLM/tool round-trips per turn (default: 100)"),
         ("AGENT_MAX_REFERRAL_CALLS", "Hard maximum for N in /call --delegate N and --follow N (default: 1000)"),
+        ("AGENT_OUTPUT_ROOT", "Folder that session folders are created in (default: c:\\Pando on Windows, ~/Pando elsewhere)"),
         ("AGENT_BASE_URL", "Custom API base URL"),
         ("AGENT_ENABLE_OTEL", "Emit OpenTelemetry traces via the console exporter (default: off)"),
     ];
@@ -131,6 +133,7 @@ public static class CommandLineParser
             ["--max-iterations"] = (o, v) => { if (TryParseInt(v, out var n)) o.MaxIterations = n; },
             ["--max-referral-calls"] = (o, v) => { if (TryParseInt(v, out var n) && n >= 1) o.MaxReferralCalls = n; },
             ["--dir"] = (o, v) => o.WorkingDirectory = v,
+            ["--output-root"] = (o, v) => o.OutputRoot = v,
             ["--superprompt"] = (o, v) => o.SuperPrompt = v,
         };
 
@@ -154,6 +157,8 @@ public static class CommandLineParser
             options.MaxIterations = envMaxIterations;
         if (TryParseInt(getEnv("AGENT_MAX_REFERRAL_CALLS"), out var envMaxReferralCalls) && envMaxReferralCalls >= 1)
             options.MaxReferralCalls = envMaxReferralCalls;
+
+        options.OutputRoot = getEnv("AGENT_OUTPUT_ROOT") is { Length: > 0 } outputRoot ? outputRoot : options.OutputRoot;
 
         // Command-line flags
         string? prompt = null;

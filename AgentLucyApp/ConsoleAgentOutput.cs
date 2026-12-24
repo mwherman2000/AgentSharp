@@ -39,7 +39,7 @@ internal sealed class ConsoleAgentOutput : IAgentOutput
 
     private ToolInputStatusLine? _toolInput;
 
-    public void ModelWaitStarted() => StatusLine()?.StartWaiting();
+    public void ModelWaitStarted(string? who = null) => StatusLine()?.StartWaiting(who);
     public void ModelWaitEnded() => _toolInput?.Stop();
     public void Heartbeat(bool isPing) => _toolInput?.Heartbeat(isPing);
     public void ToolInputStarted(string toolName) => StatusLine()?.Start(toolName);

@@ -27,6 +27,8 @@ public class SubAgent
     public string? Error { get; private set; }
 
     private readonly AgentLoop _loop;
+    /// <summary>This sub-agent's output folder, beneath its caller's; null when the caller has none.</summary>
+    private readonly string? _folder;
     private readonly CancellationTokenSource _cts;
 
     public SubAgent(
@@ -46,6 +48,8 @@ public class SubAgent
         Status = SubAgentStatus.Pending;
         _cts = new CancellationTokenSource();
 
+        var folder = _folder = CreateFolder(name);
+
         // Build a specialized system prompt for the sub-agent
         var subAgentPrompt = $"""
             {systemPrompt}
@@ -54,6 +58,7 @@ public class SubAgent
             You are a sub-agent named "{name}" working on a specific task delegated by the parent agent.
             Focus exclusively on the assigned task. Be thorough but concise in your response.
             You do NOT have the ability to spawn additional sub-agents.
+            {(folder is null ? "" : FolderNote(folder))}
 
             Your assigned task:
             {task}
@@ -73,6 +78,38 @@ public class SubAgent
         { Identity = Identity };
     }
 
+    private static readonly object FolderLock = new();
+
+    private static string FolderNote(string folder) =>
+        $"Your own output folder is {folder}: files you write by a relative path go there and your shell commands start there. " +
+        "Create your files there, not in your caller's folder.";
+
+    /// <summary>
+    /// A new folder beneath the caller's output folder, named for the sub-agent ("-2" and so on if that is taken).
+    /// Null when the caller has no folder of its own, or the folder cannot be made: the sub-agent then works where its caller does.
+    /// </summary>
+    private static string? CreateFolder(string name)
+    {
+        if (ToolWorkingDirectory.OwnFolder is not { } parent) return null;
+        var safe = new string(name.Select(ch => char.IsLetterOrDigit(ch) || ch is '-' or '_' ? ch : '-').ToArray()).Trim('-');
+        if (safe.Length == 0) safe = "sub-agent";
+        if (safe.Length > 60) safe = safe[..60];
+        try
+        {
+            lock (FolderLock)
+            {
+                var folder = Path.Combine(parent, safe);
+                for (var n = 2; Path.Exists(folder); n++) folder = Path.Combine(parent, $"{safe}-{n}");
+                Directory.CreateDirectory(folder);
+                return folder;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
     internal static string NewId() => Guid.NewGuid().ToString("N")[..8];
 
     /// <summary>
@@ -81,6 +118,7 @@ public class SubAgent
     public async Task<string> RunAsync(string task, CancellationToken parentCt = default)
     {
         using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(parentCt, _cts.Token);
+        using var workingFolder = ToolWorkingDirectory.Use(_folder);
 
         try
         {
@@ -114,6 +152,11 @@ public class SubAgent
             Status = SubAgentStatus.Failed;
             Error = $"Sub-agent failed: {ex.Message}";
             return Error;
+        }
+        finally
+        {
+            string[] made = _folder is not null && Directory.Exists(_folder) ? Directory.GetFiles(_folder, "*", SearchOption.AllDirectories) : [];
+            SubAgentLog.Add(new SubAgentRun(Name.ReplaceLineEndings(" "), Id, made.Length > 0, made.Length > 0 ? ArtifactLanguage.Of(_folder!, made) : null));
         }
     }
 

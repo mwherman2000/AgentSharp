@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using System.Text.Json;
 using AgentSharpLib.Agent;
 using AgentSharpLib.Agent.MultiAgent;
@@ -99,7 +100,9 @@ public sealed class AgentSession
         if (sessions is not null)
         {
             sessions.EnvironmentProvider = () => SessionEnvironment.Capture(this);
+            sessions.FolderProvider = () => SessionFolder;
             sessions.UsageProvider = usage.Snapshot;
+            sessions.StateProvider = CaptureState;
         }
         Usage = usage;
         Llm = llm;
@@ -131,8 +134,10 @@ public sealed class AgentSession
         string? initialPrompt = null;
         (IReadOnlyList<string> Personas, string Prompt, bool Parallel, CallIsolation Isolation, CallReferral Referral, bool Ordered)? call = null;
         string reply;
-        // The tools' temp folder is the one of the latest save of this conversation, if there has been one.
-        using var tempFolder = ToolWorkingDirectory.UseTemp(Sessions?.LastSaved is { } latest && Directory.Exists(TempFolderOf(latest.Id)) ? TempFolderOf(latest.Id) : null);
+        // The persona in charge works in its folder beneath the session's.
+        var outputFolder = _useCustomSystemPrompt ? null : CreateOutputFolder(PersonaFolder(SystemPromptBuilder.ResolveKey(_superPrompt)));
+        using var workingFolder = ToolWorkingDirectory.Use(outputFolder, editsProject: true);
+        var subAgents = SubAgentLog.Begin();
         try
         {
             // A prompt the model queued is shown above its turn header, like a typed one.
@@ -145,6 +150,8 @@ public sealed class AgentSession
             reply = await (AgentFlags.SyncMode
                 ? Loop.RunTurnNonStreamingAsync(message, ct, kind)
                 : Loop.RunTurnStreamingAsync(message, ct, kind));
+            if (!_useCustomSystemPrompt)
+                RecordOutput(History, SystemPromptBuilder.ResolveAgentName(_superPrompt), subAgents, outputFolder);
         }
         finally
         {
@@ -195,6 +202,7 @@ public sealed class AgentSession
         _handoffContext = null;
         _handoffStack.Clear();
         _handoff?.Discard();
+        _sessionFolder = null;
         Loop = CreateLoop(history: null);
     }
 
@@ -203,9 +211,11 @@ public sealed class AgentSession
     /// <see cref="HandoffState"/> saved with it to make it returnable again: the persona that
     /// was in charge takes over and the stack of personas that handed it over is restored.
     /// Without one, the current persona stays and the stack is empty. A state naming an
-    /// unknown persona is ignored.
+    /// unknown persona is ignored. With a <see cref="SessionState"/> the conversation carries on where it was: the next
+    /// version of its session folder, handoff note, "always allow" answers and usage totals. A part it does not hold is left as it is,
+    /// except the approvals, which a null there leaves alone too.
     /// </summary>
-    public void Restore(ConversationHistory history, HandoffState? handoff = null)
+    public void Restore(ConversationHistory history, HandoffState? handoff = null, SessionState? state = null)
     {
         _handoffContext = null;
         _handoffStack.Clear();
@@ -224,7 +234,134 @@ public sealed class AgentSession
                 // A session file naming a persona this build doesn't have: load the history only.
             }
         }
+        _handoffContext = state?.HandoffContext;
+        _sessionFolder = Sessions is not null && state?.SessionFolder is { } loaded ? NextVersionOf(loaded) : null;
+        if (state is not null && _sessionFolder is { } folder)
+            foreach (var persona in state.PersonaFolders)
+                _personaFolders.TryAdd(Path.GetFullPath(Path.Combine(folder, persona)), 0);
+        if (state?.Approvals is { } approvals) Approval.Restore(approvals);
+        if (state?.Usage is { } usage) Usage.Restore(usage);
         Loop = CreateLoop(history);
+    }
+
+    private SessionState CaptureState()
+    {
+        var folder = SessionFolder;
+        return new SessionState
+        {
+            HandoffContext = _handoffContext,
+            PersonaFolders = folder is null ? [] : _personaFolders.Keys
+                .Where(f => f.StartsWith(folder + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                .Select(f => Path.GetRelativePath(folder, f)).Order(StringComparer.Ordinal).ToList(),
+            Approvals = Approval.Grants,
+        };
+    }
+
+    private string? _sessionFolder;
+
+    /// <summary>
+    /// The folder of this conversation's output, "{persona}-session-{time}-v0.1" in <see cref="SessionManager.Root"/>, named when the
+    /// conversation starts and new after a reset. A restore of a saved session makes its next version, "-v0.2" and so on, starting
+    /// with a copy of its persona folders. Each persona has a folder beneath it, and those it calls and its sub-agents have folders
+    /// beneath that. Null without <see cref="Sessions"/>.
+    /// </summary>
+    public string? SessionFolder => Sessions is null ? null : _sessionFolder ??= NewSessionFolder();
+
+    private static readonly Regex VersionSuffix = new(@"-v0\.(\d+)$", RegexOptions.Compiled);
+
+    // The versions there are of the session folder name, without its suffix; a folder with no suffix is the first.
+    private List<int> Versions(string name) =>
+        Directory.Exists(Sessions!.Root)
+            ? Directory.EnumerateDirectories(Sessions.Root).Select(d => Path.GetFileName(d))
+                .Select(d => d.Equals(name, StringComparison.OrdinalIgnoreCase) ? 1
+                    : VersionSuffix.Match(d) is { Success: true } m && d[..m.Index].Equals(name, StringComparison.OrdinalIgnoreCase) ? int.Parse(m.Groups[1].Value) : 0)
+                .Where(v => v > 0).ToList()
+            : [];
+
+    // The root may be shared by several projects and processes, so a name already taken gets "-2" and so on.
+    private string NewSessionFolder()
+    {
+        var first = SaveName("session");
+        var name = first;
+        for (var n = 2; Versions(name).Count > 0; n++) name = $"{first}-{n}";
+        return Path.Combine(Sessions!.Root, $"{name}-v0.1");
+    }
+
+    // The next version of the loaded session's folder, holding a copy of its persona folders, so that what is done from here
+    // on leaves the loaded version as it was. Its history and transcripts stay where they are.
+    private string NextVersionOf(string loaded)
+    {
+        var name = VersionSuffix.Replace(Path.GetFileName(Path.TrimEndingDirectorySeparator(loaded)), "");
+        var folder = Path.Combine(Sessions!.Root, $"{name}-v0.{Versions(name).DefaultIfEmpty(1).Max() + 1}");
+        try
+        {
+            Directory.CreateDirectory(folder);
+            if (Directory.Exists(loaded))
+                foreach (var source in new DirectoryInfo(loaded).EnumerateDirectories())
+                    if (!source.Name.Equals("history", StringComparison.OrdinalIgnoreCase))
+                        Copy(source, Path.Combine(folder, source.Name));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Output.Warning($"Could not copy all of {loaded} to {folder}: {ex.Message}");
+        }
+        return folder;
+
+        static void Copy(DirectoryInfo from, string to)
+        {
+            if (from.LinkTarget is not null) return; // a link could lead anywhere, or back here
+            Directory.CreateDirectory(to);
+            foreach (var file in from.EnumerateFiles())
+                file.CopyTo(Path.Combine(to, file.Name), overwrite: true);
+            foreach (var child in from.EnumerateDirectories())
+                Copy(child, Path.Combine(to, child.Name));
+        }
+    }
+
+    // Every persona's folder made so far: what is in one is that persona's work, not that of the persona whose folder holds it.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _personaFolders = new(StringComparer.OrdinalIgnoreCase);
+
+    // Local records, for the transcript's Referral Graph: the sub-agents a persona ran, and that it (or they) left files.
+    private void RecordOutput(ConversationHistory history, string name, IReadOnlyList<SubAgentRun> subAgents, string? folder)
+    {
+        foreach (var run in subAgents)
+            history.AddHandoffRecord($"Sub-agent: {name} -> {run.Name} #{run.Id}{(run.Artifacts ? " (artifacts)" : "")}{Suffix(run.Language)}");
+        var files = OwnFiles(folder);
+        if (files.Count == 0) return;
+        var record = $"Artifacts: {name}{Suffix(ArtifactLanguage.Of(folder!, files))}";
+        if (!history.Messages.Any(m => m.Kind == PromptKind.Hnd && m.GetText() == record))
+            history.AddHandoffRecord(record);
+
+        static string Suffix(string? language) => language is null ? "" : $" [{language}]";
+    }
+
+    private List<string> OwnFiles(string? folder)
+    {
+        if (folder is null || !Directory.Exists(folder)) return [];
+        var others = _personaFolders.Keys
+            .Where(other => other.StartsWith(folder + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            .Select(other => other + Path.DirectorySeparatorChar).ToList();
+        return Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories)
+            .Where(file => !others.Any(other => file.StartsWith(other, StringComparison.OrdinalIgnoreCase))).ToList();
+    }
+
+    private string? PersonaFolder(string key) => SessionFolder is { } session ? Path.Combine(session, key) : null;
+
+    // The folder, created; null if there is none or it cannot be made.
+    private string? CreateOutputFolder(string? folder)
+    {
+        if (folder is null) return null;
+        try
+        {
+            Directory.CreateDirectory(folder);
+            _personaFolders.TryAdd(folder, 0);
+            return folder;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Output.Warning($"Could not create the output folder {folder}: {ex.Message}");
+            return null;
+        }
     }
 
     /// <summary>The personas that handed this conversation over, the most recent last; empty if
@@ -325,7 +462,7 @@ public sealed class AgentSession
     /// answers in the order given. When one has answered, its handoff, prompt, answer and return are
     /// appended to the real history, in the order given. If one fails or is cancelled, the rest are stopped, those before it stay in the
     /// history and the exception is thrown. The persona in charge is skipped if it is on the list. One auto-save, with a transcript,
-    /// is made first. With <paramref name="parallel"/> false (<c>/call --noparallel</c>, mostly for testing) the same independent
+    /// is made when the call is over. With <paramref name="parallel"/> false (<c>/call --noparallel</c>, mostly for testing) the same independent
     /// copies are used but the targets run one after another, each shown live. Throws <see cref="ArgumentException"/> for an unknown name (before anything happens) and
     /// <see cref="InvalidOperationException"/> with a custom system prompt or while another call is running.
     /// </summary>
@@ -349,7 +486,7 @@ public sealed class AgentSession
         {
             if (_handoff is not null) _handoff.CallInProgress = true;   // the handoff and call tools now refuse the targets
             // What was typed (for /call) goes on the record first as the caller's own prompt, so a transcript shows it as the first thing in the
-            // call, numbered like any prompt; then a local record of who was called, with what and how. Both are there for the auto-save below and
+            // call, numbered like any prompt; then a local record of who was called, with what and how. Both are there for the auto-save at the end and
             // any later /save. The targets do not start from them: they copy the history as it was before, so none sees the command line.
             var copyCount = History.Count;
             if (commandText is not null) History.AddUserMessage(commandText);
@@ -358,10 +495,9 @@ public sealed class AgentSession
             // Its saves are named for how referrals are handled and who was called: call-delegate-ray-donald, call-follow-world.
             var mode = (referral ?? CallReferral.Default).Mode switch { ReferralMode.Follow => "follow", ReferralMode.None => "noreferral", _ => "delegate" };
             var saveKind = $"call-{mode}-{(keys.Count > 3 ? GroupCalled(keys, issuer) ?? $"{keys.Count}-personas" : string.Join('-', keys))}";
-            var callSave = AutoSaveAndReport(saveKind);
-            // Each conversation of the call works in a folder of its own beneath this save's folder. Without saves there is none.
-            var callFolder = callSave?.SessionId is { } callId ? SaveFolder(callId) : null;
-            var personaFolders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            // Each conversation of the call works in a folder of its own beneath the caller's; one delegated to, beneath its referrer's.
+            var callFolder = PersonaFolder(issuer);
+            var folderLock = new object();
             if (keys.Count >= 3)
                 Output.Info($"Calling {keys.Count} Pando Intellectuals{(parallel ? (keys.Count > MaxParallelCalls ? $", {MaxParallelCalls} at a time" : "") : ", one at a time")}: {string.Join(", ", keys)}");
 
@@ -468,8 +604,8 @@ public sealed class AgentSession
             var reminder = $"Call complete: {commandText?.Trim() ?? $"/call {string.Join(' ', keys)} {prompt}"}";
             History.AddHandoffRecord(reminder);
             Output.Info(reminder);
-            // The save taken when the call began has no answers in it; this one has them all (and the Referral Graph drawn from it has its counts).
-            AutoSaveAndReport($"{saveKind}-done");
+            // Saved once, when the call is over, with every answer (and the Referral Graph drawn from it has its counts).
+            AutoSaveAndReport(saveKind);
             return results;
 
             // One answer's conversation goes into the real history, after showing it if it was not shown live.
@@ -488,22 +624,15 @@ public sealed class AgentSession
                 finally { if (parallel) slots.Release(); }
             }
 
-            // A new folder for one conversation: the persona's nickname, "-2" and so on if it answers again in this call.
-            string? CreatePersonaFolder(string key)
+            // A new folder for one conversation: the persona's nickname, "-2" and so on if that is taken.
+            string? CreatePersonaFolder(string key, string? parent)
             {
-                if (callFolder is null) return null;
-                string folder;
-                lock (personaFolders)
+                if (parent is null) return null;
+                lock (folderLock)
                 {
-                    var name = key;
-                    for (var n = 2; !personaFolders.Add(name); n++) name = $"{key}-{n}";
-                    folder = Path.Combine(callFolder, name);
-                }
-                try { Directory.CreateDirectory(Path.Combine(folder, "temp")); return folder; }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                {
-                    Output.Warning($"Could not create the output folder {folder}: {ex.Message}");
-                    return null;
+                    var folder = Path.Combine(parent, key);
+                    for (var n = 2; Path.Exists(folder); n++) folder = Path.Combine(parent, $"{key}-{n}");
+                    return CreateOutputFolder(folder);
                 }
             }
 
@@ -523,7 +652,8 @@ public sealed class AgentSession
                 var name = SystemPromptBuilder.ResolveAgentName(key);
                 var callerName = SystemPromptBuilder.ResolveAgentName(callerKey);
                 var recording = record ? new RecordingAgentOutput() : null;
-                var ownFolder = CreatePersonaFolder(key);
+                // Deeper than a target, this runs within the referrer's turn, so the current folder is the referrer's.
+                var ownFolder = CreatePersonaFolder(key, depth > 1 ? ToolWorkingDirectory.OwnFolder ?? callFolder : callFolder);
                 if (baton is not null && recording is not null) baton.Attach(recording);   // it takes its turn on the screen when it has something to show
                 IAgentOutput output = recording is not null ? recording : liveOutput;
 
@@ -534,7 +664,6 @@ public sealed class AgentSession
                                     $"{string.Join(" > ", stackKeys.Select(SystemPromptBuilder.ResolveAgentName))} > {name} (current)";
                 if (ownFolder is not null)
                     reason += $". Your own output folder is {ownFolder}: files you write by a relative path go there and your shell commands start there, " +
-                              $"its temp folder {Path.Combine(ownFolder, "temp")} is for scratch files, " +
                               $"so write your files there. The project is in {Project.WorkingDirectory} (give it as working_directory to run a command on it)";
                 var contextReason = mayRefer ? reason + ". If the prompt is not yours, say so with the refer tool (naming who it belongs with) instead of answering it" : reason;
                 var systemPrompt = new SystemPromptBuilder(isolation.NoFiles ? Project.WithoutFileTree() : Project, isolation.NoMemory ? null : Memory, key, offerHandoff: false,   // a called persona only answers: no handoff catalog to tempt it
@@ -574,8 +703,8 @@ public sealed class AgentSession
                 output.TurnStart(own.TurnCount + 1);
                 PersonaUsage?.Record(key);
                 string reply;
-                using var workingFolder = ToolWorkingDirectory.Use(ownFolder);
-                using var scratchFolder = ToolWorkingDirectory.UseTemp(ownFolder is null ? null : Path.Combine(ownFolder, "temp"));
+                var subAgents = SubAgentLog.Begin();
+                using var workingFolder = ToolWorkingDirectory.Use(ownFolder, editsProject: false);
                 try
                 {
                     reply = await (AgentFlags.SyncMode
@@ -596,6 +725,7 @@ public sealed class AgentSession
                 foreach (var child in started)
                     foreach (var message in child.History.Messages.Skip(isolation.NoHistory ? 0 : startCount))
                         own.AddRestored(message);
+                RecordOutput(own, name, subAgents, ownFolder);
                 var back = $"Return: {name} -> {callerName} (answered the call; control is back with {callerKey}). PI stack: {DescribeHandoffStack()}";
                 own.AddHandoffRecord(back);
                 output.Handoff(back);
@@ -794,7 +924,7 @@ public sealed class AgentSession
         if (before is { Saved: false })
             return new CompactOutcome(null, before, null);
 
-        var result = HistoryCompactor.Compact(History, percent, dropOldest, before?.SessionId);
+        var result = HistoryCompactor.Compact(History, percent, dropOldest, before?.SessionId is { } savedId ? Sessions!.PathOf(savedId) : null);
         var after = AutoSave("compact-after", withTranscript: false);
         return new CompactOutcome(result, before, after);
     }
@@ -857,24 +987,22 @@ public sealed class AgentSession
     public string WriteTranscript(string name, TranscriptOptions? options = null, TranscriptSummary? summary = null) =>
         WriteTranscript(name, options, out _, summary);
 
-    /// <summary>The folder belonging to the save <paramref name="sessionId"/>: named as its history file, in the project directory.
-    /// It holds the save's transcript and, for a call, the output folders of the personas called.</summary>
+    /// <summary>The folder for the transcript of the save <paramref name="sessionId"/>: the session folder, which every save of the
+    /// conversation shares. Without one, a folder named as the save's history file, in the project directory.</summary>
     public string SaveFolder(string sessionId)
     {
+        if (SessionFolder is { } session) return session;
         var name = Path.GetFileName(sessionId);
         return name is "" or "." or ".." ? Project.WorkingDirectory : Path.Combine(Project.WorkingDirectory, name);
     }
 
-    /// <summary>The temp folder of the save <paramref name="sessionId"/>, inside its folder.</summary>
-    public string TempFolderOf(string sessionId) => Path.Combine(SaveFolder(sessionId), "temp");
-
-    /// <summary>Create the folder of the save <paramref name="sessionId"/> and its temp folder.</summary>
-    public void CreateSaveFolder(string sessionId) => Directory.CreateDirectory(TempFolderOf(sessionId));
+    /// <summary>Create the folder of the save <paramref name="sessionId"/>.</summary>
+    public void CreateSaveFolder(string sessionId) => Directory.CreateDirectory(SaveFolder(sessionId));
 
     /// <summary>Where the .docx transcript of the save <paramref name="sessionId"/> goes.</summary>
     public string SavedTranscriptPath(string sessionId) => Path.Combine(SaveFolder(sessionId), $"{Path.GetFileName(sessionId)}.docx");
 
-    /// <summary>Write the .docx transcript of the save <paramref name="sessionId"/> into its own folder (<see cref="SaveFolder"/>).</summary>
+    /// <summary>Write the .docx transcript of the save <paramref name="sessionId"/> into <see cref="SaveFolder"/>.</summary>
     public string WriteSavedTranscript(string sessionId, TranscriptOptions? options, out string? chainNote, TranscriptSummary? summary = null)
     {
         var folder = SaveFolder(sessionId);
@@ -895,10 +1023,14 @@ public sealed class AgentSession
     /// <summary><see cref="WriteTranscript(string, TranscriptOptions?)"/>, also saying what --chain added:
     /// <paramref name="chainNote"/> is a line for the console, or null when the chain was not asked for.</summary>
     public string WriteTranscript(string name, TranscriptOptions? options, out string? chainNote, TranscriptSummary? summary = null) =>
-        WriteTranscriptTo(Project.WorkingDirectory, name, options, out chainNote, summary);
+        WriteTranscriptTo(TranscriptFolder, name, options, out chainNote, summary);
+
+    /// <summary>Where a transcript asked for by name goes: the session folder, else the project directory.</summary>
+    public string TranscriptFolder => SessionFolder ?? Project.WorkingDirectory;
 
     private string WriteTranscriptTo(string directory, string name, TranscriptOptions? options, out string? chainNote, TranscriptSummary? summary)
     {
+        Directory.CreateDirectory(directory);
         var chained = options is { Chain: true } ? HistoryChain.Expand(History, Sessions) : null;
         chainNote = chained?.Describe();
         return ConversationTranscript.Write(chained?.History ?? History, SystemPrompt, directory, name, Usage, options,
@@ -926,7 +1058,8 @@ public sealed class AgentSession
         var systemPrompt = _useCustomSystemPrompt
             ? _customSystemPrompt!
             : new SystemPromptBuilder(Project, Memory, _superPrompt, offerHandoff: _handoff is not null,
-                handoffContext: _handoffContext, returnTo: returnTo, handoffStack: _handoffStack).Build();
+                handoffContext: _handoffContext, returnTo: returnTo, handoffStack: _handoffStack)
+                { OutputFolder = PersonaFolder(SystemPromptBuilder.ResolveKey(_superPrompt)) }.Build();
 
         // Which tools the persona in charge may use; empty when a custom system prompt is in use (no persona).
         _toolScope.Persona = _useCustomSystemPrompt ? "" : SystemPromptBuilder.ResolveKey(_superPrompt);

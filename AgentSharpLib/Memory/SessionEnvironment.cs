@@ -27,6 +27,9 @@ public sealed record SessionEnvironment
     /// <summary>Zero in a save made before the interval was recorded: the running interval is then left alone.</summary>
     public double DebugAutosaveMinutes { get; init; }
 
+    /// <summary>Where /jaeger was sending traces; null if it was not used.</summary>
+    public string? JaegerEndpoint { get; init; }
+
     public static SessionEnvironment Capture(AgentSession session) => new()
     {
         Provider = session.Llm.ProviderName,
@@ -44,6 +47,7 @@ public sealed record SessionEnvironment
         RequestTrace = AgentFlags.RequestTrace,
         DebugAutosave = AgentFlags.DebugAutosave,
         DebugAutosaveMinutes = AgentFlags.DebugAutosaveMinutes,
+        JaegerEndpoint = Telemetry.AgentTelemetry.JaegerEndpoint,
     };
 
     /// <summary>The provider/model difference, or null if they match (or the save did not record them).</summary>
@@ -89,8 +93,7 @@ public sealed record SessionEnvironment
         Set("history trace", HistoryTrace, ref AgentFlags.HistoryTrace);
         Set("tools trace", ToolsTrace, ref AgentFlags.ToolsTrace);
         Set("request trace", RequestTrace, ref AgentFlags.RequestTrace);
-        // Never turned on by a load: saves made while it was on by default all recorded "on".
-        if (!DebugAutosave) Set("debug autosave", false, ref AgentFlags.DebugAutosave);
+        Set("debug autosave", DebugAutosave, ref AgentFlags.DebugAutosave);
         if (DebugAutosaveMinutes > 0 && DebugAutosaveMinutes != AgentFlags.DebugAutosaveMinutes)
         {
             AgentFlags.DebugAutosaveMinutes = DebugAutosaveMinutes;

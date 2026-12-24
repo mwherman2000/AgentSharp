@@ -36,10 +36,11 @@ public static class HistoryChain
         string? problem = null;
         var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        while (oldest.PreviousSessionId is { } id)
+        while (oldest.PreviousSessionId is { } link)
         {
+            var id = SessionManager.IdOf(link);
             if (!visited.Add(id)) { problem = $"session {id} appears twice in the chain"; break; }
-            if (sessions?.Load(id) is not { } earlier) { problem = $"session {id} was not found or could not be read"; break; }
+            if (sessions?.Load(link) is not { } earlier) { problem = $"session {id} was not found or could not be read"; break; }
 
             // The prompt of the earlier session that the newer one starts with. It must be the same prompt, or the
             // file has since been saved over with a different conversation.

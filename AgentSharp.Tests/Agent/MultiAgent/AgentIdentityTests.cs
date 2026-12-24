@@ -21,6 +21,28 @@ public class AgentIdentityTests
     }
 
     [Fact]
+    public async Task ASubAgent_GetsAFolderBeneathItsCallers()
+    {
+        var root = Directory.CreateTempSubdirectory("subagent-").FullName;
+        try
+        {
+            var llm = new FakeStreamingLlmClient();
+            llm.Enqueue(new TextDelta("Done."), new StreamDone("end_turn"));
+            llm.Enqueue(new TextDelta("Done."), new StreamDone("end_turn"));
+            var tool = new SubAgentTool(new AgentOrchestrator(llm, new ToolRegistry(), new ApprovalGate(), "sys"));
+            using var caller = ToolWorkingDirectory.Use(root);
+
+            await tool.ExecuteAsync(JsonSerializer.SerializeToElement(new { name = "../fart coder", task = "look" }));
+            await tool.ExecuteAsync(JsonSerializer.SerializeToElement(new { name = "../fart coder", task = "look" }));
+
+            Assert.True(Directory.Exists(Path.Combine(root, "fart-coder")));
+            Assert.True(Directory.Exists(Path.Combine(root, "fart-coder-2")));
+            Assert.Equal(root, ToolWorkingDirectory.Current);
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Fact]
     public void Label_ShowsTheIdOnlyForSubAgents()
     {
         Assert.Equal("main", AgentIdentity.Main.Label);

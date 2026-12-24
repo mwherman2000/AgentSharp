@@ -7,17 +7,26 @@ namespace AgentSharpLib.Memory;
 
 /// <summary>
 /// Manages conversation sessions -- save, load, list, and resume.
-/// Sessions are stored as JSON files in ~/.agentsharp/sessions/.
+/// Each save is a JSON file, "{id}.json", in the history folder of a session folder beneath <see cref="Root"/>.
 /// </summary>
 public class SessionManager
 {
-    private readonly string _sessionsDir;
+    private const string HistoryFolder = "history";
+
+    /// <summary>The folder holding the session folders.</summary>
+    public string Root { get; }
 
     /// <summary>Supplies the running environment to write into every save (set by the session that owns this manager).</summary>
     public Func<SessionEnvironment?>? EnvironmentProvider { get; set; }
 
+    /// <summary>The session folder new saves go in (set by the session that owns this manager). Without one, each save has a folder of its own.</summary>
+    public Func<string?>? FolderProvider { get; set; }
+
     /// <summary>What a save records of the run's usage (tokens, time, tool and wait stats); see <see cref="UsageSnapshot"/>.</summary>
     public Func<UsageSnapshot?>? UsageProvider { get; set; }
+
+    /// <summary>Supplies what a save records for a /load to carry on from (set by the session that owns this manager).</summary>
+    public Func<SessionState?>? StateProvider { get; set; }
 
     /// <summary>How many of the most recent console commands/prompts a save keeps (in the session file only, never in a transcript).</summary>
     public const int CommandHistoryLimit = 10;
@@ -28,11 +37,10 @@ public class SessionManager
     /// <summary>The console command history saved with <paramref name="sessionId"/>, oldest first; empty if none was saved or the file cannot be read.</summary>
     public IReadOnlyList<string> LoadCommandHistory(string sessionId)
     {
-        var safeId = Path.GetFileName(sessionId);
-        if (string.IsNullOrEmpty(safeId) || !File.Exists(GetSessionPath(safeId))) return [];
+        if (PathOf(sessionId) is not { } path) return [];
         try
         {
-            using var document = JsonDocument.Parse(File.ReadAllText(GetSessionPath(safeId)));
+            using var document = JsonDocument.Parse(File.ReadAllText(path));
             if (!document.RootElement.TryGetProperty("command_history", out var list) || list.ValueKind != JsonValueKind.Array) return [];
             return list.EnumerateArray().Where(e => e.ValueKind == JsonValueKind.String).Select(e => e.GetString()!).ToList();
         }
@@ -45,10 +53,9 @@ public class SessionManager
     /// <summary>Whether the saved session <paramref name="sessionId"/> can be read, and the session it continues (null if none). Does not read its messages.</summary>
     public (bool Found, string? Previous) PreviousOf(string sessionId)
     {
-        var path = GetSessionPath(Path.GetFileName(sessionId));
         try
         {
-            if (!File.Exists(path)) return (false, null);
+            if (PathOf(sessionId) is not { } path) return (false, null);
             using var document = JsonDocument.Parse(File.ReadAllText(path));
             return (true, document.RootElement.TryGetProperty("previous_session_id", out var previous) && previous.ValueKind == JsonValueKind.String ? previous.GetString() : null);
         }
@@ -61,10 +68,9 @@ public class SessionManager
     /// <summary>The usage recorded in the saved session <paramref name="sessionId"/>; null if it has none (saved before usage was recorded) or cannot be read.</summary>
     public UsageSnapshot? LoadUsage(string sessionId)
     {
-        var path = GetSessionPath(Path.GetFileName(sessionId));
         try
         {
-            if (!File.Exists(path)) return null;
+            if (PathOf(sessionId) is not { } path) return null;
             using var document = JsonDocument.Parse(File.ReadAllText(path));
             return document.RootElement.TryGetProperty("usage", out var usage) && usage.ValueKind == JsonValueKind.Object
                 ? usage.Deserialize<UsageSnapshot>(JsonOptions)
@@ -76,26 +82,85 @@ public class SessionManager
         }
     }
 
+    /// <summary>What was saved with <paramref name="sessionId"/> for a /load to carry on from; null if it cannot be read.</summary>
+    public SessionState? LoadState(string sessionId)
+    {
+        if (PathOf(sessionId) is not { } path) return null;
+        try
+        {
+            if (JsonSerializer.Deserialize<SessionData>(File.ReadAllText(path), JsonOptions) is not { } session) return null;
+            return new SessionState
+            {
+                // {session folder}/history/{id}.json
+                SessionFolder = Path.GetDirectoryName(Path.GetDirectoryName(path)),
+                HandoffContext = session.HandoffContext,
+                PersonaFolders = session.PersonaFolders ?? [],
+                Approvals = session.Approvals,
+                Usage = session.Usage,
+            };
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Writes the usage as it now stands into a session already saved, so it counts what was spent after the file was written
+    /// (the transcript's abstract and summary). Never throws: false if it could not be done.
+    /// </summary>
+    public bool RecordUsage(string sessionId) =>
+        UsageProvider?.Invoke() is { } usage
+        && Rewrite(sessionId, node => node["usage"] = JsonSerializer.SerializeToNode(usage, JsonOptions));
+
     /// <summary>Raised after a conversation has been written, by /save or an automatic save.</summary>
     public event Action? Saved;
 
     /// <summary>The most recent save made through this manager: which, when, how many messages it held, and how exact its token count is.</summary>
     public LastSave? LastSaved { get; private set; }
 
-    public SessionManager(string? baseDir = null)
+    public SessionManager(string? root = null)
     {
-        baseDir ??= Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-            ".agentsharp");
-        _sessionsDir = Path.Combine(baseDir, "sessions");
-        Directory.CreateDirectory(_sessionsDir);
+        Root = Path.GetFullPath(root ?? AgentOptions.DefaultOutputRoot);
+        Directory.CreateDirectory(Root);
+    }
+
+    /// <summary>The session id in <paramref name="link"/>, which is an id or the full path of a history file.</summary>
+    public static string IdOf(string link)
+    {
+        var name = Path.GetFileName(link);
+        return name.EndsWith(".json", StringComparison.OrdinalIgnoreCase) ? name[..^5] : name;
+    }
+
+    /// <summary>
+    /// The full path of the history file for <paramref name="link"/>, an id or a full path (as <see cref="ConversationHistory.PreviousSessionId"/>
+    /// holds); null if there is none. Only history files beneath <see cref="Root"/> are found: a path that is no longer there, or is
+    /// anywhere else, is looked up by its file name.
+    /// </summary>
+    public string? PathOf(string link)
+    {
+        var id = IdOf(link);
+        if (string.IsNullOrEmpty(id) || !Directory.Exists(Root)) return null;
+        if (Path.IsPathFullyQualified(link))
+        {
+            var full = Path.GetFullPath(link);
+            var folder = Path.GetDirectoryName(full);
+            if (folder is not null && Path.GetFileName(folder).Equals(HistoryFolder, StringComparison.OrdinalIgnoreCase)
+                && full.StartsWith(Path.TrimEndingDirectorySeparator(Root) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
+                && File.Exists(full))
+                return full;
+        }
+        return Directory.EnumerateDirectories(Root)
+            .Select(session => Path.Combine(session, HistoryFolder, $"{id}.json"))
+            .Where(File.Exists)
+            .OrderByDescending(File.GetLastWriteTimeUtc)
+            .FirstOrDefault();
     }
 
     /// <summary>True if a session saved under <paramref name="sessionId"/> exists (the id is cleaned the same way as when saving).</summary>
     public bool Exists(string sessionId)
     {
-        var safeId = Path.GetFileName(sessionId);
-        return !string.IsNullOrEmpty(safeId) && File.Exists(GetSessionPath(safeId));
+        return PathOf(sessionId) is not null;
     }
 
     /// <summary>
@@ -113,6 +178,7 @@ public class SessionManager
         var tempPath = $"{prepared.Path}.{Guid.NewGuid():N}.tmp";
         try
         {
+            Directory.CreateDirectory(Path.GetDirectoryName(prepared.Path)!);
             await File.WriteAllTextAsync(tempPath, prepared.Json);
             File.Move(tempPath, prepared.Path, overwrite: true);
         }
@@ -147,18 +213,27 @@ public class SessionManager
     /// </summary>
     public bool RecordProviderTokens(string sessionId, long tokens)
     {
-        var path = GetSessionPath(Path.GetFileName(sessionId));
+        if (tokens <= 0 || !Rewrite(sessionId, node =>
+            {
+                node.Remove("calibrated_tokens");
+                node["provider_tokens"] = tokens;
+            }))
+            return false;
+        if (LastSaved is { } last && last.Id == Path.GetFileName(sessionId))
+            LastSaved = last with { TokenCount = "exact" };
+        return true;
+    }
+
+    private bool Rewrite(string sessionId, Action<System.Text.Json.Nodes.JsonObject> change)
+    {
+        if (PathOf(sessionId) is not { } path) return false;
         var tempPath = $"{path}.{Guid.NewGuid():N}.tmp";
         try
         {
-            if (tokens <= 0 || !File.Exists(path)) return false;
             if (System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(path)) is not System.Text.Json.Nodes.JsonObject node) return false;
-            node.Remove("calibrated_tokens");
-            node["provider_tokens"] = tokens;
+            change(node);
             File.WriteAllText(tempPath, node.ToJsonString(JsonOptions));
             File.Move(tempPath, path, overwrite: true);
-            if (LastSaved is { } last && last.Id == Path.GetFileName(sessionId))
-                LastSaved = last with { TokenCount = "exact" };
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
@@ -180,6 +255,7 @@ public class SessionManager
         var tempPath = $"{prepared.Path}.{Guid.NewGuid():N}.tmp";
         try
         {
+            Directory.CreateDirectory(Path.GetDirectoryName(prepared.Path)!);
             File.WriteAllText(tempPath, prepared.Json);
             File.Move(tempPath, prepared.Path, overwrite: true);
         }
@@ -200,14 +276,18 @@ public class SessionManager
 
         // Path.GetFileName strips any directory portion, so an id like
         // "../../etc/passwd" or an absolutely-rooted path can't Path.Combine its
-        // way outside the sessions directory (a leading '/' makes the second
-        // Path.Combine argument rooted, silently discarding _sessionsDir).
+        // way outside the history folder (a leading '/' makes the second
+        // Path.Combine argument rooted, silently discarding what is before it).
         var safeId = Path.GetFileName(sessionId);
         if (string.IsNullOrEmpty(safeId))
             return null;
 
+        var state = StateProvider?.Invoke();
         var session = new SessionData
         {
+            HandoffContext = state?.HandoffContext,
+            PersonaFolders = state?.PersonaFolders is { Count: > 0 } folders ? folders.ToList() : null,
+            Approvals = state?.Approvals,
             Id = safeId,
             CreatedAt = DateTime.UtcNow,
             MessageCount = history.Count,
@@ -226,7 +306,9 @@ public class SessionManager
             Messages = history.Messages.Select(SerializeMessage).ToList()
         };
 
-        return (safeId, GetSessionPath(safeId), JsonSerializer.Serialize(session, JsonOptions));
+        // Saving under an id already used rewrites that file where it is, so an id names one file.
+        var path = PathOf(safeId) ?? Path.Combine(FolderProvider?.Invoke() ?? Path.Combine(Root, safeId), HistoryFolder, $"{safeId}.json");
+        return (safeId, path, JsonSerializer.Serialize(session, JsonOptions));
     }
 
     /// <summary>
@@ -237,13 +319,7 @@ public class SessionManager
     /// <summary><see cref="LoadAsync"/> for callers that cannot await, such as writing a chained transcript.</summary>
     public ConversationHistory? Load(string sessionId)
     {
-        // Same sanitization as SaveAsync -- an id can't escape the sessions directory.
-        var safeId = Path.GetFileName(sessionId);
-        if (string.IsNullOrEmpty(safeId))
-            return null;
-
-        var path = GetSessionPath(safeId);
-        if (!File.Exists(path))
+        if (PathOf(sessionId) is not { } path)
             return null;
 
         List<ChatMessage> chatMessages;
@@ -298,12 +374,11 @@ public class SessionManager
     /// </summary>
     public SessionEnvironment? LoadEnvironment(string sessionId)
     {
-        var safeId = Path.GetFileName(sessionId);
-        if (string.IsNullOrEmpty(safeId) || !File.Exists(GetSessionPath(safeId)))
+        if (PathOf(sessionId) is not { } path)
             return null;
         try
         {
-            return JsonSerializer.Deserialize<SessionData>(File.ReadAllText(GetSessionPath(safeId)), JsonOptions)?.Environment;
+            return JsonSerializer.Deserialize<SessionData>(File.ReadAllText(path), JsonOptions)?.Environment;
         }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
         {
@@ -313,12 +388,7 @@ public class SessionManager
 
     public async Task<HandoffState?> LoadHandoffAsync(string sessionId)
     {
-        var safeId = Path.GetFileName(sessionId);
-        if (string.IsNullOrEmpty(safeId))
-            return null;
-
-        var path = GetSessionPath(safeId);
-        if (!File.Exists(path))
+        if (PathOf(sessionId) is not { } path)
             return null;
 
         try
@@ -455,7 +525,7 @@ public class SessionManager
             for (var id = head.Id; id is not null && visited.Add(id); id = byId.TryGetValue(id, out var s) ? s.PreviousSessionId : null)
             {
                 SessionData? data;
-                try { data = JsonSerializer.Deserialize<SessionData>(File.ReadAllText(GetSessionPath(Path.GetFileName(id))), JsonOptions); }
+                try { data = JsonSerializer.Deserialize<SessionData>(File.ReadAllText(PathOf(id) ?? throw new FileNotFoundException()), JsonOptions); }
                 catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException) { continue; }
                 if (data is null) continue;
 
@@ -582,11 +652,15 @@ public class SessionManager
     /// </summary>
     public IReadOnlyList<SessionInfo> ListSessions()
     {
-        if (!Directory.Exists(_sessionsDir))
+        if (!Directory.Exists(Root))
             return [];
 
         var sessions = new List<SessionInfo>();
-        foreach (var file in Directory.GetFiles(_sessionsDir, "*.json"))
+        var files = Directory.EnumerateDirectories(Root)
+            .Select(session => Path.Combine(session, HistoryFolder))
+            .Where(Directory.Exists)
+            .SelectMany(folder => Directory.GetFiles(folder, "*.json"));
+        foreach (var file in files)
         {
             try
             {
@@ -599,7 +673,7 @@ public class SessionManager
                         Id = session.Id,
                         CreatedAt = session.CreatedAt,
                         MessageCount = session.MessageCount,
-                        PreviousSessionId = session.PreviousSessionId,
+                        PreviousSessionId = session.PreviousSessionId is { } link ? IdOf(link) : null,
                         QuestionCount = CountQuestions(session),
                         Tokens = session.ProviderTokens ?? session.CalibratedTokens ?? EstimateTokens(session),
                         TokensCalibrated = session.ProviderTokens is null && session.CalibratedTokens is not null,
@@ -644,9 +718,6 @@ public class SessionManager
         && block.TryGetProperty("type", out var type) && type.GetString() == "text"
         && block.TryGetProperty("text", out var text) && !string.IsNullOrEmpty(text.GetString());
 
-    private string GetSessionPath(string sessionId) =>
-        Path.Combine(_sessionsDir, $"{sessionId}.json");
-
     private static bool IsUserText(ChatMessage msg) =>
         msg.Role == MessageRole.User && msg.Content.OfType<TextBlock>().Any(b => b.Text.Length > 0);
 
@@ -666,7 +737,7 @@ public class SessionManager
             TextBlock tb => JsonSerializer.SerializeToElement(
                 new { type = "text", text = tb.Text }, JsonOptions),
             ToolUseBlock tub => JsonSerializer.SerializeToElement(
-                new { type = "tool_use", id = tub.Id, name = tub.Name, input = tub.Input }, JsonOptions),
+                new { type = "tool_use", id = tub.Id, name = tub.Name, input = tub.Input, parse_error = tub.ParseError }, JsonOptions),
             ToolResultBlock trb => JsonSerializer.SerializeToElement(
                 new { type = "tool_result", tool_use_id = trb.ToolUseId, content = trb.Content, is_error = trb.IsError }, JsonOptions),
             _ => JsonSerializer.SerializeToElement(new { type = "unknown" }, JsonOptions)
@@ -689,7 +760,8 @@ public class SessionManager
                     {
                         Id = element.GetProperty("id").GetString()!,
                         Name = element.GetProperty("name").GetString()!,
-                        Input = element.GetProperty("input").Clone()
+                        Input = element.GetProperty("input").Clone(),
+                        ParseError = element.TryGetProperty("parse_error", out var bad) && bad.ValueKind == JsonValueKind.String ? bad.GetString() : null
                     });
                     break;
                 case "tool_result":
@@ -722,12 +794,18 @@ public record SessionData
     /// <summary>Prompts and turns /compact dropped from the front; absent (0) in a session never compacted.</summary>
     public int PromptOffset { get; init; }
     public int TurnOffset { get; init; }
-    /// <summary>The session saved before the latest /compact (see <see cref="ConversationHistory.PreviousSessionId"/>); absent if never compacted.</summary>
+    /// <summary>The full path of the history file saved before the latest /compact (see <see cref="ConversationHistory.PreviousSessionId"/>); absent if never compacted.</summary>
     public string? PreviousSessionId { get; init; }
     /// <summary>Personas that handed the conversation over, most recent last; absent if it was never handed over.</summary>
     public List<string>? HandoffStack { get; init; }
     /// <summary>The persona in charge when saved; present only with <see cref="HandoffStack"/>.</summary>
     public string? HandoffPersona { get; init; }
+    /// <summary>See <see cref="SessionState.HandoffContext"/>.</summary>
+    public string? HandoffContext { get; init; }
+    /// <summary>See <see cref="SessionState.PersonaFolders"/>.</summary>
+    public List<string>? PersonaFolders { get; init; }
+    /// <summary>See <see cref="SessionState.Approvals"/>.</summary>
+    public Safety.ApprovalGrants? Approvals { get; init; }
     /// <summary>The running environment when saved (provider, model, switches); absent in sessions saved before it was recorded.</summary>
     public SessionEnvironment? Environment { get; init; }
     /// <summary>The run's usage totals when saved, for /status --chain; absent in sessions saved before it was recorded.</summary>

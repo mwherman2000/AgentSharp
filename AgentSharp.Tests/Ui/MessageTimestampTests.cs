@@ -60,7 +60,7 @@ public class MessageTimestampTests : IDisposable
     [Fact]
     public async Task SessionSavedBeforeTimestamps_LoadsWithoutThem()
     {
-        var sessionsDir = Path.Combine(_dir, "sessions");
+        var sessionsDir = Path.Combine(_dir, "a-session", "history");
         Directory.CreateDirectory(sessionsDir);
         await File.WriteAllTextAsync(Path.Combine(sessionsDir, "old.json"),
             """{"id":"old","created_at":"2026-10-01T10:00:00Z","message_count":1,"messages":[{"role":"user","content":[{"type":"text","text":"old question"}]}]}""");
@@ -110,7 +110,7 @@ public class MessageTimestampTests : IDisposable
 
         var sessions = new SessionManager(_dir);
         await sessions.SaveAsync(history, "s2");
-        var json = await File.ReadAllTextAsync(Path.Combine(_dir, "sessions", "s2.json"));
+        var json = await File.ReadAllTextAsync(Path.Combine(_dir, "s2", "history", "s2.json"));
         var kinds = JsonDocument.Parse(json).RootElement.GetProperty("messages").EnumerateArray()
             .Where(m => m.TryGetProperty("kind", out _)).Select(m => m.GetProperty("kind").GetString());
         Assert.Equal(["std", "sys", "chk", "std"], kinds);
@@ -128,7 +128,7 @@ public class MessageTimestampTests : IDisposable
     [Fact]
     public async Task HandEditedSession_WithSysAndChkKinds_LoadsAndShowsSAndCInTheTranscript()
     {
-        var sessionsDir = Path.Combine(_dir, "sessions");
+        var sessionsDir = Path.Combine(_dir, "a-session", "history");
         Directory.CreateDirectory(sessionsDir);
         await File.WriteAllTextAsync(Path.Combine(sessionsDir, "edited.json"), """
             {"id":"edited","created_at":"2026-10-01T10:00:00Z","message_count":6,"messages":[
@@ -164,7 +164,7 @@ public class MessageTimestampTests : IDisposable
         await new SessionManager(_dir).SaveAsync(history, "err");
         var loaded = await new SessionManager(_dir).LoadAsync("err");
         Assert.Equal(PromptKind.Err, loaded!.Messages[^1].Kind);
-        Assert.Contains("\"err\"", await File.ReadAllTextAsync(Path.Combine(_dir, "sessions", "err.json")));
+        Assert.Contains("\"err\"", await File.ReadAllTextAsync(Path.Combine(_dir, "err", "history", "err.json")));
 
         var md = File.ReadAllText(ConversationTranscript.Write(loaded, "prompt", _dir, "t4")).Replace("\r\n", "\n");
         Assert.Contains("## Q2\n", md);

@@ -11,8 +11,7 @@ public class WriteFileTool : ToolBase
     public override string Name => "write_file";
     public override string Description =>
         "Write content to a file at the given path. Creates the file if it doesn't exist, " +
-        "or overwrites it if it does. Creates parent directories as needed. " +
-        "Once the conversation has been saved, put scratch files under temp/ (a relative path): that is the conversation's own temp folder.";
+        "or overwrites it if it does. Creates parent directories as needed.";
     public override ToolRiskLevel RiskLevel => ToolRiskLevel.Write;
 
     protected override JsonElement BuildInputSchema() => SchemaFrom(new

@@ -67,6 +67,23 @@ public class ApprovalGate
         _output = output ?? NullAgentOutput.Instance;
     }
 
+    /// <summary>The "always allow" answers given so far, or null if there are none.</summary>
+    public ApprovalGrants? Grants =>
+        _alwaysAllowed.IsEmpty && _fileGrants.IsEmpty
+            ? null
+            : new ApprovalGrants(_alwaysAllowed.Keys.Order(StringComparer.Ordinal).ToList(), _fileGrants.Keys.Order(StringComparer.Ordinal).ToList());
+
+    /// <summary>Replaces the "always allow" answers with <paramref name="grants"/>, as saved with a session. A tool that must be asked about every time still is.</summary>
+    public void Restore(ApprovalGrants? grants)
+    {
+        _alwaysAllowed.Clear();
+        _fileGrants.Clear();
+        foreach (var tool in grants?.Tools ?? [])
+            if (!AlwaysAsk.Contains(tool)) _alwaysAllowed[tool] = 0;
+        foreach (var file in grants?.Files ?? [])
+            _fileGrants[file] = 0;
+    }
+
     /// <summary>
     /// Check if a tool execution requires approval and, if so, prompt the user.
     /// Returns true if the tool should be executed, false if denied.
@@ -190,3 +207,6 @@ public class ApprovalGate
         }
     }
 }
+
+/// <summary>The "always allow" answers in force: whole tools, and persona files whose prompt may be edited.</summary>
+public sealed record ApprovalGrants(List<string> Tools, List<string> Files);

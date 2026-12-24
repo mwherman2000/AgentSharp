@@ -61,8 +61,12 @@ public static class AgentTelemetry
     /// <exception cref="ArgumentException"><paramref name="endpoint"/> isn't an absolute
     /// http(s) URL (see <see cref="IsValidEndpoint"/>). The current provider is left
     /// untouched, so tracing keeps working as before.</exception>
+    /// <summary>Where <see cref="SwitchToJaeger"/> last sent traces; null if it has not been used.</summary>
+    public static string? JaegerEndpoint { get; private set; }
+
     public static void SwitchToJaeger(string endpoint = DefaultJaegerEndpoint)
     {
+        JaegerEndpoint = endpoint;
         if (!IsValidEndpoint(endpoint))
             throw new ArgumentException(
                 $"'{endpoint}' is not a valid OTLP endpoint; expected an http(s) URL such as {DefaultJaegerEndpoint}.",

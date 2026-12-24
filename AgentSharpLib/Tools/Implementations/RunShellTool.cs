@@ -14,7 +14,6 @@ public partial class RunShellTool : ToolBase
     public override string Name => "run_shell";
     public override string Description =>
         "Execute a shell command and return its stdout and stderr. " +
-        "Once the conversation has been saved it has a temp folder for scratch files: TEMP, TMP, TMPDIR and AGENTSHARP_TEMP point at it in the command. " +
         ShellGuidance(FindShell()) + " " +
         "Set shell to \"powershell\" to run the command in PowerShell (pwsh) instead of bash: the command text is passed to it as it is, with no bash quoting in the way " +
         "(in bash, \"$x\" is expanded before pwsh sees it). " +
@@ -85,10 +84,6 @@ public partial class RunShellTool : ToolBase
                 }
             };
 
-            if (ToolWorkingDirectory.Temp is { } temp && Directory.Exists(temp))
-                foreach (var variable in new[] { "TEMP", "TMP", "TMPDIR", "AGENTSHARP_TEMP" })
-                    process.StartInfo.Environment[variable] = temp;
-
             process.Start();
 
             // Read stdout and stderr concurrently, into buffers that can still be
@@ -123,7 +118,7 @@ public partial class RunShellTool : ToolBase
                     workingDirDisplay,
                     $"Command timed out after {timeoutMs}ms (any output below is partial)",
                     Snapshot(stdoutBuffer),
-                    Snapshot(stderrBuffer)));
+                    Snapshot(stderrBuffer)) + TimeoutHint);
             }
 
             await Task.WhenAll(stdoutTask, stderrTask);
@@ -136,7 +131,7 @@ public partial class RunShellTool : ToolBase
 
             return process.ExitCode == 0
                 ? ToolResult.Success(output)
-                : ToolResult.Error(output + AlreadyThereHint(command, workingDirDisplay));
+                : ToolResult.Error(output + AlreadyThereHint(command, workingDirDisplay) + StorePythonHint(output));
         }
         catch (OperationCanceledException)
         {
@@ -198,6 +193,17 @@ public partial class RunShellTool : ToolBase
 
         return output.ToString();
     }
+
+    /// <summary>Added to the result of a command that ran out of time: a model tends to retry it with a longer limit when it was waiting, not slow.</summary>
+    internal const string TimeoutHint =
+        "\nHint: the command may be waiting for input or for a window to close. Make it exit on its own " +
+        "(in Tcl, end a script that loads Tk with exit), or raise timeout_ms if it is just slow.";
+
+    /// <summary>Added when a command failed on the Microsoft Store's placeholder for Python: the tool's description warns of it, and models still run python3.</summary>
+    internal static string StorePythonHint(string output) =>
+        output.Contains("Python was not found; run without arguments to install from the Microsoft Store", StringComparison.Ordinal)
+            ? "\nHint: python3 here is only the Microsoft Store's placeholder. Run the same command with python in place of python3 (or py -3)."
+            : "";
 
     /// <summary>
     /// A note for a failed command that begins by changing into the folder it already started in, by a relative path such as

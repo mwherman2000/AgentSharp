@@ -431,7 +431,8 @@ public class SessionManagerTests : IDisposable
     public void ListSessions_SortsMostRecentFirst()
     {
         // Names sort opposite to dates, so a name-based order would fail.
-        var sessionsDir = Path.Combine(_tempDir, "sessions");
+        var sessionsDir = Path.Combine(_tempDir, "a-session", "history");
+        Directory.CreateDirectory(sessionsDir);
         WriteSession(sessionsDir, "a-newest", new DateTime(2026, 10, 3, 0, 0, 0, DateTimeKind.Utc));
         WriteSession(sessionsDir, "m-oldest", new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc));
         WriteSession(sessionsDir, "z-middle", new DateTime(2026, 6, 1, 0, 0, 0, DateTimeKind.Utc));
@@ -469,7 +470,22 @@ public class SessionManagerTests : IDisposable
 
         Assert.NotNull(sessionId);
         Assert.Equal("evil", sessionId);
-        Assert.True(File.Exists(Path.Combine(_tempDir, "sessions", "evil.json")));
+        Assert.True(File.Exists(Path.Combine(_tempDir, "evil", "history", "evil.json")));
+    }
+
+    [Fact]
+    public async Task PathOf_FindsAFullPath_OnlyWhenItIsAHistoryFileUnderTheRoot()
+    {
+        var history = new ConversationHistory();
+        history.AddUserMessage("hello");
+        await _manager.SaveAsync(history, "linked");
+        var path = _manager.PathOf("linked")!;
+
+        Assert.Equal(path, _manager.PathOf(path));
+        // A folder since renamed: the link still finds the file by its name.
+        Assert.Equal(path, _manager.PathOf(Path.Combine(_tempDir, "gone", "history", "linked.json")));
+        var outside = Path.Combine(Path.GetTempPath(), "history", "elsewhere.json");
+        Assert.Null(_manager.PathOf(outside));
     }
 
     [Theory]

@@ -24,6 +24,9 @@ public class SystemPromptBuilder
     private readonly string? _returnTo;
     private readonly IReadOnlyList<string> _handoffStack;
 
+    /// <summary>The folder the persona's new files go in (see <see cref="Tools.ToolWorkingDirectory"/>), or null when it works in the project.</summary>
+    public string? OutputFolder { get; init; }
+
     /// <summary>
     /// </summary>
     /// <param name="superPrompt">Selects which base persona/prompt to use, matching the
@@ -151,6 +154,9 @@ public class SystemPromptBuilder
         // Project context
         sb.AppendLine("\n# Environment");
         sb.AppendLine($"- Working directory: {_project.WorkingDirectory}");
+        if (OutputFolder is not null)
+            sb.AppendLine($"- Your output folder: {OutputFolder}. New files you write by a relative path go there and your shell commands start there; " +
+                          "writing to a file the project already has changes it where it is. To run a command on the project, give the working directory above as working_directory.");
         sb.AppendLine($"- Platform: {GetPlatform()}");
         sb.AppendLine($"- Is git repo: {_project.IsGitRepo}");
         if (_project.GitBranch is not null)

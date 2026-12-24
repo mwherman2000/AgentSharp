@@ -26,7 +26,7 @@ public sealed class LockedAgentOutput(IAgentOutput inner, Action<Action> run) : 
     public void SystemPrompt(PromptKind kind, int number, string text, string? speaker = null) => Locked(o => o.SystemPrompt(kind, number, text, speaker));
     public void TurnStart(int turn) => Locked(o => o.TurnStart(turn));
     public void Handoff(string message) => Locked(o => o.Handoff(message));
-    public void ModelWaitStarted() => Locked(o => o.ModelWaitStarted());
+    public void ModelWaitStarted(string? who = null) => Locked(o => o.ModelWaitStarted(who));
     public void ModelWaitEnded() => Locked(o => o.ModelWaitEnded());
     public void Heartbeat(bool isPing) => Locked(o => o.Heartbeat(isPing));
     public void PromptTokens(long tokens) => Locked(o => o.PromptTokens(tokens));

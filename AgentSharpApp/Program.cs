@@ -67,7 +67,7 @@ internal class Program
             // else is the library's default wiring.
             AgentSession session = null!;
             // One session store for the REPL and for the automatic saves (before/after /compact, before a handoff).
-            var sessions = new SessionManager();
+            var sessions = new SessionManager(options.OutputRoot);
             await AnsiConsole.Status()
                 .Spinner(Spinner.Known.Dots)
                 .StartAsync("Scanning project...", async ctx =>

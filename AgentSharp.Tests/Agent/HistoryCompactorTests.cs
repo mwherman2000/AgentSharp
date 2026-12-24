@@ -332,7 +332,7 @@ public class HistoryCompactorTests
             HistoryCompactor.Compact(h, 50, dropOldest: true);
 
             await new AgentSharpLib.Memory.SessionManager(dir).SaveAsync(h, "cmp");
-            Assert.Contains("\"cmp\"", await File.ReadAllTextAsync(Path.Combine(dir, "sessions", "cmp.json")));
+            Assert.Contains("\"cmp\"", await File.ReadAllTextAsync(Path.Combine(dir, "cmp", "history", "cmp.json")));
             var loaded = await new AgentSharpLib.Memory.SessionManager(dir).LoadAsync("cmp");
             Assert.Equal(PromptKind.Cmp, loaded!.Messages[^1].Kind);
             Assert.Equal(5, loaded.TurnCount);

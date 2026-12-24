@@ -57,6 +57,35 @@ public class ReferralGraphTests : IDisposable
     }
 
     [Fact]
+    public void Build_AddsTempAgents_AndMarksWhoProducedFiles()
+    {
+        var graph = ReferralGraph.Build(
+        [
+            .. Records,
+            "Sub-agent: Ray Pando -> fart-sound-coder #29f56a6b (artifacts) [tcl]",
+            "Sub-agent: Cody Pando -> reader #0000abcd",
+            "Artifacts: Donald J. Pando [py]",
+            "Artifacts: Jeff-Ray (RJ) Pando",
+        ])!;
+
+        Assert.Equal(["Andy Pando (1 call)", "Donald J. Pando (1)*py", "Ray Pando (1)*tcl", "Jeff-Ray (RJ) Pando (1)*", "Cody Pando (2)",
+            "fart-sound-coder #29f56a6b*tcl", "reader #0000abcd"], graph.Nodes.Select(n => n.Label));
+        Assert.Contains(graph.Edges, e => e is { From: "Ray Pando", To: "fart-sound-coder #29f56a6b", Kind: "agent", Made: true });
+        Assert.Contains("5 personas", graph.Describe());
+        Assert.Contains("2 temp agents", graph.Describe());
+        Assert.NotNull(graph.Render().Png);
+    }
+
+    [Fact]
+    public void Build_DrawsTempAgentsRunOutsideAnyCall()
+    {
+        var graph = ReferralGraph.Build(["Sub-agent: Andy Pando -> coder #12345678 (artifacts)"])!;
+
+        Assert.Equal(["Andy Pando*", "coder #12345678*"], graph.Nodes.Select(n => n.Label));
+        Assert.NotNull(graph.Render().Png);
+    }
+
+    [Fact]
     public void Build_IsNullWithoutACall_AndAReferralNeverReachedIsNotMarkedMade()
     {
         Assert.Null(ReferralGraph.Build(["Handoff: Andy Pando -> Ray Pando. PI stack: Andy > Ray (current)"]));

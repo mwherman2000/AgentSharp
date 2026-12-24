@@ -56,8 +56,9 @@ public interface IAgentOutput
     /// shows it as <see cref="Info"/>.</summary>
     void Handoff(string message) => Info(message);
 
-    /// <summary>A streaming request was sent and nothing of the answer has arrived. The default does nothing.</summary>
-    void ModelWaitStarted() { }
+    /// <summary>A streaming request was sent and nothing of the answer has arrived. <paramref name="who"/> is the persona or sub-agent
+    /// waiting, or null. The default does nothing.</summary>
+    void ModelWaitStarted(string? who = null) { }
 
     /// <summary>The answer started (text or a tool call), or the request ended or failed. Follows every
     /// <see cref="ModelWaitStarted"/> once, before any tool input is reported.</summary>
