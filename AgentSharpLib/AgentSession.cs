@@ -274,11 +274,11 @@ public sealed class AgentSession
 
     /// <summary>Where a persona's memory file is now (no persona: the shared one), or null for the project directory. By default, and
     /// with --memory-dir pando, it is in the session folder: memory\MEMORY.md for the shared one and {id}\memory\MEMORY.md for a
-    /// persona's, however it was reached. --memory-dir with a folder keeps MEMORY.md and MEMORY.{id}.md there.</summary>
+    /// persona's, however it was reached. --memory-dir with a folder keeps MEMORY.md and {id}\memory\MEMORY.md there.</summary>
     private string? MemoryPath(string? persona)
     {
         if (!SessionMemoryInUse)
-            return _memoryDir is null ? null : Path.Combine(_memoryDir, persona is null ? MemoryManager.FileName : $"MEMORY.{persona}.md");
+            return _memoryDir is null ? null : MemoryManager.PathIn(_memoryDir, persona);
         return Path.Combine(persona is null ? SessionFolder! : Path.Combine(SessionFolder!, persona), SessionMemory, MemoryManager.FileName);
     }
 
@@ -485,8 +485,9 @@ public sealed class AgentSession
             return path => folders.Any(folder => ToolWorkingDirectory.IsWithin(path, folder))
                            || (memoryDir is not null && ToolWorkingDirectory.IsWithin(path, memoryDir) && MemoryFile(path));
         return path => ToolWorkingDirectory.IsWithin(path, home)
-                       || (folders.Append(memoryDir).Any(folder => folder is not null && ToolWorkingDirectory.IsWithin(path, folder)) &&
-                           MemoryFile(path) && Path.GetFileName(path).Split('.') is [_, var owner, _] && !owner.Equals(key, StringComparison.OrdinalIgnoreCase))
+                       || (memoryDir is not null && ToolWorkingDirectory.IsWithin(path, memoryDir) && MemoryFile(path) &&
+                           Path.GetRelativePath(memoryDir, path).Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) is [var owner, MemoryManager.Subfolder, _] &&
+                           !owner.Equals(key, StringComparison.OrdinalIgnoreCase))
                        || (root is not null && ToolWorkingDirectory.IsWithin(path, root) && SessionPrivate(Path.GetRelativePath(root, path), key));
     }
 

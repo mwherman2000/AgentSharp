@@ -4,8 +4,8 @@ using System.Text.RegularExpressions;
 namespace AgentSharpLib.Memory;
 
 /// <summary>
-/// Manages persistent memory: MEMORY.md, shared by every persona, and one MEMORY.&lt;persona&gt;.md beside it
-/// for what only that persona should see (<see cref="ForPersona"/>).
+/// Manages persistent memory: MEMORY.md, shared by every persona, and a &lt;persona&gt;/memory/MEMORY.md
+/// beneath its folder for what only that persona should see (<see cref="ForPersona"/>).
 /// The files are in the project directory unless <see cref="Folder"/> says otherwise (--memory-dir, or a session folder's own memory).
 /// This is a simplified version of Claude Code's memory system.
 /// Stores key facts, preferences, and context that persist across sessions.
@@ -23,13 +23,23 @@ public class MemoryManager
     private readonly string? _persona;   // null for the shared memory
 
     private string _memoryPath => _location.PathFor?.Invoke(_persona)
-        ?? Path.Combine(_location.Default, _persona is null ? FileName : $"MEMORY.{_persona}.md");
+        ?? PathIn(_location.Default, _persona);
 
     /// <summary>The name of the shared memory file, and of each file in a layout with a folder per persona.</summary>
     public const string FileName = "MEMORY.md";
 
+    /// <summary>The folder a persona's memory file is in, beneath the persona's own.</summary>
+    public const string Subfolder = "memory";
+
+    /// <summary>The memory file in <paramref name="folder"/>: MEMORY.md for the shared one (no persona), &lt;id&gt;/memory/MEMORY.md for a persona's.</summary>
+    public static string PathIn(string folder, string? persona) =>
+        persona is null ? Path.Combine(folder, FileName) : Path.Combine(folder, persona, Subfolder, FileName);
+
+    /// <summary>The file as messages name it, which says whose it is: "MEMORY.md" or "ray/memory/MEMORY.md".</summary>
+    public string DisplayName => _persona is null ? FileName : $"{_persona}/{Subfolder}/{FileName}";
+
     /// <summary>Asked at each use for the full path of a memory file, given the persona's id (null for the shared one). Null, or a null
-    /// answer, is the project directory: MEMORY.md and MEMORY.&lt;id&gt;.md.</summary>
+    /// answer, is the project directory: MEMORY.md and &lt;id&gt;/memory/MEMORY.md.</summary>
     public Func<string?, string?>? PathFor
     {
         get => _location.PathFor;

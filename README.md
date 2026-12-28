@@ -11,7 +11,7 @@ Point it at a project directory, give it a task in plain English, and it reads, 
 - **Tiered safety model** — read-only tools run automatically, write tools run and log, and destructive operations (`rm -rf`, `sudo`, force pushes, etc., detected by a shell command classifier) always prompt for approval.
 - **SSRF-hardened web fetch** — the web fetch tool blocks requests to private/internal network addresses.
 - **Multi-agent orchestration** — the primary agent can delegate sub-tasks to sub-agents via a dedicated orchestrator and tool.
-- **Persistent memory & sessions** — a per-project `MEMORY.md` shared by all personas, plus a `MEMORY.<persona>.md` for each, carries facts and preferences across runs (the newest 20,000 characters of each go into the prompt); conversations can be saved and reloaded by session ID.
+- **Persistent memory & sessions** — a per-project `MEMORY.md` shared by all personas, plus a `<persona>/memory/MEMORY.md` for each, carries facts and preferences across runs (the newest 20,000 characters of each go into the prompt); conversations can be saved and reloaded by session ID.
 - **Streaming by default** — token-by-token streaming responses, with a `/sync` toggle to fall back to non-streaming request/response for debugging or comparison.
 - **Interactive REPL or one-shot mode** — drive it conversationally or fire a single prompt and exit, ideal for scripting.
 
@@ -126,7 +126,7 @@ dotnet run --project AgentSharpApp
 | `/status` | Agent status, including the available superprompts |
 | `/model` | Show the current provider and model |
 | `/memory [clear [shared]]` | View memory; delete this persona's, or the shared one |
-| `/transcribe [name] [Qn] [--tools] [--thinking|--no-thinking] [--chain] [--memory] [--nohandoff]` | Write a Q&A transcript. `Qn` (or `Cn`, `Sn`...) begins it at that prompt; `En`, `Mn`, `Hn` and `Tn` begin at that record. Memories (recalled and saved) are left out unless you give `--memory`; thoughts are included (`--thinking`, the default) unless you give `--no-thinking`. `--chain` puts back the turns `/trim` dropped, from the sessions saved before each trim, and says if any can no longer be recovered. `--nohandoff` leaves out the `Handoff:` and `Return:` entries (heading and text; called conversations stay indented) and reduces runs of blank lines to one |
+| `/transcribe [name] [Qn] [--tools] [--thinking|--no-thinking] [--chain] [--memory] [--nohandoff]` | Write a Q&A transcript. `Qn` (or `Cn`, `Sn`...) begins it at that prompt; `En`, `Mn`, `Hn` and `Tn` begin at that record. Memories (recalled and saved) are left out unless you give `--memory`; thoughts are included (`--thinking`, the default) unless you give `--no-thinking`. `--chain` puts back the turns `/trim` dropped, from the sessions saved before each trim, and says if any can no longer be recovered. `--nohandoff` leaves out the `Handoff:` and `Return:` entries (heading and text; called conversations stay indented) and reduces runs of blank lines to one, and adds `-handoff` to the file name (`ray-transcript-handoff-<time>.docx`; `notes.md` becomes `notes-handoff.md`) |
 | `/request` | Toggle request trace |
 | `/history` | Toggle history trace |
 | `/tools` | Toggle tools trace |
@@ -180,7 +180,7 @@ c:\Pando\andy-session-...-v0.1\
 A new session, including after `/clear`, starts with none. The shared file is created when the conversation starts, and a persona's when it first takes part. `/load` copies the session folder into its next version, memory included, so the loaded version stays as it was.
 
 `--memory-dir <folder>` (or `AGENT_MEMORY_DIR`, or `memory_dir` in `config.json`) keeps memory in that folder instead, as `MEMORY.md` and
-`MEMORY.<id>.md`, shared by every session that uses it; `--memory-dir .` is the working directory. `--memory-dir pando` is the default.
+`<id>/memory/MEMORY.md`, shared by every session that uses it; `--memory-dir .` is the working directory. `--memory-dir pando` is the default.
 `/status` shows the files in use.
 
 In a `/call`, `--nomemory` keeps the earlier memories out of a persona's system prompt; it can still save new ones with `remember`. An answer asked for without memory or history also cannot read them with its tools: the output root (`c:\Pando`), `~/.agentsharp` and the `--memory-dir` memory files are withheld from `read_file`, `list_files`, `grep` and `edit_file`, except its own output folder, and it has no `run_shell`. Tools from MCP servers are not covered.
@@ -220,7 +220,7 @@ The `remember` tool saves entries to plain Markdown files in the working directo
 | File | Who sees it | `remember` scope |
 |---|---|---|
 | `MEMORY.md` | every persona | `shared` (default), for facts about you or the project |
-| `MEMORY.<persona>.md`, such as `MEMORY.andy.md` | that persona only | `persona`, for how it does its own work |
+| `<persona>/memory/MEMORY.md`, such as `andy/memory/MEMORY.md` | that persona only | `persona`, for how it does its own work |
 
 The model chooses the scope; say "remember this for everyone" or "just for you" to steer it.
 
@@ -243,6 +243,8 @@ The model chooses the scope; say "remember this for everyone" or "just for you" 
 **Upgrading.** An existing `MEMORY.md` is now the shared memory, so every persona still sees its newest
 entries. Before this change `/memory clear` deleted that file; it now takes `/memory clear shared`. Earlier
 versions sent only the first 2,000 characters, which left out nearly every entry once the file grew.
+A persona's memory in a `--memory-dir` folder used to be `MEMORY.<id>.md`. That file is no longer read:
+move it to `<id>/memory/MEMORY.md` in the same folder.
 
 The files are not covered by this repository's `.gitignore`, so check before committing if you run the agent
 in a source folder.

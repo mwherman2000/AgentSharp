@@ -16,6 +16,25 @@ public class TranscriptNoHandoffTests
         Assert.False(TranscriptOptions.Parse("notes.md", out _, out _)!.OmitHandoffs);
     }
 
+    [Theory]
+    [InlineData("notes", "notes-handoff")]
+    [InlineData("notes.md", "notes-handoff.md")]
+    [InlineData("notes.DOCX", "notes-handoff.DOCX")]
+    [InlineData("v1.2", "v1.2-handoff")]
+    [InlineData("notes-handoff.md", "notes-handoff.md")]
+    public void NoHandoff_AddsHandoffToTheFileName(string typed, string expected)
+    {
+        Assert.Equal(expected, new TranscriptOptions(OmitHandoffs: true).Named(typed));
+        Assert.Equal(typed, new TranscriptOptions().Named(typed));
+    }
+
+    [Fact]
+    public void DefaultKind_SaysHandoff_OnlyUnderNoHandoff()
+    {
+        Assert.Equal("transcript-handoff", new TranscriptOptions(OmitHandoffs: true).DefaultKind);
+        Assert.Equal("transcript", new TranscriptOptions().DefaultKind);
+    }
+
     [Fact]
     public void NoHandoff_LeavesOutHandoffAndReturnEntries_AndExtraBlankLines()
     {

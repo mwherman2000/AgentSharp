@@ -3,7 +3,7 @@
 **Done for called personas:** `/call --privatememory` (off by default). Left: the persona in charge and its sub-agents, whether it
 should be the default, and MCP tools.
 
-A persona's private memory is `<session>\<id>\memory\MEMORY.md` (or `MEMORY.<id>.md` in `--memory-dir`). It is not put in any other
+A persona's private memory is `<session>\<id>\memory\MEMORY.md` (the same layout in `--memory-dir`). It is not put in any other
 persona's prompt, but another persona can open the file with `read_file`, `grep` or `run_shell`.
 
 Only an answer asked for without memory or history is stopped (`ToolWorkingDirectory.Withhold`). With `/call --blind_first`, later

@@ -107,19 +107,22 @@ public class MemoryDirTests : IDisposable
         Assert.False(ToolWorkingDirectory.Restricted);
     }
 
-    [Fact]
-    public async Task PrivateMemory_KeepsOtherPersonasMemoryFromACalledOne_AndOnlyTheirs()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PrivateMemory_KeepsOtherPersonasMemoryFromACalledOne_AndOnlyTheirs(bool namedFolder)
     {
         var llm = new FakeStreamingLlmClient()
             .Enqueue(new ToolUseStart("t1", "remember"), new ToolInputDelta("{\"entry\":\"RAY-SECRET\",\"scope\":\"persona\"}"), new ToolUseEnd(), new StreamDone("tool_use"))
             .Enqueue(new TextDelta("saved"), new StreamDone("end_turn"));
         var session = await new AgentBuilder().WithLlmClient(llm).WithoutProjectScan().WithSuperPrompt("andy")
-            .WithSessionManager(new SessionManager(Path.Combine(_root, "out"))).BuildAsync();
+            .WithSessionManager(new SessionManager(Path.Combine(_root, "out"))).WithOptions(new AgentOptions { MemoryDir = namedFolder ? Path.Combine(_root, "chosen") : null }).BuildAsync();
         await session.CallWithToolAsync(["ray"], "one");
-        var folder = session.SessionFolder!;
-        File.AppendAllText(Shared(folder), "SHARED-FACT\n");
+        var folder = namedFolder ? Path.Combine(_root, "chosen") : session.SessionFolder!;
+        var sharedFile = namedFolder ? Path.Combine(folder, "MEMORY.md") : Shared(folder);
+        File.AppendAllText(sharedFile, "SHARED-FACT\n");
         var id = 1;
-        foreach (var path in new[] { Own(folder, "ray"), Shared(folder) })
+        foreach (var path in new[] { Own(folder, "ray"), sharedFile })
             llm.Enqueue(new ToolUseStart($"r{++id}", "read_file"), new ToolInputDelta(System.Text.Json.JsonSerializer.Serialize(new { path })), new ToolUseEnd(), new StreamDone("tool_use"));
         llm.Enqueue(new TextDelta("done"), new StreamDone("end_turn"));
 
@@ -218,7 +221,7 @@ public class MemoryDirTests : IDisposable
         session.Restore(new AgentSharpLib.Agent.ConversationHistory(), state: new SessionState { SessionFolder = SessionWithMemory() });
 
         Assert.Equal(Path.Combine(chosen, "MEMORY.md"), session.Memory!.FilePath);
-        Assert.Equal(Path.Combine(chosen, "MEMORY.ray.md"), session.Memory.ForPersona("ray").FilePath);
+        Assert.Equal(Own(chosen, "ray"), session.Memory.ForPersona("ray").FilePath);
         Assert.DoesNotContain("SHARED-ENTRY", session.SystemPrompt);
     }
 

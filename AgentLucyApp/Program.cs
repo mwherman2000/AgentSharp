@@ -381,8 +381,9 @@ while (running)
                     break;
                 }
                 // No name given: <persona>-transcript-<date, 24-hour time, zone>.docx, like the transcript /save writes.
-                if (transcriptName.Length == 0)
-                    transcriptName = lucy.SaveName("transcript") + ".docx";
+                transcriptName = transcriptName.Length == 0
+                    ? lucy.SaveName(transcriptOptions.DefaultKind) + ".docx"
+                    : transcriptOptions.Named(transcriptName);
                 if (ConversationTranscript.PathFor(lucy.TranscriptFolder, transcriptName) is { } target && File.Exists(target)
                     && !ConfirmOverwrite(Path.GetFileName(target)))
                     Console.WriteLine("Transcript cancelled; nothing was changed.");
@@ -807,7 +808,7 @@ void HandleMemory(string? argument)
         Console.WriteLine("Usage: /memory [clear [shared]]");
         return;
     }
-    var name = Path.GetFileName(target.FilePath);
+    var name = target.DisplayName;
     var cleared = target.Clear();
     if (cleared) lucy.History.AddCommand($"/memory {argument}");
     Console.WriteLine(cleared ? $"Cleared {name}." : $"{name} has nothing to clear.");
@@ -876,7 +877,7 @@ static void PrintHelp(string agentName)
           /transcribe [name] [Qn] [--tools] [--thinking|--no-thinking] [--chain] [--memory] [--nohandoff]
                                             Write a Q&A transcript (<name>.md, or <name>.docx);
                                             --tools adds tool calls and results, --thinking (default) keeps thoughts, --no-thinking omits,
-                                            --chain adds the turns /trim dropped, --memory includes memories, --nohandoff drops Handoff: and Return: entries and extra blank lines,
+                                            --chain adds the turns /trim dropped, --memory includes memories, --nohandoff drops Handoff: and Return: entries and extra blank lines (/transcribe also adds -handoff to the file name),
                                             Qn (or Cn, Sn...) begins at that prompt
           /abort, /exit --abort              Quit at once without the save /exit does: no checkpoint, session or transcript
           /exit, /quit, /q                  Do a /save (checkpoint, session and .docx transcript), then quit; if the save fails it stays (retry, or Ctrl+C at the prompt to quit without saving)

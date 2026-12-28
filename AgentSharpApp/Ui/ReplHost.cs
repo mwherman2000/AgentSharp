@@ -990,8 +990,8 @@ public class ReplHost
                     var cleared = target.Clear();
                     if (cleared) _session.History.AddCommand($"/memory {command.Argument}");
                     AnsiConsole.MarkupLine(cleared
-                        ? $"[green]Cleared {Markup.Escape(Path.GetFileName(target.FilePath))}.[/]"
-                        : $"[dim]{Markup.Escape(Path.GetFileName(target.FilePath))} has nothing to clear.[/]");
+                        ? $"[green]Cleared {Markup.Escape(target.DisplayName)}.[/]"
+                        : $"[dim]{Markup.Escape(target.DisplayName)} has nothing to clear.[/]");
                 }
                 else if (command.Argument is not null)
                     AnsiConsole.MarkupLine("[yellow]Usage: /memory [[clear [[shared]]]][/]");
@@ -1001,7 +1001,7 @@ public class ReplHost
                     foreach (var file in new[] { shared, own }.Distinct())
                     {
                         if (file.Read() is not { } mem) continue;
-                        AnsiConsole.Write(new Panel(Markup.Escape(mem)).Header(Markup.Escape(Path.GetFileName(file.FilePath))));
+                        AnsiConsole.Write(new Panel(Markup.Escape(mem)).Header(Markup.Escape(file.DisplayName)));
                         found = true;
                     }
                     if (!found)
@@ -1017,8 +1017,9 @@ public class ReplHost
                     break;
                 }
                 // No name given: ray-transcript-<date, 24-hour time, zone>.docx, like the transcript /save writes.
-                if (transcriptName.Length == 0)
-                    transcriptName = _session.SaveName("transcript") + ".docx";
+                transcriptName = transcriptName.Length == 0
+                    ? _session.SaveName(transcriptOptions.DefaultKind) + ".docx"
+                    : transcriptOptions.Named(transcriptName);
                 var transcriptTarget = ConversationTranscript.PathFor(_session.TranscriptFolder, transcriptName);
                 if (transcriptTarget is not null && File.Exists(transcriptTarget)
                     && !AnsiConsole.Confirm($"[yellow]{Markup.Escape(Path.GetFileName(transcriptTarget))} already exists. Overwrite?[/]", defaultValue: false))

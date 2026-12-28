@@ -346,14 +346,14 @@ public class AgentBuilderTests
             .WithSuperPrompt("andy").BuildAsync();
 
         async Task<string> File(string label) =>
-            Path.GetFileName((await StatusReport.BuildAsync(session)).Single(r => r.Label == label).Value);
+            Path.GetRelativePath(Directory.GetCurrentDirectory(), (await StatusReport.BuildAsync(session)).Single(r => r.Label == label).Value);
 
-        Assert.Equal("MEMORY.andy.md", await File("Pando Intellectual memory"));
+        Assert.Equal(Path.Combine("andy", "memory", "MEMORY.md"), await File("Pando Intellectual memory"));
         Assert.Equal("MEMORY.md", await File("Shared memory"));
 
         session.Handoff("ray");
 
-        Assert.Equal("MEMORY.ray.md", await File("Pando Intellectual memory"));
+        Assert.Equal(Path.Combine("ray", "memory", "MEMORY.md"), await File("Pando Intellectual memory"));
     }
 
     [Fact]

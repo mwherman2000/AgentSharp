@@ -20,6 +20,21 @@ public sealed record TranscriptOptions(bool IncludeThinking = true, bool Include
 {
     public const string Usage = "/transcribe [name] [Qn] [--tools] [--thinking|--no-thinking] [--chain] [--memory] [--nohandoff]";
 
+    /// <summary>The kind in the name of a /transcribe file given no name ("ray-transcript-handoff-&lt;time&gt;").</summary>
+    public string DefaultKind => OmitHandoffs ? "transcript-handoff" : "transcript";
+
+    /// <summary>A file name typed to /transcribe, with "-handoff" added before its .md or .docx extension under --nohandoff, unless
+    /// it already ends that way.</summary>
+    public string Named(string name)
+    {
+        if (!OmitHandoffs || Path.GetFileName(name).Length == 0) return name;
+        var extension = Path.GetExtension(name);
+        if (!extension.Equals(".md", StringComparison.OrdinalIgnoreCase) && !extension.Equals(".docx", StringComparison.OrdinalIgnoreCase))
+            extension = "";
+        var stem = name[..^extension.Length];
+        return stem.EndsWith("-handoff", StringComparison.OrdinalIgnoreCase) ? name : $"{stem}-handoff{extension}";
+    }
+
     /// <summary>
     /// Splits a /transcribe argument into the file name and its flags. Flags may appear
     /// anywhere; everything else is rejoined as the name. Returns null (with
