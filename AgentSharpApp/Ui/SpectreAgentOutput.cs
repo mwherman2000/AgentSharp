@@ -37,7 +37,7 @@ public sealed class SpectreAgentOutput : IAgentOutput
         AnsiConsole.MarkupLine($"[dim]{Markup.Escape(message)}[/]");
 
     public void Warning(string message) =>
-        AnsiConsole.MarkupLine($"[yellow]{Markup.Escape(message)}[/]");
+        AnsiConsole.MarkupLine($"[orange1]{Markup.Escape(message)}[/]");
 
     // Echoed like a typed prompt ("21 sys> ..."), but yellow (loop nudge) or cyan (checkpoint).
     // A prompt put to a persona by a handoff or a call is shown with that persona's name, as a typed one is ("12 Angie Pando> ...").

@@ -60,7 +60,7 @@ internal class Program
             // ./.agentsharp/superprompts, rescanned whenever one is added, changed or deleted ---
             using var personaWatcher = PersonaRegistry.WatchAndReport(Directory.GetCurrentDirectory(),
                 what => AnsiConsole.MarkupLine("[grey]" + Markup.Escape(what) + "[/]"),
-                warning => AnsiConsole.MarkupLine("[yellow]" + Markup.Escape(warning) + "[/]"));
+                warning => AnsiConsole.MarkupLine("[orange1]" + Markup.Escape(warning) + "[/]"));
 
             // --- Agent (LLM client, tools, approval, memory, sub-agents, project scan) ---
             // Output and approval are the only terminal-specific pieces; everything

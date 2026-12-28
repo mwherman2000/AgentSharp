@@ -144,7 +144,7 @@ public class ReplHost
         if (problem is null)
             AnsiConsole.MarkupLine("[dim]Web search: OK[/]");
         else
-            AnsiConsole.MarkupLine($"[yellow]Web search is unavailable: DuckDuckGo (https://html.duckduckgo.com) check failed ({Markup.Escape(problem)}).[/]");
+            AnsiConsole.MarkupLine($"[orange1]Web search is unavailable: DuckDuckGo (https://html.duckduckgo.com) check failed ({Markup.Escape(problem)}).[/]");
     }
 
     /// <summary>
@@ -152,12 +152,18 @@ public class ReplHost
     /// recorded in the history. Returns false if the turn was interrupted or failed.
     /// </summary>
     /// <summary>Run a /call, interruptible like a turn. Control is back with the caller afterwards whatever happens; an interrupted call leaves no half-written turn behind.</summary>
+    private static bool IsUnknownOption(string error) => error.StartsWith("Unknown option", StringComparison.Ordinal);
+
+    // Orange for a mistyped option; yellow for the other things said in place of running the command.
+    private static string OptionErrorColor(string error) => IsUnknownOption(error) ? "orange1" : "yellow";
+
     private async Task<bool> RunCallAsync(string? argument, CancellationToken ct)
     {
         // /call <persona list> <prompt>: each listed persona (or group) answers the prompt, independently and at the same time; control stays with this one.
         if (!CallRequest.TryParse(argument, PersonaRegistry.Current, out var request, out var callError))
         {
-            if (callError is not null) AnsiConsole.MarkupLine($"[red]Error:[/] {Markup.Escape(callError)}");
+            if (callError is not null && IsUnknownOption(callError)) AnsiConsole.MarkupLine($"[orange1]Error: {Markup.Escape(callError)}[/]");
+            else if (callError is not null) AnsiConsole.MarkupLine($"[red]Error:[/] {Markup.Escape(callError)}");
             else AnsiConsole.MarkupLine("[yellow]Usage:[/] /call [[--noparallel]] <persona> [[<persona> ...]] <prompt> (personas are nicknames or aliases; the prompt is everything after the last one). Groups: " + Markup.Escape(string.Join(", ", PersonaGroups.Names)));
             return false;
         }
@@ -427,7 +433,7 @@ public class ReplHost
         var saveOptions = TranscriptOptions.Parse(argument ?? "", out var saveId, out var saveError);
         if (saveOptions is null)
         {
-            AnsiConsole.MarkupLine($"[yellow]{Markup.Escape(saveError!)} Usage: /save [[id]] [[--tools]] [[--thinking|--no-thinking]] [[--chain]] [[--memory]] [[--nohandoff]][/]");
+            AnsiConsole.MarkupLine($"[{OptionErrorColor(saveError!)}]{Markup.Escape(saveError!)} Usage: /save [[id]] [[--tools]] [[--thinking|--no-thinking]] [[--chain]] [[--memory]] [[--nohandoff]][/]");
             return false;
         }
         // Saving under a name that is already taken replaces that session and its transcript for good, so
@@ -447,10 +453,10 @@ public class ReplHost
             // (e.g. the context is full) still left the marker in the history: save anyway.
             if (_session.History.Count <= historyBeforeCheckpoint)
             {
-                AnsiConsole.MarkupLine("[yellow]Checkpoint did not complete; session not saved.[/]");
+                AnsiConsole.MarkupLine("[orange1]Checkpoint did not complete; session not saved.[/]");
                 return false;
             }
-            AnsiConsole.MarkupLine("[yellow]Checkpoint failed; saving the session anyway.[/]");
+            AnsiConsole.MarkupLine("[orange1]Checkpoint failed; saving the session anyway.[/]");
         }
         // /exit: the status goes on the record after the checkpoint, so it is in the files written next.
         // It is printed last, after the abstract, summary and key points (below).
@@ -501,7 +507,7 @@ public class ReplHost
         {
             var (summary, error) = await _session.SummarizeForTranscriptAsync(ct);
             if (summary is null)
-                AnsiConsole.MarkupLine($"[yellow]No abstract, summary or key points in the transcript: {Markup.Escape(error ?? "unknown reason")}.[/]");
+                AnsiConsole.MarkupLine($"[orange1]No abstract, summary or key points in the transcript: {Markup.Escape(error ?? "unknown reason")}.[/]");
             return summary;
         }
         catch (OperationCanceledException)
@@ -585,7 +591,7 @@ public class ReplHost
                 if (_session.History.HasConversation
                     && !await SaveAsync(null, ct, recordStatus: true, checkpoint: !alreadySaved))
                 {
-                    AnsiConsole.MarkupLine("[yellow]Not exiting: the session was not saved. Type /exit to try again, or press Ctrl+C at the prompt to quit without saving.[/]");
+                    AnsiConsole.MarkupLine("[orange1]Not exiting: the session was not saved. Type /exit to try again, or press Ctrl+C at the prompt to quit without saving.[/]");
                     break;
                 }
                 return false;
@@ -671,10 +677,10 @@ public class ReplHost
                     // Skipped when there is nothing to keep. A failed save stops the clear, which would otherwise lose the history.
                     if (_session.History.HasConversation && _session.AutoSave("clear", withTranscript: true) is { } clearSaved)
                     {
-                        AnsiConsole.MarkupLine(clearSaved.Error is null ? $"[green]{Markup.Escape(clearSaved.Describe())}[/]" : $"[yellow]{Markup.Escape(clearSaved.Describe())}[/]");
+                        AnsiConsole.MarkupLine(clearSaved.Error is null ? $"[green]{Markup.Escape(clearSaved.Describe())}[/]" : $"[orange1]{Markup.Escape(clearSaved.Describe())}[/]");
                         if (!clearSaved.Saved)
                         {
-                            AnsiConsole.MarkupLine("[yellow]Not cleared: the conversation was not saved. Use /save, then /clear.[/]");
+                            AnsiConsole.MarkupLine("[orange1]Not cleared: the conversation was not saved. Use /save, then /clear.[/]");
                             break;
                         }
                     }
@@ -782,7 +788,7 @@ public class ReplHost
                 // Saved before (with a transcript) and after (without), automatically: no checkpoint prompt, no model call.
                 var outcome = _session.Compact(compactPercent, compactDropOldest, commandText: $"/trim {command.Argument}".TrimEnd());   // recorded as the caller's prompt
                 if (outcome.Before is { } savedBefore)
-                    AnsiConsole.MarkupLine(savedBefore.Error is null ? $"[green]{Markup.Escape(savedBefore.Describe())}[/]" : $"[yellow]{Markup.Escape(savedBefore.Describe())}[/]");
+                    AnsiConsole.MarkupLine(savedBefore.Error is null ? $"[green]{Markup.Escape(savedBefore.Describe())}[/]" : $"[orange1]{Markup.Escape(savedBefore.Describe())}[/]");
                 if (outcome.Result is not { } trimmed)
                 {
                     AnsiConsole.MarkupLine("[red]Trim cancelled:[/] the session could not be saved first, so nothing was dropped.");
@@ -792,7 +798,7 @@ public class ReplHost
                     ? $"[yellow]{Markup.Escape(trimmed.DescribeNothingDropped())}[/]"
                     : $"[yellow]Trimmed:[/] dropped the {trimmed.TurnsDropped} oldest turns, kept {trimmed.TurnsKept}; {(trimmed.Calibrated ? "calibrated" : "estimated")} tokens {trimmed.TokensBefore:N0} -> {trimmed.TokensAfter:N0}. The next request re-writes the prompt cache (~{trimmed.TokensAfter:N0} tokens at the cache-write price), so trim less often rather than more. The dropped turns are in the session saved before the trim.");
                 if (outcome.After is { } savedAfter)
-                    AnsiConsole.MarkupLine(savedAfter.Error is null ? $"[green]{Markup.Escape(savedAfter.Describe())}[/]" : $"[yellow]{Markup.Escape(savedAfter.Describe())}[/]");
+                    AnsiConsole.MarkupLine(savedAfter.Error is null ? $"[green]{Markup.Escape(savedAfter.Describe())}[/]" : $"[orange1]{Markup.Escape(savedAfter.Describe())}[/]");
                 break;
 
             case CommandType.Save:
@@ -846,10 +852,10 @@ public class ReplHost
                 if (_session.History.HasConversation
                     && _session.AutoSave("load", withTranscript: true) is { } loadSaved)
                 {
-                    AnsiConsole.MarkupLine(loadSaved.Error is null ? $"[green]{Markup.Escape(loadSaved.Describe())}[/]" : $"[yellow]{Markup.Escape(loadSaved.Describe())}[/]");
+                    AnsiConsole.MarkupLine(loadSaved.Error is null ? $"[green]{Markup.Escape(loadSaved.Describe())}[/]" : $"[orange1]{Markup.Escape(loadSaved.Describe())}[/]");
                     if (!loadSaved.Saved)
                     {
-                        AnsiConsole.MarkupLine("[yellow]Not loaded: the current conversation was not saved. Use /save, then /load.[/]");
+                        AnsiConsole.MarkupLine("[orange1]Not loaded: the current conversation was not saved. Use /save, then /load.[/]");
                         break;
                     }
                 }
@@ -940,7 +946,7 @@ public class ReplHost
                     var (summarized, summarizeError) = await _session.SummarizeForTranscriptAsync(ct, command.Argument);
                     if (summarized is null)
                     {
-                        AnsiConsole.MarkupLine($"[yellow]No summary: {Markup.Escape(summarizeError ?? "unknown reason")}.[/]");
+                        AnsiConsole.MarkupLine($"[orange1]No summary: {Markup.Escape(summarizeError ?? "unknown reason")}.[/]");
                         break;
                     }
                     AnsiConsole.MarkupLine("[bold]Summary[/]");
@@ -965,7 +971,7 @@ public class ReplHost
                     var (abstractSummary, abstractError) = await _session.SummarizeForTranscriptAsync(ct);
                     if (abstractSummary is null)
                     {
-                        AnsiConsole.MarkupLine($"[yellow]No abstract, summary or key points: {Markup.Escape(abstractError ?? "unknown reason")}.[/]");
+                        AnsiConsole.MarkupLine($"[orange1]No abstract, summary or key points: {Markup.Escape(abstractError ?? "unknown reason")}.[/]");
                         break;
                     }
                     PrintSummary(abstractSummary);
@@ -1013,7 +1019,7 @@ public class ReplHost
                 var transcriptOptions = TranscriptOptions.Parse(command.Argument ?? "", out var transcriptName, out var transcriptError, allowStart: true);
                 if (transcriptOptions is null)
                 {
-                    AnsiConsole.MarkupLine($"[yellow]{Markup.Escape(transcriptError!)} Usage: {Markup.Escape(TranscriptOptions.Usage)}[/]");
+                    AnsiConsole.MarkupLine($"[{OptionErrorColor(transcriptError!)}]{Markup.Escape(transcriptError!)} Usage: {Markup.Escape(TranscriptOptions.Usage)}[/]");
                     break;
                 }
                 // No name given: ray-transcript-<date, 24-hour time, zone>.docx, like the transcript /save writes.
@@ -1034,7 +1040,7 @@ public class ReplHost
                 break;
 
             case CommandType.Unknown:
-                AnsiConsole.MarkupLine($"[yellow]Unknown command: /{command.Argument}. Type /help for available commands.[/]");
+                AnsiConsole.MarkupLine($"[orange1]Unknown command: /{Markup.Escape(command.Argument ?? "")}. Type /help for available commands.[/]");
                 break;
         }
 
@@ -1365,7 +1371,7 @@ public class ReplHost
     private void WriteContextWarning()
     {
         if (_session.Loop.ContextWarningForPrompt() is { } contextWarning)
-            AnsiConsole.MarkupLine($"\n[yellow]{Markup.Escape(contextWarning)}[/]");
+            AnsiConsole.MarkupLine($"\n[orange1]{Markup.Escape(contextWarning)}[/]");
     }
 
     private void WritePromptPrefix() =>
