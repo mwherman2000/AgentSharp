@@ -57,7 +57,7 @@ public class MemoryManagerTests : IDisposable
 
         Assert.Null(_manager.Read());
         Assert.Null(_manager.ForPersona("andy").Read());
-        Assert.EndsWith(Path.Combine("ray", "memory", "MEMORY.md"), _manager.ForPersona("Ray").FilePath);
+        Assert.EndsWith(Path.Combine("memory", "ray", "MEMORY.md"), _manager.ForPersona("Ray").FilePath);
         Assert.Same(_manager, _manager.ForPersona(""));
     }
 

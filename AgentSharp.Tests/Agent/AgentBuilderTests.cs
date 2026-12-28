@@ -348,12 +348,12 @@ public class AgentBuilderTests
         async Task<string> File(string label) =>
             Path.GetRelativePath(Directory.GetCurrentDirectory(), (await StatusReport.BuildAsync(session)).Single(r => r.Label == label).Value);
 
-        Assert.Equal(Path.Combine("andy", "memory", "MEMORY.md"), await File("Pando Intellectual memory"));
+        Assert.Equal(Path.Combine("memory", "andy", "MEMORY.md"), await File("Pando Intellectual memory"));
         Assert.Equal("MEMORY.md", await File("Shared memory"));
 
         session.Handoff("ray");
 
-        Assert.Equal(Path.Combine("ray", "memory", "MEMORY.md"), await File("Pando Intellectual memory"));
+        Assert.Equal(Path.Combine("memory", "ray", "MEMORY.md"), await File("Pando Intellectual memory"));
     }
 
     [Fact]

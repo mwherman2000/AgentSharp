@@ -11,7 +11,7 @@ Point it at a project directory, give it a task in plain English, and it reads, 
 - **Tiered safety model** — read-only tools run automatically, write tools run and log, and destructive operations (`rm -rf`, `sudo`, force pushes, etc., detected by a shell command classifier) always prompt for approval.
 - **SSRF-hardened web fetch** — the web fetch tool blocks requests to private/internal network addresses.
 - **Multi-agent orchestration** — the primary agent can delegate sub-tasks to sub-agents via a dedicated orchestrator and tool.
-- **Persistent memory & sessions** — a per-project `MEMORY.md` shared by all personas, plus a `<persona>/memory/MEMORY.md` for each, carries facts and preferences across runs (the newest 20,000 characters of each go into the prompt); conversations can be saved and reloaded by session ID.
+- **Persistent memory & sessions** — a per-project `MEMORY.md` shared by all personas, plus a `memory/<persona>/MEMORY.md` for each, carries facts and preferences across runs (the newest 20,000 characters of each go into the prompt); conversations can be saved and reloaded by session ID.
 - **Streaming by default** — token-by-token streaming responses, with a `/sync` toggle to fall back to non-streaming request/response for debugging or comparison.
 - **Interactive REPL or one-shot mode** — drive it conversationally or fire a single prompt and exit, ideal for scripting.
 
@@ -173,15 +173,17 @@ Each conversation has its own memory, in its session folder:
 ```
 c:\Pando\andy-session-...-v0.1\
   memory\MEMORY.md          shared: every Pando Intellectual reads it
-  andy\memory\MEMORY.md     Andy's own
-  ray\memory\MEMORY.md      Ray's own, whether Ray is in charge or was called
+  memory\andy\MEMORY.md     Andy's own
+  memory\ray\MEMORY.md      Ray's own, whether Ray is in charge or was called
 ```
 
 A new session, including after `/clear`, starts with none. The shared file is created when the conversation starts, and a persona's when it first takes part. `/load` copies the session folder into its next version, memory included, so the loaded version stays as it was.
 
 `--memory-dir <folder>` (or `AGENT_MEMORY_DIR`, or `memory_dir` in `config.json`) keeps memory in that folder instead, as `MEMORY.md` and
-`<id>/memory/MEMORY.md`, shared by every session that uses it; `--memory-dir .` is the working directory. `--memory-dir pando` is the default.
+`memory/<id>/MEMORY.md`, shared by every session that uses it; `--memory-dir .` is the working directory. `--memory-dir pando` is the default.
 `/status` shows the files in use.
+
+All `/call` options, common combinations and a worked example are in [docs/CALL.md](docs/CALL.md).
 
 In a `/call`, `--nomemory` keeps the earlier memories out of a persona's system prompt; it can still save new ones with `remember`. An answer asked for without memory or history also cannot read them with its tools: the output root (`c:\Pando`), `~/.agentsharp` and the `--memory-dir` memory files are withheld from `read_file`, `list_files`, `grep` and `edit_file`, except its own output folder, and it has no `run_shell`. Tools from MCP servers are not covered.
 
@@ -220,7 +222,7 @@ The `remember` tool saves entries to plain Markdown files in the working directo
 | File | Who sees it | `remember` scope |
 |---|---|---|
 | `MEMORY.md` | every persona | `shared` (default), for facts about you or the project |
-| `<persona>/memory/MEMORY.md`, such as `andy/memory/MEMORY.md` | that persona only | `persona`, for how it does its own work |
+| `memory/<persona>/MEMORY.md`, such as `memory/andy/MEMORY.md` | that persona only | `persona`, for how it does its own work |
 
 The model chooses the scope; say "remember this for everyone" or "just for you" to steer it.
 
@@ -243,8 +245,8 @@ The model chooses the scope; say "remember this for everyone" or "just for you" 
 **Upgrading.** An existing `MEMORY.md` is now the shared memory, so every persona still sees its newest
 entries. Before this change `/memory clear` deleted that file; it now takes `/memory clear shared`. Earlier
 versions sent only the first 2,000 characters, which left out nearly every entry once the file grew.
-A persona's memory in a `--memory-dir` folder used to be `MEMORY.<id>.md`. That file is no longer read:
-move it to `<id>/memory/MEMORY.md` in the same folder.
+A persona's memory used to be `<id>/memory/MEMORY.md` in a session folder and `MEMORY.<id>.md` in a `--memory-dir`
+folder. Neither is read now: move it to `memory/<id>/MEMORY.md` in the same folder.
 
 The files are not covered by this repository's `.gitignore`, so check before committing if you run the agent
 in a source folder.

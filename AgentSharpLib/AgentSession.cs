@@ -273,19 +273,19 @@ public sealed class AgentSession
     private readonly string? _memoryDir;
 
     /// <summary>Where a persona's memory file is now (no persona: the shared one), or null for the project directory. By default, and
-    /// with --memory-dir pando, it is in the session folder: memory\MEMORY.md for the shared one and {id}\memory\MEMORY.md for a
-    /// persona's, however it was reached. --memory-dir with a folder keeps MEMORY.md and {id}\memory\MEMORY.md there.</summary>
+    /// with --memory-dir pando, it is in the session folder: memory\MEMORY.md for the shared one and memory\{id}\MEMORY.md for a
+    /// persona's, however it was reached. --memory-dir with a folder keeps MEMORY.md and memory\{id}\MEMORY.md there.</summary>
     private string? MemoryPath(string? persona)
     {
         if (!SessionMemoryInUse)
             return _memoryDir is null ? null : MemoryManager.PathIn(_memoryDir, persona);
-        return Path.Combine(persona is null ? SessionFolder! : Path.Combine(SessionFolder!, persona), SessionMemory, MemoryManager.FileName);
+        return persona is null ? Path.Combine(SessionFolder!, SessionMemory, MemoryManager.FileName) : MemoryManager.PathIn(SessionFolder!, persona);
     }
 
     private bool SessionMemoryInUse =>
         Sessions is not null && (_memoryDir is null || string.Equals(_memoryDir, AgentOptions.SessionMemoryDir, StringComparison.OrdinalIgnoreCase));
 
-    private const string SessionMemory = "memory";
+    private const string SessionMemory = MemoryManager.Subfolder;
 
     /// <summary>Where memory is kept, in --memory-dir's words, for /status.</summary>
     internal string DescribeMemoryFolder() =>
@@ -486,12 +486,12 @@ public sealed class AgentSession
                            || (memoryDir is not null && ToolWorkingDirectory.IsWithin(path, memoryDir) && MemoryFile(path));
         return path => ToolWorkingDirectory.IsWithin(path, home)
                        || (memoryDir is not null && ToolWorkingDirectory.IsWithin(path, memoryDir) && MemoryFile(path) &&
-                           Path.GetRelativePath(memoryDir, path).Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) is [var owner, MemoryManager.Subfolder, _] &&
+                           Path.GetRelativePath(memoryDir, path).Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) is [MemoryManager.Subfolder, var owner, _] &&
                            !owner.Equals(key, StringComparison.OrdinalIgnoreCase))
                        || (root is not null && ToolWorkingDirectory.IsWithin(path, root) && SessionPrivate(Path.GetRelativePath(root, path), key));
     }
 
-    // Under the output root, for --privatememory: another persona's memory folder (<session>/<id>/memory; <session>/memory is shared),
+    // Under the output root, for --privatememory: another persona's memory folder (<session>/memory/<id>; <session>/memory/MEMORY.md is shared),
     // and a session folder's history and transcripts.
     private static bool SessionPrivate(string relative, string key)
     {
@@ -501,7 +501,8 @@ public sealed class AgentSession
         var rest = parts[(session + 1)..];
         if (rest is ["history", ..]) return true;
         if (rest.Length == 1) return Path.GetExtension(rest[0]).ToLowerInvariant() is ".md" or ".docx" or ".json";   // saves and transcripts
-        return rest is [var id, "memory", ..] && !id.Equals(key, StringComparison.OrdinalIgnoreCase);
+        return rest is [SessionMemory, var id, ..] && !id.Equals(MemoryManager.FileName, StringComparison.OrdinalIgnoreCase)
+                                                && !id.Equals(key, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>The group (world, women, ...) whose personas, leaving out the caller, are exactly those called, or null.</summary>

@@ -17,7 +17,7 @@ public class MemoryDirTests : IDisposable
             .WithSessionManager(new SessionManager(Path.Combine(_root, "out"))).BuildAsync();
 
     private static string Shared(string session) => Path.Combine(session, "memory", "MEMORY.md");
-    private static string Own(string session, string id) => Path.Combine(session, id, "memory", "MEMORY.md");
+    private static string Own(string session, string id) => Path.Combine(session, "memory", id, "MEMORY.md");
 
     // A saved session folder holding one shared entry and one of Ray's.
     private string SessionWithMemory()
