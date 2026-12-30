@@ -160,7 +160,10 @@ public class ReplHost
     private async Task<bool> RunCallAsync(string? argument, CancellationToken ct)
     {
         // /call <persona list> <prompt>: each listed persona (or group) answers the prompt, independently and at the same time; control stays with this one.
-        if (!CallRequest.TryParse(argument, PersonaRegistry.Current, out var request, out var callError))
+        var resume = string.Equals(argument?.Trim(), CallRequest.Resume, StringComparison.OrdinalIgnoreCase);
+        CallRequest? request = null;
+        string? callError = null;
+        if (!resume && !CallRequest.TryParse(argument, PersonaRegistry.Current, out request, out callError))
         {
             if (callError is not null && IsUnknownOption(callError)) AnsiConsole.MarkupLine($"[orange1]Error: {Markup.Escape(callError)}[/]");
             else if (callError is not null) AnsiConsole.MarkupLine($"[red]Error:[/] {Markup.Escape(callError)}");
@@ -171,8 +174,13 @@ public class ReplHost
         var historyCountBeforeCall = _session.History.Count;
         try
         {
-            await _session.CallWithToolAsync(request!.Personas, request.Prompt, _turnCts.Token, request.Parallel, request.Isolation, request.Referral, request.Ordered, "/call " + argument);
+            if (resume) await _session.ResumeCallAsync(_turnCts.Token, "/call " + argument);
+            else await _session.CallWithToolAsync(request!.Personas, request.Prompt, _turnCts.Token, request.Parallel, request.Isolation, request.Referral, request.Ordered, "/call " + argument);
             return true;
+        }
+        catch (CallInterruptedException ex)
+        {
+            AnsiConsole.MarkupLine($"\n[yellow]{Markup.Escape(ex.Message)}[/]");
         }
         catch (OperationCanceledException)
         {
@@ -274,6 +282,11 @@ public class ReplHost
         {
             await _session.SendAsync(input, _turnCts.Token, kind);
             return true;
+        }
+        catch (CallInterruptedException ex)
+        {
+            // A call the model made: the turn and the finished answers stay.
+            AnsiConsole.MarkupLine($"\n[yellow]{Markup.Escape(ex.Message)}[/]");
         }
         catch (OperationCanceledException)
         {
@@ -425,7 +438,8 @@ public class ReplHost
     private (string Id, TranscriptOptions Options, ConversationHistory History, int Count, TranscriptSummary? Summary)? _lastSave;
 
     /// <summary>/save: a checkpoint turn, then the session and its .docx transcript. <paramref name="argument"/> is
-    /// "[id] [--tools] [--no-thinking] [--chain] [--memory]"; with no id the name is "&lt;persona&gt;-saved-&lt;time&gt;". Also what /exit does.</summary>
+    /// "[id] [--tools] [--no-thinking] [--chain] [--memory]"; with no id the name is "&lt;persona&gt;-saved-&lt;time&gt;". Also what /exit does, naming the files
+    /// "&lt;persona&gt;-exit-&lt;time&gt;".</summary>
     private async Task<bool> SaveAsync(string? argument, CancellationToken ct, bool recordStatus = false, bool checkpoint = true)
     {
         // The transcript flags only shape the .docx transcript written with the
@@ -461,9 +475,9 @@ public class ReplHost
         // /exit: the status goes on the record after the checkpoint, so it is in the files written next.
         // It is printed last, after the abstract, summary and key points (below).
         var exitStatus = recordStatus ? await RecordStatusAsync(ct, print: false) : null;
-        // No name given: ray-saved-<date, 24-hour time, zone>. Named here, after the checkpoint turn, so it
+        // No name given: ray-saved-<date, 24-hour time, zone> (ray-exit-... on /exit). Named here, after the checkpoint turn, so it
         // carries the persona in charge now (the turn may have handed the conversation over).
-        var sessionId = await _sessions.SaveAsync(_session.History, saveId.Length > 0 ? saveId : UniqueSaveName("saved"), _session.HandoffState);
+        var sessionId = await _sessions.SaveAsync(_session.History, saveId.Length > 0 ? saveId : UniqueSaveName(recordStatus ? "exit" : "saved"), _session.HandoffState);
         if (sessionId is not null)
         {
             // Both files are written before anything optional: the provider's token count is a nicety
@@ -1333,6 +1347,7 @@ public class ReplHost
             .AddRow("/personas [[n]] [[filter]]", "List the Pando Intellectuals, including ones created with create_digital (the alchemist's tool), or those whose name, nickname, alias, superprompt or role contains the filter; most used first, and n shows only the first n")
             .AddRow("/handoff <persona> [[prompt]]", "Hand the conversation, with its history, to another Pando Intellectual, then submit the optional prompt to it; shows the handoff stack")
             .AddRow("/abort", "(also /exit --abort) Quit at once without the save /exit does: no checkpoint, session or .docx transcript (anything saved earlier stays)")
+            .AddRow("/call --resume", "Ask those an interrupted /call did not hear from; they do not see the kept answers")
             .AddRow("/call [[--delegate [[N]]]] [[--depth M]] [[--assess|--handback]] | [[--follow [[N]]]] | [[--noreferral]]  [[--noparallel]] [[--nohistory]] [[--nomemory]] [[--nofiles]] [[--blind]] [[--nohistory_first]] [[--nomemory_first]] [[--nofiles_first]] [[--blind_first]] [[--privatememory]] <personas> <prompt>", $"Put the prompt to each listed Pando Intellectual (nicknames, aliases or groups) at the same time, each starting from the conversation as it is now and independent of the others; at most {AgentSession.MaxParallelCalls} answer at a time. Each prompt and answer is recorded in the history and control returns to the caller. --noparallel runs them one after another (for testing). --nohistory starts them with no conversation history (only the prompt), --nomemory without any earlier memory (shared or their own; they can still save new ones); --nofiles leaves the listing of the local files in the working folder out of their system prompt; the three are independent and --blind is all three. --nohistory_first, --nomemory_first, --nofiles_first and --blind_first are the same but only for a persona that has not yet answered anything in this conversation. These are read left to right, a later one overriding an earlier one: --blind --nomemory_first is no history or file listing every time, and no memory for a first answer only. --privatememory (off by default) lets each persona read shared memory and its own private memory but no other persona's, and withholds run_shell. When one says the prompt is not its own and names another (the refer tool), by default it calls that one itself and assesses the answer (--delegate [[N]], total 16; --depth M, default 2; --handback hands the answer back as it is); --follow [[N]] has you call the referred ones after everyone has answered (total 16); --noreferral only shows the referral. The three are exclusive. The model's call tool is limited to Connie")
             .AddRow("  /call groups", Markup.Escape(PersonaGroups.Summary) + ". The location groups follow the time zone each superprompt states; a group leaves out the caller")
             .AddRow("/repeat [[n]] <prompt | /call ...>", "Run the prompt or /call command n times (default 2; at most 25, or what --max-repeat says), one after another, each shown and recorded as if typed (the /repeat line is recorded ahead of them, with a prompt number of its own); Ctrl+C or a failed run stops the rest. No other command can be repeated yet")

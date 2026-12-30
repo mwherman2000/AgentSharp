@@ -107,9 +107,8 @@ if (commandLine.Prompt is { } oneShotPrompt)
 var running = true;
 var typedHistory = new List<string>(); // what was typed at the prompt; the last 10 are saved with a session and come back on /load
 sessions.CommandHistoryProvider = () => typedHistory.ToArray();
-object? lastSavedHistory = null; // history object and message count at the last successful /save; /exit skips its save if unchanged
+object? lastSavedHistory = null; // history object and message count at the last successful /save; /exit skips its checkpoint if unchanged
 var lastSavedCount = -1;
-(string Id, TranscriptOptions Options, ConversationHistory History, int Count, TranscriptSummary? Summary)? lastSave = null;
 await CheckWebSearchAsync();
 while (running)
 {
@@ -141,13 +140,14 @@ while (running)
                 running = false;   // /exit --abort is /abort: no save, no transcript
                 break;
             case "/exit" or "/quit" or "/q":
-                // Quitting saves first, exactly as /save does (checkpoint turn, session, .docx transcript).
+                // Quitting saves first, exactly as /save does (checkpoint turn, session, .docx transcript), always to
+                // new files named <persona>-exit-<time>, even when a /save just ran.
                 // If the save did not happen (Ctrl+C during the checkpoint, a write error) stay, so nothing is lost:
                 // /exit again to retry, or Ctrl+C at the prompt to quit without saving.
                 // The checkpoint is skipped when a /save just ran and nothing has been added since. Either way the
                 // status is listed and recorded first, for the record.
                 var alreadySaved = ReferenceEquals(lastSavedHistory, lucy.History) && lastSavedCount == lucy.History.Count;
-                if (lucy.History.HasConversation && !(alreadySaved ? await AddStatusToLastSaveAsync() : await SaveAsync(null, recordStatus: true)))
+                if (lucy.History.HasConversation && !await SaveAsync(null, recordStatus: true, checkpoint: !alreadySaved))
                 {
                     Console.WriteLine("Not exiting: the session was not saved. Type /exit to try again, or press Ctrl+C at the prompt to quit without saving.");
                     break;
@@ -426,7 +426,10 @@ void WritePrompt()
 // Ctrl+C cancels the call, not the app. Returns false if it did not run to the end.
 async Task<bool> RunCallAsync(string? argument)
 {
-    if (!CallRequest.TryParse(argument, PersonaRegistry.Current, out var request, out var callError))
+    var resume = string.Equals(argument?.Trim(), CallRequest.Resume, StringComparison.OrdinalIgnoreCase);
+    CallRequest? request = null;
+    string? callError = null;
+    if (!resume && !CallRequest.TryParse(argument, PersonaRegistry.Current, out request, out callError))
     {
         Console.WriteLine(callError is not null
             ? $"Error: {callError}"
@@ -437,8 +440,14 @@ async Task<bool> RunCallAsync(string? argument)
     turnCts = new CancellationTokenSource();
     try
     {
-        await lucy.CallWithToolAsync(request!.Personas, request.Prompt, turnCts.Token, parallel: request.Parallel, isolation: request.Isolation, referral: request.Referral, ordered: request.Ordered, typedCommand: "/call " + argument);
+        if (resume) await lucy.ResumeCallAsync(turnCts.Token, "/call " + argument);
+        else await lucy.CallWithToolAsync(request!.Personas, request.Prompt, turnCts.Token, parallel: request.Parallel, isolation: request.Isolation, referral: request.Referral, ordered: request.Ordered, typedCommand: "/call " + argument);
         return true;
+    }
+    catch (CallInterruptedException ex)
+    {
+        Console.WriteLine("\n" + ex.Message);
+        return false;
     }
     catch (OperationCanceledException)
     {
@@ -558,6 +567,12 @@ async Task<bool> RunTurnAsync(string input, PromptKind kind = PromptKind.Std)
         await lucy.SendAsync(input, turnCts.Token, kind);
         return true;
     }
+    catch (CallInterruptedException ex)
+    {
+        // A call the model made: the turn and the finished answers stay.
+        Console.WriteLine("\n" + ex.Message);
+        return false;
+    }
     catch (OperationCanceledException)
     {
         // Drop the interrupted exchange so the next turn starts clean.
@@ -581,7 +596,7 @@ bool ConfirmOverwrite(string what)
 
 // Saves the conversation, plus a .docx transcript of it next to the project (same
 // as the main CLI's /save).
-async Task<bool> SaveAsync(string? id, bool recordStatus = false)
+async Task<bool> SaveAsync(string? id, bool recordStatus = false, bool checkpoint = true)
 {
     // The transcript flags only shape the .docx transcript written with the save;
     // they are stripped before the id reaches the session file.
@@ -605,7 +620,7 @@ async Task<bool> SaveAsync(string? id, bool recordStatus = false)
     // Checkpoint first: a normal turn, so the marker and the reply are part of the
     // conversation (and the transcript) before it is written out.
     var historyBeforeCheckpoint = lucy.History.Count;
-    if (!await RunTurnAsync($"Checkpoint (/save) {LocalTime.Format(DateTimeOffset.Now, LocalTime.Seconds)}", kind: PromptKind.Chk))
+    if (checkpoint && !await RunTurnAsync($"Checkpoint (/save) {LocalTime.Format(DateTimeOffset.Now, LocalTime.Seconds)}", kind: PromptKind.Chk))
     {
         // A cancelled turn is rolled back (Ctrl+C: honour it); a failed one left the marker in
         // the history, so save anyway.
@@ -619,8 +634,8 @@ async Task<bool> SaveAsync(string? id, bool recordStatus = false)
     // /exit: the status goes on the record after the checkpoint, so it is in the files written next.
     // It is printed last, after the abstract, summary and key points (below).
     var exitStatus = recordStatus ? await PrintStatusAsync(print: false) : null;
-    // No name given: <persona>-saved-<date, 24-hour time, zone>, named after the checkpoint turn so it carries the persona in charge now.
-    var savedId = await sessions.SaveAsync(lucy.History, id ?? lucy.SaveName("saved"), lucy.HandoffState);
+    // No name given: <persona>-saved-<date, 24-hour time, zone> (<persona>-exit-... on /exit), named after the checkpoint turn so it carries the persona in charge now.
+    var savedId = await sessions.SaveAsync(lucy.History, id ?? lucy.SaveName(recordStatus ? "exit" : "saved"), lucy.HandoffState);
     if (savedId is null)
     {
         Console.WriteLine($"Could not save session '{id}'.");
@@ -636,27 +651,8 @@ async Task<bool> SaveAsync(string? id, bool recordStatus = false)
         Console.WriteLine($"Transcript written: {path}");
     lastSavedHistory = lucy.History;
     lastSavedCount = lucy.History.Count;
-    lastSave = (savedId, saveOptions, lucy.History, lucy.History.Count, saveSummary);
     if (exitStatus is not null) PrintExitReport(saveSummary, exitStatus);
     return true;
-}
-
-// /exit just after a /save: the status is added to that session and transcript, with no second checkpoint.
-async Task<bool> AddStatusToLastSaveAsync()
-{
-    var rows = await PrintStatusAsync();
-    // Only when this run's own /save is still current (the status record is the one entry added since); a session
-    // that was merely loaded is left as it is.
-    if (lastSave is not { } last || !ReferenceEquals(last.History, lucy.History) || last.Count + 1 != lucy.History.Count)
-        return true;
-    if (await sessions.SaveAsync(lucy.History, last.Id, lucy.HandoffState) is null)
-    {
-        Console.WriteLine($"Could not add the status to session '{last.Id}'.");
-        return false;
-    }
-    var written = TryWriteTranscript(last.Id, last.Options, last.Summary, saved: true) is not null;
-    if (rows is not null) PrintExitReport(last.Summary, rows);
-    return written;
 }
 
 // /find: the first hits for the text across the saved sessions, newest chain first, each with the session it is in
@@ -851,6 +847,7 @@ static void PrintHelp(string agentName)
           /? <query>                        Ask the answer engine: sends the prompt "ask_answer_engine <query>"
           /clear, /cls [persona] [prompt]   Start a new conversation with {agentName}, or with another persona (for example alchemist)
           /personas [n] [filter]            List the Pando Intellectuals, including ones created with create_digital; a filter matches names, aliases and superprompt text; most used first, n shows the first n
+          /call --resume                    Ask those an interrupted /call did not hear from; they do not see the kept answers
           /call [--noparallel] [--nohistory] [--nomemory] [--nofiles] [--blind[_first]] [--privatememory] <personas> <prompt>  Put the prompt to each listed persona (nicknames, aliases or groups) at the same time, each independent of the others;
                                             at most {AgentSession.MaxParallelCalls} at a time; control returns to this one. --noparallel runs them one after another. --nohistory: no conversation history, only the prompt;
                                             --nomemory: no earlier memory (they can still save new ones); --nofiles: no listing of the local files in the working folder; --blind: all three.

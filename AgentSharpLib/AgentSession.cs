@@ -547,13 +547,64 @@ public sealed class AgentSession
     /// in charge throughout and "returns" automatically. The screen goes to whichever answer has something to show first and is written live; the
     /// others' output is kept and shown, in the order they got going, as each turn comes (see <see cref="OutputBaton"/>); the history takes the
     /// answers in the order given. When one has answered, its handoff, prompt, answer and return are
-    /// appended to the real history, in the order given. If one fails or is cancelled, the rest are stopped, those before it stay in the
-    /// history and the exception is thrown. The persona in charge is skipped if it is on the list. One auto-save, with a transcript,
+    /// appended to the real history, in the order given. If one fails, the rest are stopped, those before it stay in the
+    /// history and the exception is thrown. If the call is cancelled, every answer that had finished is kept, whatever its place in
+    /// the list, the call is recorded as interrupted and saved, and <see cref="CallInterruptedException"/> is thrown (with no finished
+    /// answer the history is left as it was). The persona in charge is skipped if it is on the list. One auto-save, with a transcript,
     /// is made when the call is over. With <paramref name="parallel"/> false (<c>/call --noparallel</c>, mostly for testing) the same independent
     /// copies are used but the targets run one after another, each shown live. Throws <see cref="ArgumentException"/> for an unknown name (before anything happens) and
     /// <see cref="InvalidOperationException"/> with a custom system prompt or while another call is running.
     /// </summary>
-    public async Task<IReadOnlyList<CallResult>> CallAsync(IReadOnlyList<string> personas, string prompt, CancellationToken ct = default, bool parallel = true, string? commandText = null, CallIsolation isolation = default, CallReferral? referral = null, bool ordered = false)
+    public Task<IReadOnlyList<CallResult>> CallAsync(IReadOnlyList<string> personas, string prompt, CancellationToken ct = default, bool parallel = true, string? commandText = null, CallIsolation isolation = default, CallReferral? referral = null, bool ordered = false)
+        => CallFromAsync(personas, prompt, ct, parallel, commandText, isolation, referral, ordered, asOf: null);
+
+    // Comes before the command line, in the record of an interrupted call, that asks the missing personas as a new call.
+    private const string AsNewCall = "As a new call, which shows them the kept answers: ";
+
+    /// <summary>
+    /// <c>/call --resume</c>: ask the personas an interrupted call did not hear from, with its prompt and options, each starting from the
+    /// conversation as it was when that call began, so none sees the answers already kept. Their answers are added after what is there now.
+    /// Files and memory written since are not undone. Referred (follow-up) calls are only made again as these personas refer. Works on a
+    /// loaded session too, since everything it needs is in the history. Throws <see cref="InvalidOperationException"/> when there is nothing
+    /// to resume, the last call finished, or another persona is now in charge.
+    /// </summary>
+    public Task<IReadOnlyList<CallResult>> ResumeCallAsync(CancellationToken ct = default, string? commandText = null)
+    {
+        var messages = History.Messages;
+        bool Record(int i, string start) => messages[i].Role == MessageRole.Assistant && messages[i].Kind == PromptKind.Hnd
+                                            && messages[i].GetText().StartsWith(start, StringComparison.Ordinal);
+        var last = messages.Count - 1;
+        while (last >= 0 && !Record(last, "Call interrupted:") && !Record(last, "Call complete:")) last--;
+        if (last < 0 || Record(last, "Call complete:"))
+            throw new InvalidOperationException("There is no interrupted call to resume.");
+
+        var record = messages[last].GetText();
+        var at = record.IndexOf(AsNewCall + "/call ", StringComparison.Ordinal);
+        if (at < 0 || !CallRequest.TryParse(record[(at + AsNewCall.Length + "/call ".Length)..], PersonaRegistry.Current, out var request))
+            throw new InvalidOperationException("Everyone called had answered; only follow-up calls were unfinished, and those cannot be resumed.");
+
+        // The call that was interrupted; if that was itself a resume, back to the call the first one interrupted.
+        var began = last - 1;
+        while (began >= 0 && !(Record(began, "Call: ") && !messages[began].GetText().Contains(", resumed). Prompt: ", StringComparison.Ordinal))) began--;
+        if (began < 0)
+            throw new InvalidOperationException("The start of that call is no longer in the history (was it trimmed?), so it cannot be resumed.");
+        var issuer = SystemPromptBuilder.ResolveId(_superPrompt);
+        if (!Record(began, $"Call: {PersonaIds.Ref(issuer)} -> "))
+            throw new InvalidOperationException("Another Pando Intellectual made that call; only its caller can resume it.");
+        if (began > 0 && messages[began - 1] is { Role: MessageRole.User } command && command.GetText().StartsWith("/call ", StringComparison.OrdinalIgnoreCase))
+            began--;
+
+        // Leave out any who have answered since, in a resume that then failed.
+        var keys = request!.Personas.Select(SystemPromptBuilder.ResolveId)
+            .Where(k => !Enumerable.Range(last + 1, messages.Count - last - 1).Any(i => Record(i, $"Return: {PersonaIds.Ref(k)} -> ")))
+            .ToList();
+        if (keys.Count == 0)
+            throw new InvalidOperationException("There is no interrupted call to resume.");
+        return CallFromAsync(keys, request.Prompt, ct, request.Parallel, commandText ?? $"/call {CallRequest.Resume}", request.Isolation, request.Referral, request.Ordered, asOf: began);
+    }
+
+    /// <summary>A call whose personas start from the first <paramref name="asOf"/> messages of the history (all of it when null).</summary>
+    private async Task<IReadOnlyList<CallResult>> CallFromAsync(IReadOnlyList<string> personas, string prompt, CancellationToken ct, bool parallel, string? commandText, CallIsolation isolation, CallReferral? referral, bool ordered, int? asOf)
     {
         if (_useCustomSystemPrompt)
             throw new InvalidOperationException("A custom system prompt is not a persona, so it cannot call others.");
@@ -579,11 +630,13 @@ public sealed class AgentSession
             EnsureSessionMemory();
             EnsureSessionMemory(issuer);
             // Who has answered before this call, for the "_first" options: decided once, so everyone in the call is judged on the same conversation.
-            var answeredBefore = Transcripts.ConversationTranscript.ContributorIds(History, issuer)
+            var asked = History.Copy(asOf);   // the conversation the targets start from
+            var promptsSince = History.QuestionCount - asked.QuestionCount;   // resuming: prompts already numbered after that point
+            var answeredBefore = Transcripts.ConversationTranscript.ContributorIds(asked, issuer)
                 .Where(c => c.Responses > 0).Select(c => c.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
             if (commandText is not null) History.AddUserMessage(commandText);
             History.AddHandoffRecord($"Call: {PersonaIds.Ref(issuer)} -> {string.Join(", ", keys.Select(PersonaIds.Ref))} " +
-                                     $"({keys.Count} Pando Intellectual{(keys.Count == 1 ? "" : "s")}, {(parallel ? "in parallel" : "one at a time")}{isolation.Describe()}{(referral ?? CallReferral.Default).Describe()}{(ordered && parallel ? ", shown in the order given" : "")}). Prompt: {prompt}");
+                                     $"({keys.Count} Pando Intellectual{(keys.Count == 1 ? "" : "s")}, {(parallel ? "in parallel" : "one at a time")}{isolation.Describe()}{(referral ?? CallReferral.Default).Describe()}{(ordered && parallel ? ", shown in the order given" : "")}{(asOf is null ? "" : ", resumed")}). Prompt: {prompt}");
             // Its saves are named for how referrals are handled and who was called: call-delegate-ray-donald, call-follow-world.
             var mode = (referral ?? CallReferral.Default).Mode switch { ReferralMode.Follow => "follow", ReferralMode.None => "noreferral", _ => "delegate" };
             var saveKind = $"call-{mode}-{(keys.Count > 3 ? GroupCalled(keys, issuer) ?? $"{keys.Count}-personas" : string.Join('-', keys))}";
@@ -595,8 +648,8 @@ public sealed class AgentSession
             Output.Info(DescribeCallSettings(isolation, keys.Count, keys.Count(k => !answeredBefore.Contains(k))));
 
             var main = History;
-            var startCount = copyCount;
-            var commandPrompts = commandText is null ? 0 : 1;   // the command takes a prompt number of its own; the targets' come after it
+            var startCount = asked.Count;
+            var commandPrompts = (commandText is null ? 0 : 1) + promptsSince;   // the command takes a prompt number of its own; the targets' come after it
             var stack = _handoffStack.Append(issuer).ToList();           // who handed over to whom, as each target sees it
             var issuerName = SystemPromptBuilder.ResolveAgentName(issuer);
 
@@ -624,6 +677,8 @@ public sealed class AgentSession
                 for (var i = 0; i < keys.Count; i++) { var (key, index) = (keys[i], i); tasks.Add(Task.Run(() => AskLimitedAsync(key, index, null, record: !ordered || index != 0))); }
             var results = new List<CallResult>();
             var answers = new List<CallAnswer>();
+            var followUps = new List<Task<CallAnswer>>();   // --follow: the conversations after the targets'
+            var appended = new HashSet<CallAnswer>();
             try
             {
                 for (var i = 0; i < keys.Count; i++)
@@ -660,6 +715,7 @@ public sealed class AgentSession
                             var via = $"referred by {string.Join(", ", names.Take(3))}{(names.Count > 3 ? $" and {names.Count - 3} others" : "")}";
                             var task = Task.Run(() => AskLimitedAsync(target, number, via, record: true));
                             round.Add(task);
+                            followUps.Add(task);
                             if (!parallel) await task;
                         }
                         var next = new List<Referral>();
@@ -681,12 +737,31 @@ public sealed class AgentSession
                         History.AddHandoffRecord($"Not followed: {notFollowed} referral{(notFollowed == 1 ? "" : "s")} (the limit of {plan.Total} follow-up calls was reached)");
                 }
             }
-            catch
+            catch (Exception ex)
             {
                 cts.Cancel();
+                try { await Task.WhenAll(tasks.Concat(followUps)); } catch { /* already failing; the first error is the one thrown */ }
+                var cancelled = ex is OperationCanceledException && ct.IsCancellationRequested;
+                if (cancelled)
+                    foreach (var task in tasks.Concat(followUps).Where(t => t.IsCompletedSuccessfully))
+                        if (!appended.Contains(task.Result)) AppendAnswer(task.Result);
                 if (results.Count == 0) main.TruncateTo(copyCount);   // nothing was answered: the command and its record are taken back too
-                try { await Task.WhenAll(tasks); } catch { /* already failing; the first error is the one thrown */ }
-                throw;
+                if (!cancelled || results.Count == 0) throw;
+
+                _handoff?.Discard();
+                var missing = keys.Except(results.Select(r => r.Persona)).ToList();
+                var options = $"{(parallel ? "" : CallRequest.NoParallel + " ")}{(ordered ? CallRequest.OrderedOption + " " : "")}{isolation.Options}{(referral ?? CallReferral.Default).Options}";
+                var again = $"{options}{string.Join(' ', missing)} {prompt}";
+                // A prompt starting with a persona's name or a dash (the model's can) needs "--" to be read back as the prompt.
+                if (missing.Count > 0 && !(CallRequest.TryParse(again, PersonaRegistry.Current, out var read) && read!.Prompt == prompt.Trim() && read.Personas.Count == missing.Count))
+                    again = $"{options}{string.Join(' ', missing)} -- {prompt}";
+                var interrupted = missing.Count == 0
+                    ? "Call interrupted: everyone called had answered; the follow-up calls were not finished."
+                    : $"Call interrupted: {results.Count} answer(s) kept. Not answered: {string.Join(", ", missing.Select(PersonaIds.Ref))}. " +
+                      $"To ask them without showing them the kept answers: /call {CallRequest.Resume}. {AsNewCall}/call {again}";
+                History.AddHandoffRecord(interrupted);
+                AutoSaveAndReport(saveKind);
+                throw new CallInterruptedException(PersonaIds.Display(interrupted), ct);
             }
             // A handoff or call a called persona queued is not passed on: control stays with the caller.
             if (_handoff is { Pending: not null } or { PendingCall: not null })
@@ -704,6 +779,7 @@ public sealed class AgentSession
             // One answer's conversation goes into the real history, after showing it if it was not shown live.
             void AppendAnswer(CallAnswer done)
             {
+                appended.Add(done);
                 if (done.Recording is { } recorded) console(() => recorded.Replay(Output));
                 foreach (var message in done.History.Messages.Skip(done.Skip))
                     main.AddRestored(message);

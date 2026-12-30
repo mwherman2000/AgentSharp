@@ -113,7 +113,7 @@ dotnet run --project AgentSharpApp
 |---|---|
 | `/help` | Show commands |
 | `/? <query>` | Ask the answer engine: sends the prompt `ask_answer_engine <query>` |
-| `/exit` | Do a `/save` (checkpoint turn, session and .docx transcript), then exit. The files are always new, with their own date and time in the name, even straight after a `/save` (the checkpoint turn is then skipped, since nothing was added); `/exit` never rewrites an earlier save. `/load` and a console close or shutdown (SIGHUP/SIGTERM) save a fresh session and transcript the same way. If the session was not saved (Ctrl+C during the checkpoint, a write error) it does not exit: `/exit` again to retry, or Ctrl+C at the prompt to quit without saving. Skips the save if a `/save` just ran and nothing was added since, or the conversation is empty |
+| `/exit` | Do a `/save` (checkpoint turn, session and .docx transcript), then exit. The files are always new, named `<persona>-exit-<time>` (a `/save` without an id is `<persona>-saved-<time>`), even straight after a `/save` (the checkpoint turn is then skipped, since nothing was added); `/exit` never rewrites an earlier save. `/load` and a console close or shutdown (SIGHUP/SIGTERM) save a fresh session and transcript the same way. If the session was not saved (Ctrl+C during the checkpoint, a write error) it does not exit: `/exit` again to retry, or Ctrl+C at the prompt to quit without saving. Skips the save if the conversation is empty |
 | `/clear [persona]` | Start a new conversation, optionally as another persona |
 | `/personas [n] [filter]` | List the personas with their roles; created ones are tagged `[user]` or `[project]`. With a filter, those whose full name, nickname, an alias, superprompt or role contains it (case ignored), with a `*` after the nickname and a snippet where only the superprompt or role matched; with n, only the first n results (`/personas 3 canada`). The most used come first: each prompt a Pando Intellectual answers is counted, and the tally in `~/.agentsharp/persona-usage.json` is written on `/save` or an autosave |
 | `/handoff <persona> [prompt]` | Hand the conversation, with its history, to another persona, then submit the optional prompt to it |
@@ -184,6 +184,8 @@ A new session, including after `/clear`, starts with none. The shared file is cr
 `/status` shows the files in use.
 
 All `/call` options, common combinations and a worked example are in [docs/CALL.md](docs/CALL.md).
+
+Ctrl+C during a `/call` keeps the answers that had finished, records the call as interrupted, saves it, and names the personas that did not answer. `/call --resume` asks them with the same prompt and options, from the conversation as it was when the call began, so they do not see the kept answers; it works after `/load` too. A `/call` line is also printed, to ask them as a new call that does. If no one had finished, nothing is kept: run the call again.
 
 In a `/call`, `--nomemory` keeps the earlier memories out of a persona's system prompt; it can still save new ones with `remember`. An answer asked for without memory or history also cannot read them with its tools: the output root (`c:\Pando`), `~/.agentsharp` and the `--memory-dir` memory files are withheld from `read_file`, `list_files`, `grep` and `edit_file`, except its own output folder, and it has no `run_shell`. Tools from MCP servers are not covered.
 

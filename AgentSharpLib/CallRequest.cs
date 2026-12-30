@@ -170,6 +170,9 @@ public sealed record CallRequest(IReadOnlyList<string> Personas, string Prompt, 
     /// <summary>The option that keeps each persona's private memory from the others.</summary>
     public const string PrivateMemory = "--privatememory";
 
+    /// <summary><c>/call --resume</c>, alone: ask those an interrupted call did not hear from (see <see cref="AgentSession.ResumeCallAsync"/>).</summary>
+    public const string Resume = "--resume";
+
     /// <summary>Both of the above.</summary>
     public const string Blind = "--blind";
 
@@ -274,6 +277,11 @@ public sealed record CallRequest(IReadOnlyList<string> Personas, string Prompt, 
                 if (!keys.Contains(group)) keys.Add(group);
             }
             else if (catalog.Find(word.TrimEnd(',', ';')) is { } persona) { if (!keys.Contains(persona.Id)) keys.Add(persona.Id); }
+            else if (word.Equals(Resume, StringComparison.OrdinalIgnoreCase))
+            {
+                error = "--resume stands alone: /call --resume";
+                return false;
+            }
             else if (word == "--")
             {
                 // "--" ends the options: everything after it is the prompt, even if it starts with a dash.

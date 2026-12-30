@@ -1435,6 +1435,53 @@ public class CallTests
         Assert.Equal("andy", session.SuperPrompt);
     }
 
+    [Theory]
+    [InlineData("ray", "donald")]     // the one that finished is first in the list
+    [InlineData("donald", "ray")]     // ... or behind one still working
+    public async Task CallAsync_WhenCancelledPartWay_KeepsTheFinishedAnswers_AndSaysHowToAskTheRest(string first, string second)
+    {
+        var llm = new ByPersonaLlm(Answers) { DelayFor = r => r.SystemPrompt.Contains("You are Donald") ? TimeSpan.FromSeconds(60) : TimeSpan.Zero };
+        var session = await Isolated(llm).WithSuperPrompt("andy").BuildAsync();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+
+        var ex = await Assert.ThrowsAsync<CallInterruptedException>(() => session.CallAsync([first, second], "go", cts.Token));
+
+        var texts = session.History.Messages.Select(m => m.GetText()).ToList();
+        Assert.Contains("Ray says four.", texts);
+        Assert.DoesNotContain("Donald says four too.", texts);
+        Assert.Contains("1 answer(s) kept", ex.Message);
+        Assert.EndsWith("donald go", ex.Message);
+        Assert.Equal("andy", session.SuperPrompt);
+    }
+
+    [Fact]
+    public async Task ResumeCallAsync_AsksOnlyTheMissing_WhoDoNotSeeTheKeptAnswers()
+    {
+        var slow = true;
+        var llm = new ByPersonaLlm(Answers) { DelayFor = r => slow && r.SystemPrompt.Contains("You are Donald") ? TimeSpan.FromSeconds(60) : TimeSpan.Zero };
+        var session = await Isolated(llm).WithSuperPrompt("andy").BuildAsync();
+        await Assert.ThrowsAsync<InvalidOperationException>(() => session.ResumeCallAsync());
+        await session.SendAsync("hello");
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+        await Assert.ThrowsAsync<CallInterruptedException>(() => session.CallAsync(["ray", "donald"], "Ray Pando aside, go", cts.Token, commandText: "/call ray donald Ray Pando aside, go"));
+        await session.SendAsync("something said since");
+        slow = false;
+        var rayAsked = llm.From("Ray").Count;
+
+        var results = await session.ResumeCallAsync();
+
+        Assert.Equal("donald", Assert.Single(results).Persona);
+        Assert.Equal(rayAsked, llm.From("Ray").Count);
+        var seen = AllText(llm.From("Donald").Last());
+        Assert.Contains("hello", seen);
+        Assert.DoesNotContain("Ray says four.", seen);
+        Assert.DoesNotContain("something said since", seen);
+        var texts = session.History.Messages.Select(m => m.GetText()).ToList();
+        Assert.Contains("Ray says four.", texts);
+        Assert.Contains("Donald says four too.", texts);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => session.ResumeCallAsync());
+    }
+
     [Fact]
     public async Task CallTool_QueuesTheCall_RunsItAfterTheTurn_AndIsForConnieOnly_ButAnyPersonaIsATarget()
     {

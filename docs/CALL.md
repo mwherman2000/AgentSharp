@@ -44,7 +44,14 @@ the group name, or `<n>-personas`.
 **Approvals.** `remember` is a write tool, so it is approved automatically and logged. Other tools follow the usual
 approval rules.
 
-**Ctrl+C** cancels the whole call and removes it from the conversation. Files and memory entries already written stay.
+**Ctrl+C** cancels the call. Answers that had finished are kept, and the call is recorded as interrupted and saved. If no one
+had finished, the call is removed from the conversation. Files and memory entries already written stay.
+
+**`/call --resume`** asks the personas that did not answer, with the same prompt and options. Each starts from the conversation
+as it was when the interrupted call began, so it does not see the kept answers or anything said since; its answer is added at
+the end. Files and memory written since are not undone. It works after `/load`, can itself be interrupted and resumed, and is
+for the persona that made the call. It does not restart unfinished `--follow` or delegated calls on their own. To ask the
+missing personas as a new call, which shows them the kept answers, run the `/call` line printed with the interruption.
 
 ## 2. Reading the command line
 
