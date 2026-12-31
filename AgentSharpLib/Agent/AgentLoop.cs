@@ -1587,6 +1587,7 @@ public class AgentLoop
                 "run_shell" => $"{(AgentSharpLib.Tools.Implementations.RunShellTool.WantsPowerShell(input.TryGetProperty("shell", out var shellName) && shellName.ValueKind == JsonValueKind.String ? shellName.GetString() : null) ? AgentSharpLib.Tools.Implementations.RunShellTool.PowerShellSummaryPrefix : "Run:")} {input.GetProperty("command").GetString()}",
                 "think" => input.GetProperty("thought").GetString() ?? "Thinking...",
                 "create_digital" => SummarizeCreateDigital(input),
+                "github_post_issue" => AgentSharpLib.Tools.Implementations.GitHubPostIssueTool.Summarize(input),
                 "ask_answer_engine" => $"Ask the answer engine: {input.GetProperty("query").GetString()}",
                 _ => input.GetRawText()
             };
