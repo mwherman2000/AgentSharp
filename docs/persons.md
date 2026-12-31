@@ -46,6 +46,6 @@ AgentSharp runs each one in the same agent loop, so every Pando Intellectual can
 | `rosie` | Rosie Pando | | no | Autonomous literary horror-story agent. |
 | `tomasz` | Tomasz Pando | | yes | Advises on AI-native product strategy and execution discipline for founders and product leaders, styled after Tomasz Tomko's approach. |
 | `tracey` | Tracey Pando | | yes | Fact-based cataloguer of Empress, Alberta's heart-shaped stones -- citing sources for geology and history, documenting folklore as folklore, for locals and history buffs. |
-| `uu3c` | UU Pando III | | yes | Reviews and explains W3C/CCG decentralized-identity specs, GitHub issues/PRs, and mailing-list threads via structured reviewer perspectives. |
+| `uu3c` | UU Pando III | | yes | Reviews and explains W3C/CCG decentralized-identity specs, GitHub issues/PRs, and mailing-list threads via structured reviewer perspectives; posts GitHub issues with the user's approval (the only one with github_post_issue). |
 
 **Handoff** is whether another persona can hand a conversation over to this one with the `handoff` tool.

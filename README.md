@@ -73,7 +73,7 @@ How many searches `ask_answer_engine` runs, and so how many sets of results you 
 
 To steer it, say so in the query ("search several different ways", "do one search only"). The model usually follows that, within the cap. More searches cost more and take longer.
 
-The `github_post_issue` tool, available to `uu3c`, posts one issue to a GitHub repository (`owner/name`) as the account you name. The first line of the text is the title and the rest is the body; an optional `parent_issue` makes it a sub-issue. You see the account, repository, title and whole body and approve every call. It needs the [GitHub CLI](https://cli.github.com) with that account signed in (`gh auth login`), adds an AI-assistance declaration to the body, and does not post a title the repository already has.
+The `github_post_issue` tool, available to `uu3c`, posts one issue to a GitHub repository (`owner/name`) as the account you name. The first line of the text is the title and the rest is the body; an optional `parent_issue` makes it a sub-issue. You see the account, repository, title and whole body and approve every call. It needs the [GitHub CLI](https://cli.github.com) with that account signed in (`gh auth login`), adds an AI-assistance declaration and an italic byline to the end of the body, and does not post a title the repository already has.
 
 ### CLI flags
 

@@ -23,6 +23,9 @@ public partial class GitHubPostIssueTool : ToolBase
     private const string Footer =
         "---\n_Declaration: AI-assisted draft, filed by the github_post_issue tool; not yet reviewed by a named person._";
 
+    /// <summary>The last line of every issue: who it is from (the one persona that has this tool) and the sign-off.</summary>
+    private const string Byline = "_- UU Pando III - untouched by human hands, unread by human eyes_";
+
     /// <summary>Runs gh: arguments, standard input, environment changes (a null value removes the variable).</summary>
     internal delegate Task<(int ExitCode, string Stdout, string Stderr)> GhRunner(
         IReadOnlyList<string> args, string? stdin, IReadOnlyDictionary<string, string?> environment, CancellationToken ct);
@@ -38,7 +41,7 @@ public partial class GitHubPostIssueTool : ToolBase
     public override string Description =>
         "Post one new issue to a GitHub repository as the given account. The user is shown the account, repository, title and " +
         "complete body and must approve every call. The first line of text is the issue title; the paragraphs after it are the " +
-        "body, in GitHub Markdown. An AI-assistance declaration is added to the end of the body. An issue whose title already " +
+        "body, in GitHub Markdown. An AI-assistance declaration and a byline are added to the end of the body, so do not write them yourself. An issue whose title already " +
         "exists in the repository (open or closed) is not posted again.";
     public override ToolRiskLevel RiskLevel => ToolRiskLevel.Destructive;
     public override IReadOnlyList<string>? OnlyPersonas { get; } = ["uu3c"];
@@ -87,6 +90,7 @@ public partial class GitHubPostIssueTool : ToolBase
 
         body += "\n\n" + Footer;
         if (parent > 0) body += $"\n\nSub-issue of #{parent}.";
+        body += "\n" + Byline;   // one newline: GitHub issues show it as the next line, with no gap
         if (body.Length > MaxBodyLength)
             throw new ArgumentException($"The body is {body.Length} characters; GitHub allows {MaxBodyLength}. Nothing was posted.");
 

@@ -49,7 +49,7 @@ public class GitHubPostIssueToolTests
         Assert.Equal("A title", sent.GetProperty("title").GetString());
         var body = sent.GetProperty("body").GetString()!;
         Assert.StartsWith("First paragraph.\n\nSecond \"quoted\" paragraph.\n\n---\n_Declaration:", body);
-        Assert.EndsWith("Sub-issue of #88.", body);
+        Assert.EndsWith("Sub-issue of #88.\n_- UU Pando III - untouched by human hands, unread by human eyes_", body);
         Assert.Contains(gh.Calls, c => c.Args.Contains("issues/88/sub_issues") && c.Stdin!.Contains("1234"));
     }
 
